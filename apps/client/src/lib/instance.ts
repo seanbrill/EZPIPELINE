@@ -1,8 +1,10 @@
 /** The instance's name and default theme, readable before anyone signs in. */
 import { useEffect, useState } from 'react';
+import appVersion from 'virtual:app-version';
 import { api } from './api';
 
-export const VERSION = '2.0.0';
+/** The repo's version (root package.json), as the build stamped it: one number everywhere. */
+export const VERSION = appVersion.version.replace(/^v/, '');
 
 export function useInstance() {
   const [inst, setInst] = useState<{ name: string; theme: string } | null>(null);
