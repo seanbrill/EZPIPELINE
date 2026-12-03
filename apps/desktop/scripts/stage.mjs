@@ -28,6 +28,8 @@ const platform = opt("platform", process.platform);
 const arch = opt("arch", process.arch);
 const electron = JSON.parse(readFileSync(join(desktop, "node_modules/electron/package.json"), "utf8")).version;
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
+/** What a development build of the UI calls the API at: this host, a fixed port (apps/client/src/config/api.ts). */
+const DEV_API = /location\.hostname\}:\d+/;
 const run = (cmd, args, cwd, env = {}) => execFileSync(cmd, args, { cwd, stdio: "inherit", env: { ...process.env, ...env } });
 
 if (!["darwin", "win32", "linux"].includes(platform) || !["x64", "arm64"].includes(arch)) {
@@ -36,12 +38,21 @@ if (!["darwin", "win32", "linux"].includes(platform) || !["x64", "arm64"].includ
 }
 
 // 1. Build the client (into apps/server/public) and the server (into apps/server/compile).
+// Always production, whatever NODE_ENV the caller runs under: a pipeline inherits its server's.
 if (!argv.includes("--skip-build")) {
-  run(npm, ["run", "build", "-w", "apps/client"], repo);
-  run(npm, ["run", "build", "-w", "apps/server"], repo);
+  run(npm, ["run", "build", "-w", "apps/client"], repo, { NODE_ENV: "production" });
+  run(npm, ["run", "build", "-w", "apps/server"], repo, { NODE_ENV: "production" });
 }
 for (const need of ["apps/server/compile/src/server.js", "apps/server/public/index.html"]) {
   if (!existsSync(join(repo, need))) { console.error(`stage: ${need} is missing. Run without --skip-build.`); process.exit(1); }
+}
+// A development build of the UI sends every request to the dev server's port on this host
+// instead of to the server that served it, so the app would show another instance's data, or
+// nothing. 2.0.0 shipped like that. Refuse to package one.
+{
+  const assets = join(repo, "apps/server/public/assets");
+  const dev = readdirSync(assets).filter((f) => f.endsWith(".js") && DEV_API.test(readFileSync(join(assets, f), "utf8")));
+  if (dev.length) { console.error(`stage: the UI is a development build (${dev.join(", ")} asks a fixed port for the API). Build it with NODE_ENV=production.`); process.exit(1); }
 }
 
 // 2. Lay it out.

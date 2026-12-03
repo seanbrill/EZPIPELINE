@@ -74,7 +74,9 @@ steps:
         exit 0
       fi
       # The installers are built with no key in reach; only the upload holds the write key.
-      nokeys="env -u FILEFREAK_KEY -u FILEFREAK_SITE_KEY -u FILEFREAK_IMAGE_KEY"
+      # And as production: the host may run with NODE_ENV=development, which made 2.0.0's
+      # desktop UI a development build that asked port 5001 for the API.
+      nokeys="env -u FILEFREAK_KEY -u FILEFREAK_SITE_KEY -u FILEFREAK_IMAGE_KEY NODE_ENV=production"
       if [ "$(uname)" = Darwin ]; then
         $nokeys node apps/desktop/scripts/dist.mjs --all
       else

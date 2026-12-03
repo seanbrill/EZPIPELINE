@@ -5,6 +5,12 @@ import tailwindcss from '@tailwindcss/vite'
 import fs from 'fs'
 import path from 'path'
 
+// A build is always a production build. Vite takes development or production from NODE_ENV,
+// and a build run by a pipeline inherits the server's NODE_ENV: EZPipeline 2.0.0's desktop app
+// was built under NODE_ENV=development, so its UI asked port 5001 for the API instead of the
+// server that served it. Set before Vite reads it.
+if (process.argv.includes('build')) process.env.NODE_ENV = 'production';
+
 // Load config
 let clientPort = 5173;
 let serverPort = 5001;

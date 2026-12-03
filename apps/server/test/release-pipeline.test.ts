@@ -29,5 +29,5 @@ test("the steps that run npm packages hold no key", () => {
   }
   const publish = step("Publish the installers");
   for (const line of publish.split("\n").filter((l) => l.includes("dist.mjs"))) assert.match(line, /\$nokeys /);
-  assert.match(publish, /nokeys="env -u FILEFREAK_KEY -u FILEFREAK_SITE_KEY -u FILEFREAK_IMAGE_KEY"/);
+  assert.match(publish, /nokeys="env -u FILEFREAK_KEY -u FILEFREAK_SITE_KEY -u FILEFREAK_IMAGE_KEY NODE_ENV=production"/, "installers build with no key in reach, and as production");
 });
