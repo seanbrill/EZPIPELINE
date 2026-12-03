@@ -1,0 +1,61 @@
+# EZPipeline from a release image: the instance your real deploys run on.
+#
+# Nothing here points at source code. The server is the image, pinned to a
+# release, so nothing done to a checkout of the repository can restart it.
+# (2.0.x's development stack bind-mounted the checkout and watched it: saving
+# a file restarted the server and failed every run in flight.)
+#
+# Keep this file, and the .env beside it, OUTSIDE any checkout. In that folder:
+#
+#   docker compose up -d              start it (or apply a new EZP_VERSION)
+#   docker compose logs -f            follow the server
+#   docker compose stop               stop it; the data stays in the volume
+#
+# Upgrading restarts the server, and a restart fails any run in flight: change
+# EZP_VERSION when Runs shows nothing running or waiting.
+#
+# .env (mode 600):
+#   EZP_VERSION   the release to run, e.g. 2.0.2. Never "latest": an upgrade
+#                 should be something you did, on a day you chose.
+#   JWT_SECRET    at least 32 characters: openssl rand -hex 32. Keep the one
+#                 you have and nobody is signed out.
+#   EZP_PORT      this machine's port (default 5001). The UI and the API are
+#                 both on it.
+#   EZP_VOLUME    the data volume (default ezpipeline_data). It must exist:
+#                 docker volume create ezpipeline_data. To take over the
+#                 development stack's data, name its volume instead
+#                 (ezpipeline_ezpipeline_data) and stop that stack first.
+#   EZP_IMAGE     the image without its tag (default: the FileFreak registry).
+#   ANTHROPIC_API_KEY, SMTP_*   as in docs/configuration.md, if you use them.
+#
+# Pipeline steps get this container's environment WITHOUT the server's own
+# settings (NODE_ENV, PORT, JWT_SECRET, EZP_*, ANTHROPIC_*, SMTP_*): see
+# apps/server/src/services/serverEnv.ts.
+
+name: ezpipeline-prod
+
+services:
+  server:
+    image: ${EZP_IMAGE:-api.filefreak.io/ezpipeline/ezpipeline}:${EZP_VERSION:?set EZP_VERSION in .env to a release, e.g. 2.0.2}
+    container_name: ezpipeline-prod
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      NODE_ENV: production
+      PORT: ${EZP_PORT:-5001}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env (openssl rand -hex 32)}
+    ports:
+      - "${EZP_PORT:-5001}:${EZP_PORT:-5001}"
+    volumes:
+      - data:/app/apps/server/data
+      # For steps that build and push images: the host's Docker.
+      - /var/run/docker.sock:/var/run/docker.sock
+    restart: unless-stopped
+    # Long enough for Node to close the database cleanly.
+    stop_grace_period: 30s
+
+volumes:
+  data:
+    external: true
+    name: ${EZP_VOLUME:-ezpipeline_data}

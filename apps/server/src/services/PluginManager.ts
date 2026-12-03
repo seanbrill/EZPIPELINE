@@ -4,6 +4,7 @@ import { spawn } from 'child_process';
 import Logger from '../controllers/Logger.js';
 
 import { DATA_DIR } from '../config/index.js';
+import { inheritedEnv } from './serverEnv.js';
 
 export interface Plugin {
     id: string;
@@ -228,7 +229,7 @@ export class PluginManager {
         // Prepare the environment with local paths
         const binPaths = this.getPluginBinPaths();
         const localPath = binPaths.join(path.delimiter) + path.delimiter + (process.env.PATH || '');
-        const env = { ...process.env, PATH: localPath };
+        const env = { ...inheritedEnv(), PATH: localPath };
 
         for (const plugin of this.availablePlugins) {
             try {
@@ -446,7 +447,8 @@ export class PluginManager {
             return new Promise<void>((resolve, reject) => {
                 const child = spawn(command, {
                     shell: true,
-                    cwd: pluginDir // Execute in plugin directory
+                    cwd: pluginDir, // Execute in plugin directory
+                    env: inheritedEnv(), // an installer is someone else's code: none of the server's secrets
                 });
 
                 child.stdout.on('data', d => onProgress(d.toString()));
@@ -482,7 +484,7 @@ export class PluginManager {
 
             onProgress(`Installing ${pkg} in ${targetDir}...\n`);
 
-            const child = spawn('npm', ['install', pkg], { cwd: targetDir, shell: true });
+            const child = spawn('npm', ['install', pkg], { cwd: targetDir, shell: true, env: inheritedEnv() });
 
             child.stdout.on('data', d => onProgress(d.toString()));
             child.stderr.on('data', d => onProgress(d.toString()));

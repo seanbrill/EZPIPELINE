@@ -87,14 +87,42 @@ RUN npm run build
 FROM base AS runner
 WORKDIR /app
 
-# Everything the server shells out to at run time, by hardcoded name.
+# Everything the server and its pipelines shell out to at run time: the SAME
+# list as apps/server/Dockerfile, whose comments give each one's reason
+# (test/release-image.test.ts fails when the two drift apart). In short:
 # TerminalService spawns the literal '/bin/bash'; pipeline steps run git;
-# rollback runs `unzip -o`; services/bridge.py needs python3 to allocate a PTY.
-# On the previous alpine base none of these existed, so every one of those
-# features failed inside the shipped image with an ENOENT.
+# rollback runs `unzip -o`; services/bridge.py needs python3 to allocate a PTY;
+# the aws and azure plugins need python3-venv; psql lets a pipeline create its
+# app's database role; Bicep (az bicep) is .NET and will not start without ICU.
+# 2.0.0 and 2.0.1 shipped without the last three, so a deploy that worked on
+# the development image failed on the release one.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      tini bash git unzip python3 openssh-client curl ca-certificates \
+      tini bash git unzip python3 python3-venv postgresql-client libicu72 \
+      openssh-client curl ca-certificates \
     && rm -rf /var/lib/apt/lists/*
+
+# GitHub's host keys, checked against the fingerprints GitHub publishes, so a
+# step's `git clone git@github.com:…` neither prompts nor trusts blindly; and the
+# key EZPipeline keeps in its data folder (Settings › Git) as the identity for
+# github.com. As apps/server/Dockerfile.
+RUN mkdir -p /root/.ssh \
+    && ssh-keyscan -t rsa,ecdsa,ed25519 github.com > /root/.ssh/known_hosts 2>/dev/null \
+    && for fp in \
+         "SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU" \
+         "SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s" \
+         "SHA256:p2QAMXNIC1TJYWeIOttrVc98/R1BUFWu3/LiyKgUfQM" ; do \
+         ssh-keygen -lf /root/.ssh/known_hosts | grep -q "$fp" \
+           || { echo "github.com host key $fp not found in keyscan output"; exit 1; }; \
+       done \
+    && chmod 700 /root/.ssh && chmod 600 /root/.ssh/known_hosts \
+    && printf '%s\n' \
+      'Host github.com' \
+      '  User git' \
+      '  IdentityFile /app/apps/server/data/ssh/id_ed25519' \
+      '  IdentitiesOnly yes' \
+      '  StrictHostKeyChecking yes' \
+      > /root/.ssh/config \
+    && chmod 600 /root/.ssh/config
 
 # Docker CLI, because docker-compose.yml mounts the host Docker socket into
 # this container for pipeline steps that build and push images. Same pinned

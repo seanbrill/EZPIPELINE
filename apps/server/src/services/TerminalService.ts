@@ -2,6 +2,7 @@ import { spawn, ChildProcess } from "child_process";
 import { randomUUID } from "crypto";
 import Logger from "../controllers/Logger.js";
 import os from "os";
+import { inheritedEnv } from "./serverEnv.js";
 
 interface TerminalSession {
     id: string;
@@ -39,7 +40,7 @@ export class TerminalService {
 
         const child = spawn(shell, [], {
             cwd,
-            env: { ...process.env, TERM: 'xterm-256color', PS1: '\\u@\\h:\\w\\$ ' },
+            env: { ...inheritedEnv(), TERM: 'xterm-256color', PS1: '\\u@\\h:\\w\\$ ' },
             shell: false
         });
 

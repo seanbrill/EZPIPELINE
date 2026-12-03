@@ -1,5 +1,9 @@
 # Everything EZPIPELINE needs, in one Docker project called "ezpipeline".
 #
+# A DEVELOPMENT stack: the server runs from this checkout and restarts when a
+# file changes, which fails every run in flight. Deploys you depend on belong
+# on a release image: deploy/compose.yml, kept outside the checkout.
+#
 #   node scripts/docker.mjs          start the init step, the server and the client
 #   node scripts/docker.mjs down     stop everything
 #   node scripts/docker.mjs logs     follow the logs

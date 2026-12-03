@@ -52,6 +52,8 @@ The image listens on **5000** by default (`ENV PORT=5000`), and reads
 |---|---|
 | `node:22-bookworm-slim`, not `node:18-alpine` | `better-sqlite3` 12.5 has no prebuilt binary for Node 18 or for musl. On Debian glibc it downloads a prebuild and the image needs no compiler at all |
 | `bash`, `git`, `unzip`, `python3`, `openssh-client` installed | The server shells out to all of them by hardcoded name: `TerminalService` spawns `/bin/bash`, rollback runs `unzip -o`, `services/bridge.py` needs `python3` |
+| `python3-venv`, `postgresql-client`, `libicu72` | For pipelines: the aws and azure plugins install into a venv, `psql` creates an app's database role, and Bicep (`az bicep`) will not start without ICU. The same list as the development image; `test/release-image.test.ts` fails if they drift |
+| GitHub's host keys, and `data/ssh/id_ed25519` as the github.com identity | So a step's `git clone git@github.com:…` neither prompts nor trusts an unknown key |
 | A pinned Docker CLI | For pipeline steps that build and push images, against the host's mounted socket |
 | `tini` as PID 1 | So SIGTERM reaches Node and its children get cleaned up, instead of Docker killing the container ten seconds later with pipeline processes still running |
 
@@ -83,6 +85,44 @@ locking over a bind mount, particularly on macOS, is a known source of
 "database is locked" and of silent corruption. The trade-off is that a fresh
 container starts with an empty database and walks you through first-run setup
 once.
+
+### Your own deploys: run a release, not the development stack
+
+The development stack runs the server from your checkout and restarts it when
+a file changes. A restart fails every run in flight, so that stack is no place
+for deploys you depend on. `deploy/compose.yml` runs a **release image**,
+pinned to a version, with no source mounted:
+
+```bash
+mkdir -p ~/ezpipeline-prod && cp deploy/compose.yml ~/ezpipeline-prod/
+cd ~/ezpipeline-prod
+cat > .env <<'ENV'
+EZP_VERSION=2.0.2
+JWT_SECRET=<openssl rand -hex 32>
+ENV
+chmod 600 .env
+docker volume create ezpipeline_data
+docker compose up -d
+```
+
+The UI and the API are both on port 5001 (`EZP_PORT`). The desktop app can
+show this instance: *Connect to a server*, `http://localhost:5001`.
+
+**Moving the development stack's data to it.** Stop the development stack
+when Runs shows nothing running or waiting (`docker compose stop server client`
+in the checkout; `down -v` would delete the data), set
+`EZP_VOLUME=ezpipeline_ezpipeline_data` and the same `JWT_SECRET` it had (so
+nobody is signed out), then `docker compose up -d`. Pipelines, variables,
+watches and history are all in that volume.
+
+**Upgrading** is a new `EZP_VERSION` and `docker compose up -d`, done while
+nothing runs: the restart fails a run in flight, as any restart does.
+
+**What a step inherits.** Steps get the container's environment without the
+server's own settings: `NODE_ENV`, `PORT`, `JWT_SECRET`, `LOG_LEVEL`, and
+everything starting `EZP_`, `ANTHROPIC_` or `SMTP_`
+(`apps/server/src/services/serverEnv.ts`). A pipeline that wants `NODE_ENV`
+sets it in its own variables.
 
 ### `npm run build:local`
 

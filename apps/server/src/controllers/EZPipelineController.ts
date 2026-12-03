@@ -274,6 +274,7 @@ import { fileURLToPath } from "url";
 import { PIPELINES_DIR } from "../config/index.js";
 import { SubstepTracker, validateSteps } from "../services/substeps.js";
 import { readEnv } from "../services/EnvLayers.js";
+import { inheritedEnv } from "../services/serverEnv.js";
 import { CommandFailed, exitMeaning, failureLines, failureSummary, startMeaning, variablesInTrouble } from "../services/stepFailure.js";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1545,7 +1546,9 @@ export default class EZPipelineController extends EventEmitter {
         const newPath = [...pluginPaths, currentPath].join(path.delimiter);
 
         const envVars = {
-          ...process.env,
+          // The server's environment minus its own settings (NODE_ENV,
+          // JWT_SECRET, PORT…: services/serverEnv.ts).
+          ...inheritedEnv(),
           PATH: newPath, // Override PATH
           // Below every file and every step, so a scope or a step that sets
           // its own GIT_SSH_COMMAND still wins: this is a default for the
