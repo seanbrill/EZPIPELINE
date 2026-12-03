@@ -25,46 +25,54 @@
 [data-theme="classic"] {
   color-scheme: dark;
 
-  --bg: #09090b;
-  --bg-2: #0c0c0f;
-  --surface: #121215;
-  --surface-2: #18181c;
-  --surface-3: #202025;
-  --line: #232328;
-  --line-2: #2e2e35;
-  --line-3: #3f3f46;
+  /* Green, gray, black and white (design sheet R1, f156). Black is the frame
+   * round the app and anything read like a terminal; gray is the page and the
+   * cards on it; white is text; green is what you can press and where you are.
+   * 2.0.0's Classic was near-black on near-black and ran together. */
+  --chrome: #0c0c0d;
+  --chrome-2: #141416;
+  --chrome-line: #202023;
 
-  --fg: #f4f4f5;
-  --fg-2: #a1a1aa;
-  --fg-3: #71717a;
+  --bg: #1a1a1d;
+  --bg-2: #141417;
+  --surface: #242428;
+  --surface-2: #2b2b30;
+  --surface-3: #34343a;
+  --line: #313136;
+  --line-2: #3c3c43;
+  --line-3: #55555e;
+
+  --fg: #fafafa;
+  --fg-2: #b4b4bc;
+  --fg-3: #8b8b94;
 
   --primary: #10b981;
   --primary-hi: #34d399;
   --primary-ink: #022c22;
-  --primary-soft: rgba(16, 185, 129, 0.12);
-  --primary-line: rgba(16, 185, 129, 0.38);
+  --primary-soft: rgba(16, 185, 129, 0.14);
+  --primary-line: rgba(16, 185, 129, 0.42);
 
   --run: #38bdf8;
-  --run-soft: rgba(56, 189, 248, 0.12);
-  --run-line: rgba(56, 189, 248, 0.35);
+  --run-soft: rgba(56, 189, 248, 0.13);
+  --run-line: rgba(56, 189, 248, 0.4);
   --warn: #fbbf24;
-  --warn-soft: rgba(251, 191, 36, 0.12);
-  --warn-line: rgba(251, 191, 36, 0.35);
+  --warn-soft: rgba(251, 191, 36, 0.13);
+  --warn-line: rgba(251, 191, 36, 0.4);
   --fail: #fb7185;
-  --fail-soft: rgba(251, 113, 133, 0.12);
-  --fail-line: rgba(251, 113, 133, 0.35);
+  --fail-soft: rgba(251, 113, 133, 0.13);
+  --fail-line: rgba(251, 113, 133, 0.4);
   --fail-solid: #e11d48;
   --auto: #a78bfa;
-  --auto-soft: rgba(167, 139, 250, 0.12);
-  --auto-line: rgba(167, 139, 250, 0.35);
+  --auto-soft: rgba(167, 139, 250, 0.13);
+  --auto-line: rgba(167, 139, 250, 0.4);
 
-  --log-bg: #060608;
+  --log-bg: #0a0a0b;
   --log-fg: #d4d4d8;
-  --scrim: rgba(5, 5, 7, 0.72);
+  --scrim: rgba(8, 8, 10, 0.66);
 
-  --sh-1: 0 1px 0 rgba(255, 255, 255, 0.035) inset, 0 1px 2px rgba(0, 0, 0, 0.4);
-  --sh-2: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 12px 32px -8px rgba(0, 0, 0, 0.6);
-  --sh-3: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 24px 64px -12px rgba(0, 0, 0, 0.75);
+  --sh-1: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 1px 2px rgba(0, 0, 0, 0.3);
+  --sh-2: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 12px 32px -8px rgba(0, 0, 0, 0.55);
+  --sh-3: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 24px 64px -12px rgba(0, 0, 0, 0.7);
   --glow: 0 0 0 1px var(--primary-line), 0 8px 32px -6px rgba(16, 185, 129, 0.35);
 }
 
@@ -73,6 +81,10 @@
  * theme somebody picked. */
 [data-theme="midnight"] {
   color-scheme: dark;
+
+  --chrome: #050913;
+  --chrome-2: #0a1020;
+  --chrome-line: #1a2540;
 
   --bg: #070b16;
   --bg-2: #0a1020;
@@ -96,6 +108,12 @@
  * white, and the primary ink flips to white for the same reason. */
 [data-theme="light"] {
   color-scheme: light;
+
+  /* The frame stays light here: a black sidebar on a white page is a
+   * different theme, not this one. */
+  --chrome: #f4f4f5;
+  --chrome-2: #ffffff;
+  --chrome-line: #e4e4e7;
 
   --bg: #fafafa;
   --bg-2: #f4f4f5;

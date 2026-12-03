@@ -1,6 +1,8 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { api } from './lib/api';
 import { BrowserRouter, Routes, Route, Navigate, Outlet, useParams } from 'react-router-dom';
+import { groupUrl } from './lib/urls';
+import type { GroupTab } from './lib/urls';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { PreferencesProvider } from './contexts/PreferencesContext';
@@ -17,12 +19,24 @@ import PipelinePage from './pages/PipelinePage';
 import RunsPage from './pages/RunsPage';
 import RunPage from './pages/RunPage';
 import MorePage from './pages/MorePage';
-import GroupPage from './pages/GroupPage';
 import './styles/index.css';
 import { desktopMac } from './lib/desktop';
 import { DesktopTitleBar } from './components/shell/Desktop';
 
 // Big and visited less often: loaded when first opened.
+/**
+ * Groups live on Pipelines now (R3, f158). An old /groups/A/B/<tab> link opens
+ * /pipelines?group=A/B, with the group's settings drawer at that tab.
+ */
+const GROUP_TABS: GroupTab[] = ['environment', 'resources', 'auto-deploy', 'credentials'];
+function GroupRedirect() {
+  const parts = (useParams()['*'] ?? '').split('/').filter(Boolean).map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
+  const last = parts[parts.length - 1] as GroupTab;
+  const tab = GROUP_TABS.includes(last) ? last : null;
+  const group = (tab ? parts.slice(0, -1) : parts).join('/');
+  return <Navigate to={group ? groupUrl(group, tab) : '/pipelines'} replace />;
+}
+
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const AdminPage = lazy(() => import('./pages/AdminPage'));
 const ImportPage = lazy(() => import('./pages/ImportPage'));
@@ -106,7 +120,7 @@ function App() {
                     <Route index element={<OverviewPage />} />
                     <Route path="pipelines" element={<PipelinesPage />} />
                     <Route path="pipelines/:id/:tab?" element={<PipelinePage />} />
-                    <Route path="groups/*" element={<GroupPage />} />
+                    <Route path="groups/*" element={<GroupRedirect />} />
                     <Route path="runs" element={<RunsPage />} />
                     <Route path="runs/:buildId" element={<RunPage />} />
                     <Route path="builds/:id" element={<LegacyBuild />} />

@@ -33,6 +33,8 @@ interface Props {
   selected: string | null;
   onZoom: (path: string | null) => void;
   onSelect: (key: string | null) => void;
+  /** Inside a block (R8): fixed columns, and no heading of its own at the top level. */
+  inBlock?: boolean;
 }
 
 export function nameOfPath(run: BuildHistoryEntry, subs: Substep[], path: string): string {
@@ -40,7 +42,7 @@ export function nameOfPath(run: BuildHistoryEntry, subs: Substep[], path: string
   return subs.find((s) => s.path === path)?.name ?? path;
 }
 
-export function StepZoom({ run, now, subs, tiles, zoom, selected, onZoom, onSelect }: Props) {
+export function StepZoom({ run, now, subs, tiles, zoom, selected, onZoom, onSelect, inBlock }: Props) {
   const [anim, setAnim] = useState<{ dir: 'in' | 'out'; origin: string } | null>(null);
 
   // The top-level tiles take their segments from the live tree when it has them,
@@ -86,7 +88,7 @@ export function StepZoom({ run, now, subs, tiles, zoom, selected, onZoom, onSele
 
   return (
     <div>
-      <div className="mb-2.5 flex min-h-7 flex-wrap items-center gap-x-2 gap-y-1">
+      {(!inBlock || zoom || selected !== null) && <div className="mb-2.5 flex min-h-7 flex-wrap items-center gap-x-2 gap-y-1">
         {zoom ? (
           <nav aria-label="Substep level" className="flex min-w-0 flex-wrap items-center gap-1 text-[13.5px]">
             <Crumb state={null} onClick={() => go(null)}>Run #{run.buildNumber}</Crumb>
@@ -104,14 +106,14 @@ export function StepZoom({ run, now, subs, tiles, zoom, selected, onZoom, onSele
             })}
             <span className="ml-1 rounded-full border border-line px-2 py-0.5 font-mono text-[11.5px] text-fg-3">Level {levels.length + 1}</span>
           </nav>
-        ) : (
+        ) : inBlock ? <span /> : (
           <h2 className="text-[15px] font-semibold">Steps <span className="font-mono text-[12.5px] font-normal text-fg-3">{done}/{shown.length}</span></h2>
         )}
         <span className="ml-auto flex items-center gap-3 text-[12.5px] text-fg-2">
           {selected !== null && <button type="button" className="hover:text-fg" onClick={() => onSelect(null)}>{zoom ? 'Show this level’s output' : 'Show all steps’ output'}</button>}
           {zoom && <span className="flex items-center gap-1.5 text-fg-3 max-sm:hidden"><Kbd>Esc</Kbd> up a level</span>}
         </span>
-      </div>
+      </div>}
 
       {zoom && (
         <div className="mb-3 flex flex-col gap-2.5 rounded-box border border-line bg-surface px-3 py-2.5">
@@ -136,7 +138,7 @@ export function StepZoom({ run, now, subs, tiles, zoom, selected, onZoom, onSele
         {shown.length === 0 ? (
           <p className="rounded-box border border-dashed border-line px-4 py-6 text-center text-[13px] text-fg-3">This level has no substeps yet. They appear as the step reports them.</p>
         ) : (
-          <StepGrid tiles={shown} selected={selected}
+          <StepGrid fixed={inBlock} tiles={shown} selected={selected}
             onSelect={(k) => onSelect(selected === k ? null : k)}
             onOpen={(k) => go(zoom ? k : String(Number(k) + 1), k)} />
         )}

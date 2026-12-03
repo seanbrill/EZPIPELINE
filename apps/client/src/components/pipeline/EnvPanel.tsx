@@ -1,244 +1,460 @@
 /**
- * Environment, by layer (design sheet f140 pipeline, f143 group).
+ * Environment variables, by layer (design R4, f159). The SAME editor on a
+ * pipeline's Environment tab, in a group's settings drawer and in
+ * Settings › Environment.
  *
- * For a pipeline: one list of what a run sees, each variable labelled with the
- * layer it comes from, and the values a more specific layer replaces shown
- * struck through. For a group: what the group sets, who uses each value and
- * who overrides it. Secrets are masked until someone who may change them
- * reveals one (the reveal is a POST, so it is audited).
+ * v1's editor, made calmer: a sticky add row at the top (KEY = value, Secret,
+ * Add, and an optional description under it; paste a whole .env into KEY and
+ * it becomes rows), then one row per variable set at this level, edited in
+ * place (Enter saves, Esc cancels). Every variable may carry a one-line
+ * description of what it is for, kept in the .env file as a comment
+ * (services/EnvLayers.ts). Values that come from further up sit below,
+ * read-only, struck through where this level overrides them. Saved per row.
+ *
+ * Secrets are masked until someone who may change them reveals one (a POST,
+ * so the reveal is audited).
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ClipboardEvent, KeyboardEvent, ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Eye, EyeOff, MoreHorizontal, Plus, Search } from 'lucide-react';
+import { AlignLeft, Check, ChevronDown, ClipboardPaste, Copy, Eye, EyeOff, KeyRound, Lock, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { api } from '../../lib/api';
+import { groupUrl } from '../../lib/urls';
 import { useToast } from '../../contexts/ToastContext';
 import { useConfirm } from '../../contexts/ConfirmationContext';
 import { Button, IconButton } from '../ui/Button';
-import { Field, Input } from '../ui/Field';
 import { Switch } from '../ui/Toggle';
-import { Segmented } from '../ui/Tabs';
-import { Menu } from '../ui/Menu';
-import { Card, EmptyState, ErrorState, Skeleton } from '../ui/Feedback';
+import { ErrorState, Skeleton } from '../ui/Feedback';
 import { cx } from '../ui/cx';
 
 export type EnvScope = { pipeline: string } | { group: string } | { global: true };
 
-interface Var { key: string; secret: boolean; value: string | null }
+interface Var { key: string; secret: boolean; value: string | null; description?: string | null }
 interface Layer { id: string; label: string; kind: 'global' | 'group' | 'pipeline'; editable: boolean; vars: Var[] }
 interface Resp { layers: Layer[]; pipelines?: { id: string; appName: string; overrides: Record<string, string> }[]; subgroups?: { name: string; keys: string[] }[] }
 
+/** What every run is given without anyone setting it. */
+export const BUILT_INS: [string, string][] = [['PIPELINE_ID', 'its id'], ['BUILD_ID', 'the run’s id'], ['WORKSPACE', 'the run’s folder'], ['RESOURCES', 'its files'], ['EZP_COMMIT_SHA', 'when a watch knows it'], ['ENV_FILE', 'this file’s path']];
+
 const query = (s: EnvScope) => ('pipeline' in s ? `pipeline=${encodeURIComponent(s.pipeline)}` : 'group' in s ? `group=${encodeURIComponent(s.group)}` : 'global=1');
+const KEY_OK = /^[A-Za-z_][A-Za-z0-9_]*$/;
+/** The server's rule (EnvLayers.SECRET_KEY): such names are always secret. */
+const SECRET_NAME = /(SECRET|PASSWORD|PASSWD|TOKEN|_KEY|APIKEY|API_KEY|CREDENTIAL|PRIVATE|SESSION|SALT|CERT|_PAT$|^PAT_|DSN|WEBHOOK|DATABASE_URL)/i;
+const SHOWN = 12;
+/** One grid for every row (add, edit, plain, inherited), so the = signs line up. */
+const ROW = 'grid grid-cols-[minmax(0,2fr)_14px_minmax(0,3fr)_minmax(150px,168px)] items-center gap-x-2 gap-y-[3px] max-sm:grid-cols-[minmax(0,1fr)_auto]';
 
-interface Draft { key: string; value: string; secret: boolean; layer: string; editing: boolean }
+interface Parsed { key: string; value: string; secret: boolean; description: string }
 
-export function EnvPanel({ scope }: { scope: EnvScope }) {
+function unquote(v: string) {
+  const t = v.trim();
+  if (t.length >= 2 && t.startsWith('"') && t.endsWith('"')) { try { return JSON.parse(t) as string; } catch { return t.slice(1, -1); } }
+  if (t.length >= 2 && t.startsWith("'") && t.endsWith("'")) return t.slice(1, -1);
+  const hash = t.search(/\s#/);
+  return hash >= 0 ? t.slice(0, hash).trim() : t;
+}
+
+/** A pasted .env, as rows. A comment directly above a key becomes its description; `# @secret` marks it secret. */
+export function parseDotenv(text: string): Parsed[] {
+  const out: Parsed[] = [];
+  let secret = false;
+  let description = '';
+  for (const raw of text.split(/\r?\n/)) {
+    const t = raw.trim();
+    if (t === '# @secret') { secret = true; continue; }
+    if (t.startsWith('# @description')) { description = t.slice(14).trim(); continue; }
+    if (t.startsWith('#')) { description = t.replace(/^#+\s*/, ''); continue; }
+    if (!t) { secret = false; description = ''; continue; }
+    const body = t.replace(/^export\s+/, '');
+    const eq = body.indexOf('=');
+    const key = eq > 0 ? body.slice(0, eq).trim() : '';
+    if (KEY_OK.test(key)) out.push({ key, value: unquote(body.slice(eq + 1)), secret: secret || SECRET_NAME.test(key), description });
+    secret = false; description = '';
+  }
+  return out;
+}
+
+export function EnvPanel({ scope, note = true, onChange }: { scope: EnvScope; /** The footer line; the group drawer has its own. */ note?: boolean; /** After a variable is added, changed or deleted. */ onChange?: () => void }) {
   const toast = useToast();
   const { confirm } = useConfirm();
   const [data, setData] = useState<Resp | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [revealed, setRevealed] = useState<Record<string, string>>({});
-  const [view, setView] = useState<'sees' | 'here'>('sees');
   const [q, setQ] = useState('');
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [filtering, setFiltering] = useState(false);
+  const [all, setAll] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [pasted, setPasted] = useState<Parsed[] | null>(null);
   const isPipeline = 'pipeline' in scope;
   const qs = query(scope);
 
-  const load = useCallback(() => {
+  const fetchEnv = useCallback(() => {
     api<Resp>(`/env?${qs}`).then((r) => { setData(r); setErr(null); }).catch((e) => setErr((e as Error).message));
   }, [qs]);
-  useEffect(load, [load]);
+  useEffect(fetchEnv, [fetchEnv]);
+  // After a change: read it back, and tell whoever counts variables (the drawer's tab, a group's chips).
+  const load = useCallback(() => { fetchEnv(); onChange?.(); }, [fetchEnv, onChange]);
 
   const own = data?.layers[data.layers.length - 1];
-  const writable = useMemo(() => (data?.layers ?? []).filter((l) => l.editable).reverse(), [data]);
-
-  // What a run sees: walk the layers in order, later wins.
-  const rows = useMemo(() => {
-    if (!data) return [];
-    const win = new Map<string, { v: Var; layer: Layer; replaced: Layer[] }>();
-    const shadowed: { v: Var; layer: Layer; by: Layer }[] = [];
-    for (const l of data.layers) {
-      for (const v of l.vars) {
-        const prev = win.get(v.key);
-        if (prev) shadowed.push({ v: prev.v, layer: prev.layer, by: l });
-        win.set(v.key, { v, layer: l, replaced: prev ? [...prev.replaced, prev.layer] : [] });
-      }
-    }
-    const f = q.trim().toLowerCase();
-    const keep = (k: string) => !f || k.toLowerCase().includes(f);
-    const live = [...win.values()].filter((r) => keep(r.v.key) && (view === 'sees' || !isPipeline || r.layer === own)).sort((a, b) => a.v.key.localeCompare(b.v.key));
-    return [...live.map((r) => ({ ...r, by: null as Layer | null })), ...(view === 'sees' ? shadowed.filter((s) => keep(s.v.key)).map((s) => ({ v: s.v, layer: s.layer, replaced: [], by: s.by })) : [])];
-  }, [data, q, view, isPipeline, own]);
+  const above = useMemo(() => (data ? data.layers.slice(0, -1).reverse() : []), [data]);
+  const f = q.trim().toLowerCase();
+  const match = (v: Var) => !f || v.key.toLowerCase().includes(f) || (v.description ?? '').toLowerCase().includes(f);
+  const mine = useMemo(() => (own?.vars ?? []).filter(match).sort((a, b) => a.key.localeCompare(b.key)), [own, f]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const reveal = async (layer: Layer, key: string) => {
+    const k = `${layer.id}|${key}`;
+    if (revealed[k] !== undefined) return revealed[k];
     try {
       const r = await api<{ value: string }>('/env/reveal', { body: { layer: layer.id, key } });
-      setRevealed((m) => ({ ...m, [`${layer.id}|${key}`]: r.value }));
+      setRevealed((m) => ({ ...m, [k]: r.value }));
       return r.value;
     } catch (e) { toast.error('Could not reveal it', { description: (e as Error).message }); return null; }
   };
+  const hide = (layer: Layer, key: string) => setRevealed((m) => { const n = { ...m }; delete n[`${layer.id}|${key}`]; return n; });
 
-  const edit = async (layer: Layer, v: Var) => {
-    const value = v.secret ? revealed[`${layer.id}|${v.key}`] ?? (await reveal(layer, v.key)) : v.value;
-    if (value == null) return;
-    setDraft({ key: v.key, value, secret: v.secret, layer: layer.id, editing: true });
+  const put = async (layer: Layer, v: Parsed, quiet = false) => {
+    await api('/env', { method: 'PUT', body: { layer: layer.id, key: v.key, value: v.value, secret: v.secret, description: v.description } });
+    hide(layer, v.key);
+    if (!quiet) toast.success(`${v.key} saved`, { description: 'The next run has it.' });
   };
 
   const remove = async (layer: Layer, v: Var) => {
-    if (!(await confirm({ title: `Delete ${v.key}?`, message: `It is removed from ${layer.label === 'This pipeline' ? 'this pipeline' : layer.label}. The next run will not have it${isPipeline ? ' unless another layer sets it' : ''}.`, confirmText: 'Delete', isDangerous: true }))) return;
+    const where = layer.kind === 'pipeline' ? 'this pipeline' : layer.kind === 'global' ? 'every pipeline (app-wide)' : layer.label;
+    if (!(await confirm({ title: `Delete ${v.key}?`, message: `It is removed from ${where}. The next run will not have it${layer.kind !== 'global' ? ' unless a level above sets it' : ''}.`, confirmText: 'Delete', isDangerous: true }))) return;
     try { await api('/env', { method: 'DELETE', body: { layer: layer.id, key: v.key } }); toast.success(`${v.key} deleted`); load(); }
     catch (e) { toast.error('Could not delete it', { description: (e as Error).message }); }
   };
 
-  const save = async () => {
-    if (!draft) return;
-    setBusy(true);
-    try {
-      await api('/env', { method: 'PUT', body: { layer: draft.layer, key: draft.key.trim(), value: draft.value, secret: draft.secret } });
-      toast.success(`${draft.key.trim()} saved`, { description: 'The next run has it.' });
-      setRevealed((m) => { const n = { ...m }; delete n[`${draft.layer}|${draft.key.trim()}`]; return n; });
-      setDraft(null);
-      load();
-    } catch (e) { toast.error('Could not save it', { description: (e as Error).message }); }
-    setBusy(false);
+  const copy = async (layer: Layer, v: Var) => {
+    const value = v.secret ? await reveal(layer, v.key) : v.value;
+    if (value == null) return;
+    await navigator.clipboard?.writeText(value);
+    toast.info(`${v.key} copied`);
   };
 
   if (err) return <ErrorState title="Could not load the environment" detail={err} action={<Button onClick={load}>Try again</Button>} />;
-  if (!data) return <Skeleton className="h-64 w-full" rounded="rounded-card" />;
+  if (!data || !own) return <Skeleton className="h-64 w-full" rounded="rounded-card" />;
 
-  const usedBy = (key: string) => {
-    const ps = data.pipelines ?? [];
-    const over = ps.filter((p) => p.overrides[key]);
-    return { n: ps.length - over.length, of: ps.length, over };
-  };
-  const total = data.layers.reduce((n, l) => n + l.vars.length, 0);
-  const keyOk = !draft || /^[A-Za-z_][A-Za-z0-9_]*$/.test(draft.key.trim());
+  const overriders = (key: string) => (data.pipelines ?? []).filter((p) => p.overrides[key]);
+  const shown = all || f ? mine : mine.slice(0, SHOWN);
+  const where = 'group' in scope ? scope.group : null;
 
   return (
-    <div className="flex flex-col gap-4">
-      {isPipeline ? (
-        <div className="flex flex-wrap items-center gap-2 text-fg-3">
-          <span className="font-mono text-[11px] uppercase tracking-[0.08em]">Layers</span>
-          {data.layers.map((l, i) => (
-            <span key={l.id} className="flex items-center gap-2">
-              {i > 0 && <ArrowRight className="size-3.5" />}
-              <span className={cx('inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12.5px]', i === data.layers.length - 1 ? 'border-primary-line bg-primary-soft text-fg' : 'border-line-2 bg-surface text-fg-2')}>
-                {l.label}<span className="font-mono text-[11px] text-fg-3">{l.vars.length}</span>
-              </span>
-            </span>
+    <div className="flex flex-col gap-3">
+      <div className="flex items-start gap-3">
+        <p className="flex-1 text-[13px] text-fg-2">
+          {isPipeline ? <>What this pipeline&rsquo;s runs get, on top of its group&rsquo;s and the app-wide values below. Its own value wins, and a step&rsquo;s <code className="font-mono text-[12px]">env:</code> wins over all of them.</>
+            : where ? <>Every {where} pipeline gets these, and so does every subgroup. A pipeline&rsquo;s own value wins over the group&rsquo;s, and the group&rsquo;s over app-wide.</>
+              : <>Every pipeline on this instance gets these. A group&rsquo;s or pipeline&rsquo;s own value wins.</>}
+        </p>
+        {filtering ? (
+          <div className="flex w-[240px] items-center gap-1.5 rounded-ctl border border-line-2 bg-bg-2 px-2.5">
+            <Search className="size-3.5 shrink-0 text-fg-3" />
+            <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && (setQ(''), setFiltering(false))}
+              placeholder="Name or description" aria-label="Filter variables" className="h-8 min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-fg-3" />
+            <button type="button" aria-label="Stop filtering" onClick={() => { setQ(''); setFiltering(false); }} className="text-fg-3 hover:text-fg"><X className="size-3.5" /></button>
+          </div>
+        ) : (own.vars.length + above.reduce((n, l) => n + l.vars.length, 0)) > 6 && (
+          <Button size="sm" variant="ghost" icon={<Search className="size-3.5" />} onClick={() => setFiltering(true)}>Filter</Button>
+        )}
+      </div>
+
+      {own.editable ? (
+        <AddRow taken={new Set(own.vars.map((v) => v.key))}
+          onAdd={async (v) => { try { await put(own, v); load(); return true; } catch (e) { toast.error('Could not save it', { description: (e as Error).message }); return false; } }}
+          onPaste={setPasted} />
+      ) : (
+        <p className="flex items-center gap-2 rounded-box border border-line bg-bg-2 px-3.5 py-2.5 text-[12.5px] text-fg-3"><Lock className="size-3.5" />You can read these. Changing them needs edit rights on {own.kind === 'global' ? 'the app-wide environment' : own.label}.</p>
+      )}
+
+      {pasted && <PasteReview rows={pasted} taken={new Set(own.vars.map((v) => v.key))} onCancel={() => setPasted(null)}
+        onAdd={async (rows) => {
+          let ok = 0;
+          for (const r of rows) { try { await put(own, r, true); ok++; } catch (e) { toast.error(`Could not save ${r.key}`, { description: (e as Error).message }); } }
+          if (ok) toast.success(`${ok} variable${ok === 1 ? '' : 's'} saved`, { description: 'The next run has them.' });
+          setPasted(null); load();
+        }} />}
+
+      {mine.length > 0 ? (
+        <div className="overflow-hidden rounded-box border border-line">
+          {shown.map((v) => editing === v.key ? (
+            <EditRow key={v.key} v={v} initial={v.secret ? revealed[`${own.id}|${v.key}`] ?? '' : v.value ?? ''} needsReveal={v.secret && revealed[`${own.id}|${v.key}`] === undefined}
+              onReveal={() => reveal(own, v.key)}
+              onCancel={() => setEditing(null)}
+              onSave={async (next) => { try { await put(own, next); setEditing(null); load(); } catch (e) { toast.error('Could not save it', { description: (e as Error).message }); } }} />
+          ) : (
+            <VarRow key={v.key} v={v} value={revealed[`${own.id}|${v.key}`]} editable={own.editable}
+              note={where ? overrideNote(overriders(v.key)) : null}
+              onReveal={() => void reveal(own, v.key)} onHide={() => hide(own, v.key)} onCopy={() => void copy(own, v)}
+              onEdit={async () => { if (v.secret && (await reveal(own, v.key)) == null) return; setEditing(v.key); }}
+              onDelete={() => void remove(own, v)} />
           ))}
-          <span className="ml-2 text-[12.5px]">The most specific layer wins. A step&rsquo;s own <code className="font-mono">env:</code> wins over all of them.</span>
+          {!all && !f && mine.length > SHOWN && (
+            <button type="button" onClick={() => setAll(true)} className="flex h-[38px] w-full items-center border-t border-line px-3.5 text-[12.5px] text-primary-hi hover:bg-surface-2">Show {mine.length - SHOWN} more</button>
+          )}
         </div>
       ) : (
-        <p className="text-[13px] text-fg-3">
-          {'group' in scope ? <>Set here for every pipeline in <b className="text-fg-2">{scope.group}</b> and its subgroups. A pipeline or subgroup that sets the same name wins.</> : <>Set for every pipeline on this instance. Groups and pipelines that set the same name win.</>}
+        <p className="rounded-box border border-dashed border-line-2 px-4 py-5 text-center text-[13px] text-fg-3">
+          {f ? 'Nothing set here matches.' : own.editable ? 'Nothing set here yet. Add one above, or paste a whole .env into the name box.' : 'Nothing set here.'}
         </p>
       )}
 
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
-        <Card pad={false} className="overflow-hidden">
-          <div className="flex flex-wrap items-center gap-2 border-b border-line p-3">
-            <div className="min-w-[180px] flex-1"><Input leading={<Search className="size-4" />} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a variable" className="h-8" /></div>
-            {isPipeline && <Segmented size="sm" value={view} onChange={setView} items={[{ id: 'sees', label: <>What a run sees <span className="font-mono text-[11px] text-fg-3">{new Set(data.layers.flatMap((l) => l.vars.map((v) => v.key))).size}</span></> }, { id: 'here', label: <>Set here <span className="font-mono text-[11px] text-fg-3">{own?.vars.length ?? 0}</span></> }]} />}
-            {writable.length > 0 && <Button size="sm" variant="primary" icon={<Plus className="size-4" />} onClick={() => setDraft({ key: '', value: '', secret: false, layer: writable[0].id, editing: false })}>Add variable</Button>}
-          </div>
-          {total === 0 || rows.length === 0 ? (
-            <EmptyState title={total === 0 ? 'No variables yet' : 'Nothing matches'}>{total === 0 ? 'Add one and every run from here on has it.' : 'Try another name.'}</EmptyState>
-          ) : (
-            <ul>
-              <li className="grid h-[34px] grid-cols-[minmax(140px,220px)_minmax(0,1fr)_minmax(120px,230px)_28px] items-center gap-3 border-b border-line px-3.5 font-mono text-[11px] uppercase tracking-[0.08em] text-fg-3 max-md:hidden">
-                <span>Name</span><span>Value</span><span>{isPipeline ? 'Set in' : 'Used by'}</span><span />
-              </li>
-              {rows.map(({ v, layer, replaced, by }) => {
-                const value = revealed[`${layer.id}|${v.key}`];
-                const u = !isPipeline && 'group' in scope ? usedBy(v.key) : null;
-                return (
-                  <li key={`${layer.id}|${v.key}|${by ? 'x' : ''}`} className={cx('grid min-h-12 grid-cols-[minmax(140px,220px)_minmax(0,1fr)_minmax(120px,230px)_28px] items-center gap-3 border-b border-line px-3.5 py-2 text-[13px] last:border-0 max-md:grid-cols-[minmax(0,1fr)_28px]', by && 'opacity-55')}>
-                    <span className={cx('truncate font-mono text-[12.5px]', by && 'line-through')}>{v.key}</span>
-                    <span className="flex min-w-0 items-center gap-2 max-md:order-3 max-md:col-span-2">
-                      {v.secret && value === undefined ? (
-                        <><span className="tracking-[.12em] text-fg-3">••••••••••••</span>
-                          {layer.editable && !by && <Button size="sm" variant="ghost" icon={<Eye className="size-3.5" />} onClick={() => void reveal(layer, v.key)}>Reveal</Button>}</>
-                      ) : (
-                        <><span className={cx('truncate font-mono text-[12.5px] text-fg-2', by && 'line-through')}>{value ?? v.value}</span>
-                          {v.secret && <IconButton size="sm" label="Hide" onClick={() => setRevealed((m) => { const n = { ...m }; delete n[`${layer.id}|${v.key}`]; return n; })}><EyeOff className="size-3.5" /></IconButton>}</>
-                      )}
-                    </span>
-                    <span className="flex flex-col items-start gap-0.5 max-md:order-4 max-md:col-span-2">
-                      {isPipeline ? (
-                        <>
-                          <span className={cx('rounded-[6px] border px-2 py-0.5 text-[12px]', layer === own ? 'border-primary-line bg-primary-soft text-primary-hi' : 'border-line-2 bg-bg-2 text-fg-2')}>{layer.label}</span>
-                          {by ? <span className="text-[11.5px] text-fg-3">not used: {by === own ? 'set here' : `${by.label} sets it`}</span>
-                            : replaced.length > 0 && <span className="text-[11.5px] text-warn">overrides {replaced[replaced.length - 1].label}</span>}
-                        </>
-                      ) : u ? (
-                        <>
-                          <span className="text-[12.5px] text-fg-3">{u.of === 0 ? 'no pipelines yet' : u.n === u.of ? `all ${u.of} pipeline${u.of === 1 ? '' : 's'}` : `${u.n} of ${u.of} pipelines`}</span>
-                          {u.over.length > 0 && <span className="text-[11.5px] text-warn">{u.over.length === 1 ? `${u.over[0].appName} sets its own` : `${u.over.length} set their own`}</span>}
-                        </>
-                      ) : <span className="text-[12.5px] text-fg-3">every pipeline</span>}
-                    </span>
-                    <span className="max-md:order-2">
-                      {layer.editable && !by && (
-                        <Menu title={v.key} trigger={<IconButton size="sm" label={`${v.key} options`}><MoreHorizontal className="size-4" /></IconButton>}
-                          items={[{ label: 'Edit', onSelect: () => void edit(layer, v) }, { label: 'Delete', danger: true, onSelect: () => void remove(layer, v) }]} />
-                      )}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-          <p className="border-t border-line px-3.5 py-3 text-[12.5px] text-fg-3">
-            Secret values are not sent to the browser until someone who may change them reveals one, and each reveal is in the audit log.
-            {!isPipeline && ' Runs already going keep what they started with.'}
-          </p>
-        </Card>
+      {above.map((l) => {
+        // Struck through where something nearer (this level, or a layer between) sets the same name.
+        const nearer = (key: string) => {
+          if (own.vars.some((v) => v.key === key)) return 'here';
+          const i = data.layers.indexOf(l);
+          const by = data.layers.slice(i + 1, -1).find((x) => x.vars.some((v) => v.key === key));
+          return by ? `by ${by.label}` : null;
+        };
+        const vars = l.vars.filter(match).sort((a, b) => a.key.localeCompare(b.key));
+        if (vars.length === 0) return null;
+        return <Inherited key={l.id} layer={l} vars={vars} nearer={nearer} revealed={revealed} onReveal={(k) => void reveal(l, k)} onHide={(k) => hide(l, k)} />;
+      })}
 
-        <aside className="flex flex-col gap-3">
-          {draft && (
-            <Card className="flex flex-col gap-3">
-              <div className="font-mono text-[11px] uppercase tracking-[0.08em] text-fg-3">{draft.editing ? `Editing ${draft.key}` : 'Adding a variable'}</div>
-              <Field label="Name" error={keyOk ? undefined : 'Letters, digits and _, not starting with a digit.'}>
-                <Input mono autoFocus={!draft.editing} disabled={draft.editing} value={draft.key} onChange={(e) => setDraft({ ...draft, key: e.target.value.toUpperCase() })} placeholder="SENTRY_DSN" />
-              </Field>
-              <Field label="Value"><Input mono type={draft.secret ? 'password' : 'text'} autoFocus={draft.editing} value={draft.value} onChange={(e) => setDraft({ ...draft, value: e.target.value })} /></Field>
-              <Switch checked={draft.secret} onChange={(c) => setDraft({ ...draft, secret: c })} label="Secret" description="Hidden after saving. Names like …TOKEN or …PASSWORD always are." />
-              {writable.length > 1 && !draft.editing && (
-                <Field label="Set in" hint="A group sets it for every pipeline in it.">
-                  <select className="h-9 rounded-ctl border border-line-2 bg-bg-2 px-2 text-[13.5px]" value={draft.layer} onChange={(e) => setDraft({ ...draft, layer: e.target.value })}>
-                    {writable.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
-                  </select>
-                </Field>
-              )}
-              <div className="flex justify-end gap-2">
-                <Button size="sm" variant="ghost" onClick={() => setDraft(null)}>Cancel</Button>
-                <Button size="sm" variant="primary" loading={busy} disabled={!draft.key.trim() || !keyOk} onClick={() => void save()}>{draft.editing ? 'Save' : 'Add'}</Button>
-              </div>
-            </Card>
-          )}
-          {isPipeline && (
-            <Card>
-              <div className="font-mono text-[11px] uppercase tracking-[0.08em] text-fg-3">Also in every run</div>
-              <ul className="mt-2.5 flex flex-col gap-2 text-[12.5px] text-fg-3">
-                {[['PIPELINE_ID', (scope as { pipeline: string }).pipeline], ['BUILD_ID', 'this run’s id'], ['WORKSPACE', 'the run’s folder'], ['RESOURCES', 'its files, see Resources'], ['EZP_COMMIT_SHA', 'when a watch knows it']].map(([k, d]) => (
-                  <li key={k}><span className="mr-1.5 font-mono text-fg">{k}</span>{d}</li>
-                ))}
-              </ul>
-            </Card>
-          )}
-          {(data.subgroups?.length ?? 0) > 0 && (
-            <Card>
-              <div className="font-mono text-[11px] uppercase tracking-[0.08em] text-fg-3">Subgroups add their own</div>
-              {data.subgroups!.map((s) => (
-                <Link key={s.name} to={`/groups/${s.name.split('/').map(encodeURIComponent).join('/')}/environment`} className="mt-2.5 flex flex-col gap-0.5 border-t border-line pt-2.5 text-[13px] first-of-type:border-0 hover:text-primary-hi">
-                  <b className="font-medium">{s.name}</b>
-                  <span className="text-[12px] text-fg-3">{s.keys.length === 0 ? 'nothing yet' : `${s.keys.length} variable${s.keys.length === 1 ? '' : 's'} · ${s.keys.slice(0, 3).join(', ')}${s.keys.length > 3 ? '…' : ''}`}</span>
-                </Link>
-              ))}
-            </Card>
-          )}
-        </aside>
+      {isPipeline && (
+        <p className="text-[12.5px] leading-relaxed text-fg-3">
+          <span className="font-mono text-[11px] uppercase tracking-[0.08em]">Also in every run</span>{' '}
+          {BUILT_INS.map(([k, d], i) => (
+            <span key={k}>{i > 0 && ' · '}<span className="font-mono text-fg-2">{k}</span> {d}</span>
+          ))}
+        </p>
+      )}
+
+      {(data.subgroups?.length ?? 0) > 0 && (
+        <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-fg-3">
+          <span>Subgroups add their own:</span>
+          {data.subgroups!.map((s) => (
+            <Link key={s.name} to={groupUrl(s.name, 'environment')} className="rounded-full border border-line-2 px-2.5 py-0.5 text-fg-2 hover:border-line-3 hover:text-fg">
+              {s.name.split('/').pop()} <span className="font-mono text-fg-3">{s.keys.length}</span>
+            </Link>
+          ))}
+        </div>
+      )}
+
+      {note && (
+        <p className="text-[12px] leading-relaxed text-fg-3">
+          Saved as you go · a description is kept in the .env file as a comment · a secret stays hidden until someone who may change it reveals it, and each reveal is in the audit log · secrets print as [REDACTED] in run logs
+          {!isPipeline && ' · runs already going keep what they started with'}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function overrideNote(over: { appName: string }[]): string | null {
+  if (over.length === 0) return null;
+  return over.length === 1 ? `${over[0].appName} sets its own` : `${over.length} pipelines set their own`;
+}
+
+/* ── Rows ─────────────────────────────────────────────────────────────────── */
+
+/** The small "Secret" switch of the add and edit rows (R4): the switch, then its word. */
+function SecretSwitch({ checked, locked, onChange }: { checked: boolean; locked: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <label className="mr-auto flex cursor-pointer items-center gap-2 whitespace-nowrap text-[12.5px] text-fg-2" title={locked ? 'A name like this is always secret.' : undefined}>
+      <Switch checked={checked} disabled={locked} onChange={onChange} />Secret
+    </label>
+  );
+}
+
+const FIELD = 'flex h-[34px] min-w-0 items-center gap-2 rounded-ctl border border-line-2 bg-surface px-2.5 focus-within:border-primary focus-within:shadow-[0_0_0_3px_var(--primary-soft)]';
+const INPUT = 'h-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-fg-3';
+
+function AddRow({ taken, onAdd, onPaste }: { taken: Set<string>; onAdd: (v: Parsed) => Promise<boolean>; onPaste: (rows: Parsed[]) => void }) {
+  const [key, setKey] = useState('');
+  const [value, setValue] = useState('');
+  const [secret, setSecret] = useState(false);
+  const [description, setDescription] = useState('');
+  const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const keyRef = useRef<HTMLInputElement>(null);
+  const k = key.trim();
+  const bad = k && !KEY_OK.test(k) ? 'Letters, digits and _, not starting with a digit.' : null;
+  const autoSecret = SECRET_NAME.test(k);
+  const add = async () => {
+    if (!k || bad || busy) return;
+    setBusy(true);
+    if (await onAdd({ key: k, value, secret: secret || autoSecret, description: description.trim() })) {
+      setKey(''); setValue(''); setSecret(false); setDescription(''); setShow(false);
+      keyRef.current?.focus();
+    }
+    setBusy(false);
+  };
+  const onKey = (e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); void add(); } };
+  const paste = (e: ClipboardEvent<HTMLInputElement>) => {
+    const text = e.clipboardData.getData('text');
+    if (!/\n/.test(text.trim()) && !/^\s*(export\s+)?[A-Za-z_][A-Za-z0-9_]*=/.test(text)) return;
+    const rows = parseDotenv(text);
+    if (rows.length === 0) return;
+    e.preventDefault();
+    if (rows.length === 1) { setKey(rows[0].key); setValue(rows[0].value); setSecret(rows[0].secret); setDescription(rows[0].description); return; }
+    onPaste(rows);
+  };
+  return (
+    <div className="sticky top-0 z-10 -mx-px flex flex-col gap-1.5 bg-surface pb-1">
+      <div className={cx(ROW, 'gap-y-2 rounded-box border border-line-2 bg-bg-2 p-2.5 shadow-e1')}>
+        <label className={cx(FIELD, 'font-mono text-[13px] text-primary-hi', bad && '!border-fail-line')}>
+          <KeyRound className="size-3.5 shrink-0 text-fg-3" />
+          <input ref={keyRef} value={key} onChange={(e) => setKey(e.target.value.toUpperCase().replace(/\s/g, '_'))} onKeyDown={onKey} onPaste={paste}
+            placeholder="NEW_KEY" aria-label="Name" aria-invalid={!!bad} spellCheck={false} className={INPUT} />
+        </label>
+        <span className="text-center font-mono text-[13px] font-semibold text-line-3 max-sm:hidden">=</span>
+        <label className={cx(FIELD, 'font-mono text-[13px] max-sm:col-span-2 max-sm:order-3')}>
+          <input value={value} onChange={(e) => setValue(e.target.value)} onKeyDown={onKey} type={(secret || autoSecret) && !show ? 'password' : 'text'}
+            placeholder="value" aria-label="Value" spellCheck={false} autoComplete="off" className={INPUT} />
+          {(secret || autoSecret) && <button type="button" onClick={() => setShow((s) => !s)} aria-label={show ? 'Hide the value' : 'Show the value'} className="text-fg-3 hover:text-fg">{show ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}</button>}
+        </label>
+        <span className="flex items-center justify-end gap-2 max-sm:order-2">
+          <SecretSwitch checked={secret || autoSecret} locked={autoSecret} onChange={setSecret} />
+          <Button size="sm" variant="primary" icon={<Plus className="size-3.5" />} loading={busy} disabled={!k || !!bad} onClick={() => void add()}>Add</Button>
+        </span>
+        <label className={cx(FIELD, 'col-span-3 h-8 text-[13px] max-sm:col-span-2 max-sm:order-4')}>
+          <AlignLeft className="size-3.5 shrink-0 text-fg-3" />
+          <input value={description} onChange={(e) => setDescription(e.target.value)} onKeyDown={onKey} maxLength={300}
+            placeholder="What it is for (optional)" aria-label="Description" className={INPUT} />
+        </label>
+        {bad && <span className="col-span-4 text-[12px] text-fail max-sm:order-5 max-sm:col-span-2">{bad}</span>}
+      </div>
+      <p className="flex items-center gap-1.5 px-0.5 text-[12px] text-fg-3">
+        <ClipboardPaste className="size-3.5 shrink-0" />Paste a whole .env into the name box and each line becomes a row; a comment above a key becomes its description.{taken.has(k) && <span className="text-warn"> {k} is set here already: Add replaces it.</span>}
+      </p>
+    </div>
+  );
+}
+
+function VarRow({ v, value, editable, note, onReveal, onHide, onCopy, onEdit, onDelete }: {
+  v: Var; value?: string; editable: boolean; note: string | null;
+  onReveal: () => void; onHide: () => void; onCopy: () => void; onEdit: () => void; onDelete: () => void;
+}) {
+  const masked = v.secret && value === undefined;
+  return (
+    <div className={cx(ROW, 'group/row min-h-[42px] border-t border-line px-3.5 py-[9px] first:border-t-0 hover:bg-surface-2')} onDoubleClick={editable ? onEdit : undefined}>
+      <span className="truncate font-mono text-[13px] font-medium text-primary-hi" title={v.key}>{v.key}</span>
+      <span className="text-center font-mono text-[13px] font-semibold text-line-3 max-sm:hidden">=</span>
+      <span className={cx('flex min-w-0 items-center gap-1.5 font-mono text-[13px] max-sm:order-3 max-sm:col-span-2', masked ? 'tracking-[.06em] text-fg-3' : 'text-fg')}>
+        {masked ? <><Lock className="size-3.5 shrink-0" />••••••••••••••••</> : <span className="truncate" title={value ?? v.value ?? ''}>{value ?? v.value}</span>}
+      </span>
+      <span className="relative -my-1 flex items-center justify-end max-sm:order-2">
+        {note && <span className="truncate text-[11.5px] text-warn transition-opacity group-hover/row:opacity-0 group-focus-within/row:opacity-0 [@media(hover:none)]:hidden">{note}</span>}
+        <span className={cx('flex items-center gap-0.5 opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100 [@media(hover:none)]:opacity-100', note && 'absolute inset-y-0 right-0')}>
+          {v.secret && (editable ? (masked
+            ? <IconButton size="sm" label="Show the value" onClick={onReveal}><Eye className="size-3.5" /></IconButton>
+            : <IconButton size="sm" label="Hide the value" onClick={onHide}><EyeOff className="size-3.5" /></IconButton>) : null)}
+          {(!v.secret || editable) && <IconButton size="sm" label="Copy the value" onClick={onCopy}><Copy className="size-3.5" /></IconButton>}
+          {editable && <IconButton size="sm" label="Edit" onClick={onEdit}><Pencil className="size-3.5" /></IconButton>}
+          {editable && <IconButton size="sm" label="Delete" onClick={onDelete} className="text-fail hover:!text-fail"><Trash2 className="size-3.5" /></IconButton>}
+        </span>
+      </span>
+      {v.description && <span className="col-span-3 truncate text-[12.5px] leading-[1.4] text-fg-3 max-sm:order-4 max-sm:col-span-2" title={v.description}>{v.description}</span>}
+    </div>
+  );
+}
+
+function EditRow({ v, initial, needsReveal, onReveal, onCancel, onSave }: {
+  v: Var; initial: string; needsReveal: boolean; onReveal: () => Promise<string | null>;
+  onCancel: () => void; onSave: (next: Parsed) => Promise<void>;
+}) {
+  const [value, setValue] = useState(initial);
+  const [secret, setSecret] = useState(v.secret);
+  const [description, setDescription] = useState(v.description ?? '');
+  const [busy, setBusy] = useState(false);
+  const autoSecret = SECRET_NAME.test(v.key);
+  useEffect(() => { if (needsReveal) void onReveal().then((x) => x != null && setValue(x)); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const save = async () => { setBusy(true); await onSave({ key: v.key, value, secret: secret || autoSecret, description: description.trim() }); setBusy(false); };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Enter') { e.preventDefault(); void save(); }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onCancel(); }
+  };
+  return (
+    <div className={cx(ROW, 'gap-y-2 border-t border-line bg-surface-2 p-2.5 first:border-t-0')} onKeyDown={onKey}>
+      <span className={cx(FIELD, 'bg-bg-2 font-mono text-[13px] text-primary-hi')}><span className="truncate">{v.key}</span></span>
+      <span className="text-center font-mono text-[13px] font-semibold text-line-3 max-sm:hidden">=</span>
+      <label className={cx(FIELD, 'bg-bg-2 font-mono text-[13px] max-sm:order-3 max-sm:col-span-2')}>
+        <input autoFocus value={value} onChange={(e) => setValue(e.target.value)} aria-label={`${v.key} value`} spellCheck={false} autoComplete="off" className={INPUT} />
+      </label>
+      <span className="flex items-center justify-end gap-1 max-sm:order-2">
+        <SecretSwitch checked={secret || autoSecret} locked={autoSecret} onChange={setSecret} />
+        <IconButton size="sm" variant="primary" label="Save (Enter)" loading={busy} onClick={() => void save()}><Check className="size-3.5" /></IconButton>
+        <IconButton size="sm" label="Cancel (Esc)" onClick={onCancel}><X className="size-3.5" /></IconButton>
+      </span>
+      <label className={cx(FIELD, 'col-span-3 h-8 bg-bg-2 text-[13px] max-sm:order-4 max-sm:col-span-2')}>
+        <AlignLeft className="size-3.5 shrink-0 text-fg-3" />
+        <input value={description} onChange={(e) => setDescription(e.target.value)} maxLength={300} placeholder="What it is for (optional)" aria-label={`${v.key} description`} className={INPUT} />
+      </label>
+    </div>
+  );
+}
+
+/** Values from a level above, read-only here (R4): struck through where something nearer sets the same name. */
+function Inherited({ layer, vars, nearer, revealed, onReveal, onHide }: {
+  layer: Layer; vars: Var[]; nearer: (key: string) => string | null; revealed: Record<string, string>;
+  onReveal: (key: string) => void; onHide: (key: string) => void;
+}) {
+  const [open, setOpen] = useState(true);
+  const label = layer.kind === 'global' ? 'App-wide' : layer.label;
+  const from: ReactNode = layer.kind === 'global' ? <Link to="/settings/environment" className="hover:text-fg">from Settings › Environment</Link>
+    : <Link to={groupUrl(layer.label, 'environment')} className="hover:text-fg">from the {layer.label} group</Link>;
+  return (
+    <div className="overflow-hidden rounded-box border border-dashed border-line-2">
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open}
+        className="flex h-[38px] w-full items-center gap-2 bg-bg-2 px-3.5 text-left text-[12.5px] text-fg-3">
+        <ChevronDown className={cx('size-3.5 transition-transform', !open && '-rotate-90')} />
+        <b className="font-semibold text-fg-2">{label}</b>
+        <span onClick={(e) => e.stopPropagation()}>{from}</span>
+        <span>· read-only here</span>
+        <span className="ml-auto font-mono text-[11px]">{layer.vars.length}</span>
+      </button>
+      {open && (vars.length === 0 ? (
+        <p className="border-t border-line px-3.5 py-3 text-[12.5px] text-fg-3">Nothing set there.</p>
+      ) : vars.map((v) => {
+        const over = nearer(v.key);
+        const value = revealed[`${layer.id}|${v.key}`];
+        const masked = v.secret && value === undefined;
+        return (
+          <div key={v.key} className={cx(ROW, 'group/row min-h-[42px] border-t border-line px-3.5 py-[9px]')}>
+            <span className={cx('truncate font-mono text-[13px] text-fg-2', over && 'line-through decoration-line-3')}>{v.key}</span>
+            <span className="text-center font-mono text-[13px] font-semibold text-line-3 max-sm:hidden">=</span>
+            <span className={cx('flex min-w-0 items-center gap-1.5 font-mono text-[13px] text-fg-3 max-sm:order-3 max-sm:col-span-2', over && 'line-through decoration-line-3', masked && 'tracking-[.06em]')}>
+              {masked ? <><Lock className="size-3.5 shrink-0" />••••••••••••••••</> : <span className="truncate">{value ?? v.value}</span>}
+            </span>
+            <span className="flex items-center justify-end gap-1 max-sm:order-2">
+              {over && <span className="whitespace-nowrap rounded-full border border-line-2 px-2 py-0.5 text-[11px] text-fg-3">overridden {over}</span>}
+              {v.secret && layer.editable && !over && (masked
+                ? <IconButton size="sm" label="Show the value" className="opacity-0 group-hover/row:opacity-100 focus:opacity-100" onClick={() => onReveal(v.key)}><Eye className="size-3.5" /></IconButton>
+                : <IconButton size="sm" label="Hide the value" onClick={() => onHide(v.key)}><EyeOff className="size-3.5" /></IconButton>)}
+            </span>
+            {v.description && <span className="col-span-3 truncate text-[12.5px] leading-[1.4] text-fg-3 max-sm:order-4 max-sm:col-span-2">{v.description}</span>}
+          </div>
+        );
+      }))}
+    </div>
+  );
+}
+
+/** A pasted .env, before it is saved: what it adds, what it replaces, what is secret. */
+function PasteReview({ rows, taken, onAdd, onCancel }: { rows: Parsed[]; taken: Set<string>; onAdd: (rows: Parsed[]) => Promise<void>; onCancel: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [keep, setKeep] = useState<Set<string>>(() => new Set(rows.map((r) => r.key)));
+  const replacing = rows.filter((r) => taken.has(r.key) && keep.has(r.key)).length;
+  const chosen = rows.filter((r) => keep.has(r.key));
+  return (
+    <div className="flex flex-col gap-2 rounded-box border border-primary-line bg-[color-mix(in_srgb,var(--primary)_6%,var(--surface))] p-3">
+      <p className="text-[13px]"><b className="font-semibold">{rows.length} variables pasted.</b> <span className="text-fg-2">{replacing > 0 ? `${replacing} replace values set here. ` : ''}Untick any you do not want.</span></p>
+      <ul className="max-h-56 overflow-y-auto rounded-ctl border border-line bg-surface">
+        {rows.map((r) => (
+          <li key={r.key} className="flex items-center gap-2.5 border-b border-line px-3 py-1.5 text-[12.5px] last:border-0">
+            <input type="checkbox" checked={keep.has(r.key)} onChange={(e) => setKeep((s) => { const n = new Set(s); if (e.target.checked) n.add(r.key); else n.delete(r.key); return n; })} aria-label={`Add ${r.key}`} className="accent-[var(--primary)]" />
+            <span className="w-[38%] truncate font-mono text-primary-hi">{r.key}</span>
+            <span className="min-w-0 flex-1 truncate font-mono text-fg-3">{r.secret ? '•••••• secret' : r.value}</span>
+            {r.description && <span className="hidden max-w-[30%] truncate text-fg-3 md:inline" title={r.description}>{r.description}</span>}
+            {taken.has(r.key) && <span className="text-[11px] text-warn">replaces</span>}
+          </li>
+        ))}
+      </ul>
+      <div className="flex justify-end gap-2">
+        <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
+        <Button size="sm" variant="primary" loading={busy} disabled={chosen.length === 0} onClick={async () => { setBusy(true); await onAdd(chosen); setBusy(false); }}>Add {chosen.length}</Button>
       </div>
     </div>
   );

@@ -10,7 +10,9 @@ import { usePageChrome } from '../../components/shell/chrome';
 import { Page, PageHeader } from '../../components/shell/states';
 import { useRunsSummary } from '../../components/shell/useRuns';
 import { RunPipelineButton } from '../../components/run/RunPipelineButton';
-import { RunCard, RunRow, useRunCommit } from '../../components/run/RunRow';
+import { useRunCommit } from '../../components/run/RunRow';
+import { BlockListHeader, PipelineBlock, useOpenBlocks } from '../../components/run/PipelineBlock';
+import { groupUrl } from '../../lib/urls';
 import { runState } from '../../components/run/status';
 import { formatDurationCompact } from '../../helpers/formatDuration';
 import { Banner, Card, EmptyState, Skeleton } from '../../components/ui/Feedback';
@@ -45,6 +47,7 @@ export default function OverviewPage() {
   usePageChrome([{ label: 'Overview' }], <RunPipelineButton />);
   const phone = useIsPhone();
   const { loaded, pipelines } = useLive();
+  const opened = useOpenBlocks('runs');
   const { runs, live, groups, lastByPipeline } = useRunsSummary();
 
   // Ticks once a minute, so "today" and "this week" move on while the page stays open.
@@ -72,7 +75,13 @@ export default function OverviewPage() {
     <Page>
       {!phone && <PageHeader title="Overview" description={`${pipelines.length} pipelines in ${groups.length} groups.`} />}
       <div className="flex flex-col gap-6">
-        {waiting.length > 0 && <div className="flex flex-col gap-2">{waiting.map((r) => <WaitingBanner key={r.id} r={r} />)}</div>}
+        {waiting.length > 0 && (
+          <div className="flex flex-col gap-2">
+            {/* The newest three; a pile of them is a list, and the list is on Runs. */}
+            {waiting.slice(0, 3).map((r) => <WaitingBanner key={r.id} r={r} />)}
+            {waiting.length > 3 && <Link to="/runs?status=approval" className="self-start px-1 text-[13px] text-warn hover:underline">{waiting.length - 3} more waiting for approval →</Link>}
+          </div>
+        )}
         <GettingStarted />
 
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -89,10 +98,13 @@ export default function OverviewPage() {
           </div>
           {recent.length === 0 ? (
             <Card pad={false}><EmptyState icon={<Activity />} title="Nothing has run yet" action={<RunPipelineButton />}>Runs show up here, live, the moment they start.</EmptyState></Card>
-          ) : phone ? (
-            <div className="flex flex-col gap-2.5">{recent.map((r) => <RunCard key={r.id} r={r} />)}</div>
           ) : (
-            <div className="overflow-hidden rounded-card border border-line bg-surface">{recent.map((r) => <RunRow key={r.id} r={r} />)}</div>
+            <>
+              <BlockListHeader first="Run" allOpen={recent.every((r) => opened.isOpen(r.id))} onAll={(o) => opened.setAll(recent.map((r) => r.id), o)} />
+              <div className="flex flex-col gap-2">
+                {recent.map((r) => <PipelineBlock key={r.id} of="run" pipeline={pipelines.find((p) => p.id === r.pipelineId)} run={r} showGroup open={opened.isOpen(r.id)} onToggle={() => opened.toggle(r.id)} />)}
+              </div>
+            </>
           )}
         </section>
 
@@ -103,7 +115,7 @@ export default function OverviewPage() {
               {groups.map((g) => {
                 const ps = pipelines.filter((p) => ((p.group ?? '').split('/')[0] || 'Ungrouped') === g.name);
                 return (
-                  <Link key={g.name} to={g.name === 'Ungrouped' ? '/pipelines' : `/groups/${encodeURIComponent(g.name)}`} className="rounded-card border border-line bg-surface p-4 hover:border-line-2">
+                  <Link key={g.name} to={g.name === 'Ungrouped' ? '/pipelines' : groupUrl(g.name)} className="rounded-card border border-line bg-surface p-4 hover:border-line-2">
                     <div className="flex items-center gap-2">
                       {g.last === 'approval' ? <ShieldAlert className="size-4 text-warn" /> : <span className={cx('size-2.5 rounded-full', g.last === 'failed' ? 'bg-fail' : g.last === 'running' ? 'bg-run' : g.last ? 'bg-primary' : 'bg-line-3')} />}
                       <b className="flex-1 truncate font-semibold">{g.name}</b>

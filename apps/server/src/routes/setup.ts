@@ -82,7 +82,15 @@ router.put("/settings/general", authenticateToken, (req, res) => {
 });
 
 router.get("/templates", authenticateToken, (_req, res) => {
-  res.json({ templates: TEMPLATES.map(({ yaml: _y, ...t }) => t) });
+  // `ready`: nothing to install first. A template that calls a plugin this
+  // instance does not have yet says so on its card, before it is picked.
+  const plugins = PluginManager.getInstance().getPlugins();
+  res.json({
+    templates: TEMPLATES.map(({ yaml: _y, ...t }) => {
+      const p = t.needs.plugin ? plugins.find((x) => x.id === t.needs.plugin) : undefined;
+      return { ...t, ready: !t.needs.plugin || !!(p?.isInstalled || (p as any)?.builtin), pluginName: p?.name };
+    }),
+  });
 });
 
 router.get("/onboarding", authenticateToken, (req, res) => {

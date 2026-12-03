@@ -60,6 +60,7 @@ import { ConfigController } from "../controllers/ConfigController.js";
 import EZPipelineController from "../controllers/EZPipelineController.js";
 import Logger from "../controllers/Logger.js";
 import { PermissionsService, type PermissionType } from "./PermissionsService.js";
+import { BuildService } from "./BuildService.js";
 
 // ── Configuration ───────────────────────────────────────────────────────────
 
@@ -106,13 +107,39 @@ interface Session {
     /** One in-flight request per socket. A second one would interleave into the same history. */
     busy: boolean;
     lastUsed: number;
+    /** The request being streamed right now, so Stop can abort it. */
+    stream: ReturnType<Anthropic["messages"]["stream"]> | null;
+    /** Stop was pressed during this turn. Checked between requests and between tools. */
+    stopRequested: boolean;
+}
+
+/** What the page is showing when a message is sent, so "this pipeline" means something. */
+export interface AssistantContext {
+    pipelineId?: string;
+    runId?: string;
+}
+
+/**
+ * A file the assistant changed, before and after, for the chat to show as a
+ * diff. Sent only to the socket that asked, like everything else.
+ */
+interface FileChange {
+    path: string;
+    pipelineId?: string;
+    pipeline?: string;
+    before: string;
+    after: string;
 }
 
 /** The shape every tool returns. Never an empty array, never a bare code. */
 interface ToolOutcome {
     text: string;
     isError: boolean;
+    change?: FileChange;
 }
+
+/** Past this, a file change is reported without its contents. */
+const MAX_DIFF_CHARS = 120_000;
 
 function ok(text: string): ToolOutcome {
     return { text, isError: false };
@@ -187,6 +214,18 @@ function authorisePath(who: Caller, rel: string, flags: PermissionType[]): strin
         throw new Error(`You do not have ${flags.map((f) => `"${f}"`).join(" or ")} with "Use Claude" on ${owner.appName}, so the assistant cannot do that for you.`);
     }
     return full;
+}
+
+/**
+ * A tool call in a few words, for the chat's tool chip: the path, pipeline,
+ * key or group it was about. Never a value: set_env_variable's value may be a
+ * secret, and the chip is drawn on screen.
+ */
+function toolSummary(input: Record<string, unknown>): string {
+    const s = (k: string) => (typeof input[k] === "string" ? String(input[k]).trim() : "");
+    const key = s("key"), where = s("path") || s("pipelineId") || s("group") || s("name");
+    if (key && where) return `${key} · ${where}`;
+    return key || where;
 }
 
 /**
@@ -288,9 +327,10 @@ function buildTools(): AssistantTool[] {
                 // The write tool is restricted by extension. MCPServer's version
                 // accepts any path, which makes a tool called update_yaml_config
                 // able to overwrite a shell script.
+                let full: string;
                 try {
                     assertConfigFile(target);
-                    authorisePath(who, target, ["editYaml"]);
+                    full = authorisePath(who, target, ["editYaml"]);
                 } catch (e: any) {
                     return fail(e.message);
                 }
@@ -304,8 +344,17 @@ function buildTools(): AssistantTool[] {
                     return fail(`That YAML does not parse, so it was not written: ${e.message}`);
                 }
                 try {
+                    // Read before the write, for the chat's diff. A file that
+                    // is not there yet is a diff from nothing.
+                    let before = "";
+                    try { if (fs.existsSync(full)) before = fs.readFileSync(full, "utf-8"); } catch { /* the diff is a courtesy */ }
                     config().saveFileContent("yaml", target, content);
-                    return ok(`Wrote ${target}. The previous version was backed up first.`);
+                    const owner = pipelineAt(full);
+                    const small = before.length + content.length <= MAX_DIFF_CHARS;
+                    return {
+                        ...ok(`Wrote ${target}. The previous version was backed up first.`),
+                        change: { path: target, pipelineId: owner?.id, pipeline: owner?.appName, before: small ? before : "", after: small ? content : "" },
+                    };
                 } catch (e: any) {
                     return fail(`Could not write ${target}: ${e.message}`);
                 }
@@ -540,6 +589,8 @@ function buildTools(): AssistantTool[] {
                     // transcript, and a summarised step list keeps a routine
                     // question from consuming the context window.
                     const trimmed = history.map((entry) => ({
+                        id: entry.id,
+                        pipelineId: entry.pipelineId,
                         buildNumber: entry.buildNumber,
                         pipelineName: entry.pipelineName,
                         group: entry.group,
@@ -547,7 +598,12 @@ function buildTools(): AssistantTool[] {
                         startTime: entry.startTime,
                         durationMs: entry.duration,
                         triggeredBy: entry.triggeredBy,
-                        steps: (entry.steps ?? []).map((step: any) => ({ name: step?.name, status: step?.status })),
+                        steps: (entry.steps ?? []).map((step: any) => ({
+                            name: step?.name,
+                            status: step?.status,
+                            // Why it failed, when it did: short by design (see step-failure).
+                            ...(step?.failure ? { failure: JSON.stringify(step.failure).slice(0, 1200) } : {}),
+                        })),
                     }));
                     return ok(JSON.stringify(trimmed, null, 2));
                 } catch (e: any) {
@@ -582,6 +638,12 @@ You can see the NAMES of environment variables and you can set values. You can n
 - Read the current file with read_yaml_config before you rewrite it, so you keep the fields you were not asked to change.
 - pipeline-schema.md is the authority on all of this. Read it with read_documentation when a question turns on a detail.
 
+## What is on screen
+A message can begin with an <on_screen> note. EZPIPELINE writes it, not the person: it names the pipeline or run they have open, so "this pipeline" and "this run" have a meaning.
+
+## Links
+The chat renders Markdown. To send the person to a page, link to its path and it opens in the app: a pipeline is /pipelines/<id>, its steps /pipelines/<id>/steps, its saved versions /pipelines/<id>/versions, a run /runs/<run id>. Only use ids a tool or the on-screen note gave you.
+
 ## Working style
 Answer the question that was asked, briefly. This is a technical audience looking at a small chat panel: no preamble, no summary of what you are about to do, no offering three follow-up tasks nobody requested. When you change a file, say which file and what changed.`;
 
@@ -601,8 +663,8 @@ Answer the question that was asked, briefly. This is a technical audience lookin
  * punctuates still streams. Rejected: a plain interval flush, which cuts
  * mid-word and reads worse than not streaming at all.
  *
- * The client change that would allow true token streaming - appending deltas to
- * the last bubble instead of pushing a new one - is in the handover notes.
+ * The panel (v2) streams every delta instead, from "assistant-delta"; this
+ * batched copy stays for anything still listening to claude-output.
  */
 class OutputBatcher {
     private buffer = "";
@@ -718,7 +780,8 @@ export class AnthropicAssistant {
      */
     public start(socketId: string, userId: number, emit: Emit): void {
         this.sweep();
-        this.sessions.set(socketId, { userId, history: [], busy: false, lastUsed: Date.now() });
+        this.stop(socketId, userId);
+        this.sessions.set(socketId, AnthropicAssistant.newSession(userId));
         this.evictOldest();
 
         if (!this.isConfigured()) {
@@ -731,7 +794,61 @@ export class AnthropicAssistant {
     }
 
     public reset(socketId: string): void {
+        const session = this.sessions.get(socketId);
+        if (session) {
+            session.stopRequested = true;
+            session.stream?.abort();
+        }
         this.sessions.delete(socketId);
+    }
+
+    /**
+     * Stop the answer being written for this socket, if there is one. The
+     * request is aborted at once; a tool already running finishes (a file write
+     * cut in half is worse than one that happened), and the ones after it are
+     * not run. Returns whether there was anything to stop.
+     */
+    public stop(socketId: string, userId: number): boolean {
+        const session = this.sessions.get(socketId);
+        if (!session || session.userId !== userId || !session.busy) return false;
+        session.stopRequested = true;
+        session.stream?.abort();
+        return true;
+    }
+
+    private static newSession(userId: number): Session {
+        return { userId, history: [], busy: false, lastUsed: Date.now(), stream: null, stopRequested: false };
+    }
+
+    /**
+     * One line saying what the person is looking at, from ids the page sent.
+     * Built here from the server's own records, never from text the client
+     * wrote, and only for what this person may see.
+     */
+    private contextNote(userId: number, context?: AssistantContext): string | null {
+        if (!context) return null;
+        const who: Caller = { userId };
+        const targets = EZPipelineController.instance?.targets ?? [];
+        const describe = (t: (typeof targets)[number]) => {
+            const rel = t.filePath ? path.relative(PIPELINES_DIR, t.filePath).split(path.sep).join("/") : undefined;
+            return `"${t.appName}" (id ${t.id}${t.group ? `, group ${t.group}` : ""}${rel ? `, file ${rel}` : ""})`;
+        };
+        if (typeof context.runId === "string" && context.runId) {
+            try {
+                const row = BuildService.getInstance().getBuild(context.runId) as { target?: string; status?: string; build_number?: number } | undefined;
+                const t = row?.target ? targets.find((x) => x.id === row.target) : undefined;
+                if (row && t && mayOnPipeline(who, t.id, "view")) {
+                    return `The person is looking at run #${row.build_number ?? "?"} of the pipeline ${describe(t)}, which is ${row.status ?? "unknown"}. "This run" means that one, and "this pipeline" means its pipeline. Use get_build_history to read it.`;
+                }
+            } catch { /* no context is better than a wrong one */ }
+        }
+        if (typeof context.pipelineId === "string" && context.pipelineId) {
+            const t = targets.find((x) => x.id === context.pipelineId);
+            if (t && mayOnPipeline(who, t.id, "view")) {
+                return `The person has the pipeline ${describe(t)} open. "This pipeline" means that one.`;
+            }
+        }
+        return null;
     }
 
     private sweep(): void {
@@ -791,7 +908,7 @@ export class AnthropicAssistant {
      * to the person over the socket, and the HTTP caller has long since
      * returned 202.
      */
-    public async send(socketId: string, userId: number, input: string, emit: Emit): Promise<void> {
+    public async send(socketId: string, userId: number, input: string, emit: Emit, context?: AssistantContext): Promise<void> {
         const text = typeof input === "string" ? input.trim() : "";
         if (!text) {
             emit("claude-error", "That message was empty, so nothing was sent.");
@@ -809,7 +926,7 @@ export class AnthropicAssistant {
             // screen, so a browser that reconnects mid-conversation would
             // otherwise be told it has no session for a chat box it is
             // looking at.
-            session = { userId, history: [], busy: false, lastUsed: Date.now() };
+            session = AnthropicAssistant.newSession(userId);
             this.sessions.set(socketId, session);
             this.evictOldest();
         }
@@ -825,8 +942,15 @@ export class AnthropicAssistant {
         }
 
         session.busy = true;
+        session.stopRequested = false;
         session.lastUsed = Date.now();
-        session.history.push({ role: "user", content: text });
+        // What is on screen goes in as its own block before the message, so
+        // the transcript the model reads says which pipeline was meant.
+        const note = this.contextNote(userId, context);
+        session.history.push({
+            role: "user",
+            content: note ? [{ type: "text", text: `<on_screen>${note}</on_screen>` }, { type: "text", text }] : text,
+        });
         this.trimHistory(session);
 
         const batcher = new OutputBatcher((chunk) => emit("claude-output", chunk));
@@ -843,6 +967,8 @@ export class AnthropicAssistant {
             this.rollbackToLastUserTurn(session);
         } finally {
             session.busy = false;
+            session.stream = null;
+            session.stopRequested = false;
             session.lastUsed = Date.now();
             // The client stops its typing indicator on output or on error, and
             // clears any "restarting" state on exit. Emitting exit here keeps
@@ -856,6 +982,7 @@ export class AnthropicAssistant {
         const definitions = this.tools.map((tool) => tool.definition);
 
         for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
+            if (session.stopRequested) return this.stopped(session, batcher, emit, "");
             const stream = client.messages.stream({
                 model: model(),
                 max_tokens: MAX_TOKENS,
@@ -887,9 +1014,26 @@ export class AnthropicAssistant {
                 messages: [...session.history],
             });
 
-            stream.on("text", (delta) => batcher.push(delta));
+            session.stream = stream;
+            // Every delta goes out as it arrives (assistant-delta) for the
+            // panel, which draws them as one growing answer; claude-output
+            // stays batched for anything still listening to it.
+            let partial = "";
+            stream.on("text", (delta) => {
+                partial += delta;
+                batcher.push(delta);
+                emit("assistant-delta", delta);
+            });
 
-            const message = await stream.finalMessage();
+            let message: Anthropic.Message;
+            try {
+                message = await stream.finalMessage();
+            } catch (e: unknown) {
+                if (session.stopRequested || e instanceof Anthropic.APIUserAbortError) return this.stopped(session, batcher, emit, partial);
+                throw e;
+            } finally {
+                session.stream = null;
+            }
             session.history.push({ role: "assistant", content: message.content });
 
             if (message.stop_reason === "refusal") {
@@ -924,10 +1068,24 @@ export class AnthropicAssistant {
 
             const results: Anthropic.ToolResultBlockParam[] = [];
             for (const call of calls) {
+                // Every call needs a result, or the next request is a 400, so
+                // the ones after Stop are answered as not run.
+                if (session.stopRequested) {
+                    results.push({ type: "tool_result", tool_use_id: call.id, content: "Not run: the person stopped the assistant before this step.", is_error: true });
+                    continue;
+                }
                 // Grey, so the client's own log-line styling picks it up and it
                 // reads as machinery rather than as the assistant speaking.
                 emit("claude-output", `\u001b[90m› ${call.name}\u001b[0m`);
+                const input = (call.input && typeof call.input === "object" ? call.input : {}) as Record<string, unknown>;
+                emit("assistant-tool", { id: call.id, name: call.name, summary: toolSummary(input), state: "running" });
                 const outcome = await this.runTool(call, { userId: session.userId });
+                emit("assistant-tool", {
+                    id: call.id, name: call.name, summary: toolSummary(input),
+                    state: outcome.isError ? "error" : "ok",
+                    detail: outcome.text.length > 600 ? `${outcome.text.slice(0, 600)}…` : outcome.text,
+                });
+                if (outcome.change) emit("assistant-diff", { id: call.id, ...outcome.change });
                 results.push({
                     type: "tool_result",
                     tool_use_id: call.id,
@@ -944,6 +1102,20 @@ export class AnthropicAssistant {
 
         batcher.end();
         emit("claude-error", `The assistant used its ${MAX_TOOL_ROUNDS} tool calls for this message without finishing. Ask for one step at a time.`);
+    }
+
+    /**
+     * Ends a turn the person stopped. The history is left so the next message
+     * can follow it: an assistant turn closes it, holding whatever had been
+     * written, so the model knows where it was cut off.
+     */
+    private stopped(session: Session, batcher: OutputBatcher, emit: Emit, partial: string): void {
+        batcher.end();
+        session.history.push({
+            role: "assistant",
+            content: partial.trim() ? `${partial.trimEnd()}\n\n[Stopped here by the person.]` : "[Stopped by the person before answering.]",
+        });
+        emit("assistant-stopped", true);
     }
 
     private async runTool(call: Anthropic.ToolUseBlock, who: Caller): Promise<ToolOutcome> {

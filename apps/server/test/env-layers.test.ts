@@ -49,6 +49,29 @@ describe("writeEnv / deleteEnv", () => {
     assert.ok(!fs.readFileSync(f, "utf8").includes("# @secret"), "names that already read as secret need no marker");
   });
 
+  test("a description is a comment above its key: set, kept, changed and removed", () => {
+    const f = tmp();
+    writeEnv(f, "AZURE_REGION", "eastus2", false, "Where every resource is created");
+    assert.equal(fs.readFileSync(f, "utf8"), "# @description Where every resource is created\nAZURE_REGION=eastus2\n");
+    assert.deepEqual(readEnv(f), [{ key: "AZURE_REGION", value: "eastus2", secret: false, description: "Where every resource is created" }]);
+    // No description given: the one it has stays.
+    writeEnv(f, "AZURE_REGION", "westus", true);
+    assert.equal(fs.readFileSync(f, "utf8"), "# @description Where every resource is created\n# @secret\nAZURE_REGION=westus\n");
+    writeEnv(f, "AZURE_REGION", "westus", true, "Line one\nline two");
+    assert.equal(readEnv(f)[0].description, "Line one line two", "one line in the file, whatever was typed");
+    writeEnv(f, "AZURE_REGION", "westus", false, "");
+    assert.equal(fs.readFileSync(f, "utf8"), "AZURE_REGION=westus\n");
+  });
+
+  test("a description belongs to its key only", () => {
+    const f = tmp();
+    fs.writeFileSync(f, "# A plain comment is not a description\nA=1\n# @description For B\nB=2\n\nC=3\n");
+    assert.deepEqual(readEnv(f).map((v) => [v.key, v.description]), [["A", undefined], ["B", "For B"], ["C", undefined]]);
+    // Deleting B must not hand its description to C (or leave it lying above nothing).
+    assert.equal(deleteEnv(f, "B"), true);
+    assert.equal(fs.readFileSync(f, "utf8"), "# A plain comment is not a description\nA=1\n\nC=3\n");
+  });
+
   test("delete takes the marker with it", () => {
     const f = tmp();
     writeEnv(f, "A", "1", false);

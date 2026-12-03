@@ -13,6 +13,7 @@ import { Button } from '../ui/Button';
 import { Badge } from '../ui/Badge';
 import { Card } from '../ui/Feedback';
 import { cx } from '../ui/cx';
+import { groupUrl } from '../../lib/urls';
 
 interface Item { id: string; done: boolean; detail?: string }
 
@@ -83,7 +84,7 @@ export function GettingStarted() {
                   ) : i.id === 'watch' && first ? (
                     <Button variant="primary" onClick={() => nav(`/pipelines/${encodeURIComponent(first.id)}/auto-deploy`)}>Watch a branch</Button>
                   ) : i.id === 'git' && first?.group ? (
-                    <Button variant="primary" onClick={() => nav(`/groups/${first.group!.split('/').map(encodeURIComponent).join('/')}/credentials`)}>Add a deploy key</Button>
+                    <Button variant="primary" onClick={() => nav(groupUrl(first.group!, 'credentials'))}>Add a deploy key</Button>
                   ) : (
                     <Button variant="primary" onClick={() => nav(t?.to ?? '/')}>{i.id === 'pipeline' ? 'New pipeline' : 'Open'}</Button>
                   )}

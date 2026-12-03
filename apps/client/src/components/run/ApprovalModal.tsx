@@ -1,0 +1,56 @@
+/**
+ * Releasing an approval gate (f58): what goes out with the run, then Approve.
+ * Opened from the run page and from a block's Approve (R2, f157), so a gate is
+ * never released without seeing the commits it lets through.
+ */
+import { useEffect, useState } from 'react';
+import { ShieldCheck } from 'lucide-react';
+import { api } from '../../lib/api';
+import type { BuildHistoryEntry, Commit } from '../../types/build';
+import { Button } from '../ui/Button';
+import { Modal } from '../ui/Modal';
+import { CommitCard } from './CommitCard';
+import { useRunCommit } from './RunRow';
+import { branchOf } from './model';
+import { useRunActions } from './useRunActions';
+
+interface Pending { commits: Commit[]; branch: string | null; reason?: string }
+
+export function ApprovalModal({ run, open, onClose }: { run: BuildHistoryEntry; open: boolean; onClose: () => void }) {
+  const { approve, reject } = useRunActions();
+  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const commit = useRunCommit(run);
+  useEffect(() => {
+    if (!open) return;
+    api<Pending>(`/pipelines/${encodeURIComponent(run.pipelineId)}/pending-commits`).then(setPending).catch(() => setPending(null));
+  }, [open, run.pipelineId]);
+  const going = run.commits?.length ? run.commits : pending?.commits ?? [];
+  const go = async () => { setBusy(true); if (await approve(run)) onClose(); setBusy(false); };
+  return (
+    <Modal open={open} onClose={onClose} size="md" icon={<ShieldCheck />} iconTone="warn" busy={busy}
+      title={run.activeStep ?? 'Approval'}
+      description={<>{run.pipelineName} #{run.buildNumber} stopped here and waits for someone to let it continue.</>}
+      onSubmit={() => void go()}
+      footerStart={<Button variant="danger" onClick={() => { onClose(); void reject(run); }}>Reject</Button>}
+      footer={<>
+        <Button variant="ghost" onClick={onClose}>Not yet</Button>
+        <Button variant="primary" loading={busy} loadingText="Approving…" onClick={() => void go()}>Approve and continue</Button>
+      </>}>
+      {commit && <CommitCard compact commit={{ ...commit, branch: branchOf(run.triggeredBy) }} />}
+      {going.length > 1 && (
+        <div className="mt-4">
+          <div className="mb-2 text-[12.5px] font-medium text-fg-2">{going.length} commits go out with this run</div>
+          <ul className="max-h-48 overflow-y-auto rounded-box border border-line">
+            {going.map((c) => (
+              <li key={c.sha} className="flex gap-3 border-b border-line px-3 py-2 text-[13px] last:border-0">
+                <span className="font-mono text-fg-3">{c.shortSha ?? c.sha.slice(0, 7)}</span><span className="min-w-0 flex-1 truncate">{c.subject}</span><span className="text-fg-3">{c.author}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {going.length === 0 && !commit && <p className="text-[13.5px] text-fg-2">This run recorded no commit. Approving runs the steps after this gate.</p>}
+    </Modal>
+  );
+}

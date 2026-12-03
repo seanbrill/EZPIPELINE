@@ -385,18 +385,18 @@ add it, which would have given you two.
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/api/ai/status` | Whether an API key is configured, and which model |
-| POST | `/api/ai/action` | `{action, socketId, input?}` |
+| POST | `/api/ai/action` | `{action, socketId, input?, context?}` |
 | POST | `/api/ai/setup` | Reports whether a key is configured |
 
-`action` is `spawn`, `input`, `kill`, or the two legacy names `install` and
-`login`, which now answer with an explanation rather than doing anything.
-`socketId` is **required**: the answer streams over Socket.IO, so a request
-that does not name a socket is refused rather than silently dropped.
+`action` is `spawn`, `input`, `stop` or `kill`. `socketId` is **required**:
+the answer streams over Socket.IO, so a request that does not name a socket is
+refused rather than silently dropped. `context` on `input` is
+`{pipelineId?, runId?}`, what the page shows.
 
 `input` returns **202** immediately and streams the answer over
-`claude-output`, `claude-success`, `claude-error`, `claude-exit` and
-`claude-init-complete`. The `claude-` prefix is a legacy event name kept so the
-existing client keeps working; the engine is the Anthropic API.
+`assistant-delta`, `assistant-tool`, `assistant-diff`, `assistant-stopped`,
+`claude-error` and `claude-exit` (plus the batched legacy `claude-output`). See
+[AI assistant](ai-assistant.md#socket-events).
 
 **These are the only routes in the codebase that return a machine-readable
 error code**, in the shape the rest of the API is meant to move to:

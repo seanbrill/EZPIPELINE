@@ -1,19 +1,27 @@
 /**
  * Auto deploy: the git watches of a group's pipelines, or of one pipeline
- * (design sheet f144). Each row is branch → pipeline, whether its gates are
- * passed automatically (amber: it skips a person), the last commit it saw and
- * what it did with it.
+ * (design R7, f163). Every row is two lines on the same columns, so the
+ * switches sit in one straight line however narrow the drawer is:
+ *
+ *   [switch 44px] branch → pipeline ............ [gates] [state] [⋯]
+ *                 repo · last commit · subject ............ checked …
+ *
+ * A watch that cannot read its repository says why underneath, with the way
+ * to fix it (a deploy key) one click away.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { formatDistanceToNowStrict } from 'date-fns';
-import { ArrowRight, Check, GitBranch, MoreHorizontal, Plus, TriangleAlert } from 'lucide-react';
+import { ArrowRight, Check, GitBranch, MoreHorizontal, Plus, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { api } from '../../lib/api';
+import { groupUrl } from '../../lib/urls';
 import { useLive } from '../../contexts/LiveContext';
 import { useToast } from '../../contexts/ToastContext';
 import { useConfirm } from '../../contexts/ConfirmationContext';
 import { Button, IconButton } from '../ui/Button';
-import { Field, Input } from '../ui/Field';
+import { Field, Input, Select } from '../ui/Field';
 import { Switch } from '../ui/Toggle';
+import { Segmented } from '../ui/Tabs';
 import { Menu } from '../ui/Menu';
 import { Badge } from '../ui/Badge';
 import { Card, EmptyState, ErrorState, Skeleton } from '../ui/Feedback';
@@ -25,9 +33,39 @@ interface Watch {
 }
 
 const ago = (s: string | null) => (s ? formatDistanceToNowStrict(new Date(s.includes('T') ? s : `${s.replace(' ', 'T')}Z`), { addSuffix: true }) : null);
-const shortRepo = (u: string) => u.replace(/^git@([^:]+):/, '$1/').replace(/^https?:\/\//, '').replace(/\.git$/, '');
+const shortRepo = (u: string) => u.replace(/^https?:\/\//, '').replace(/\.git$/, '');
+/**
+ * git's own words without the command that ran them:
+ * "Command failed: git ls-remote … \n git@github.com: Permission denied (publickey).\n fatal: Could not read …"
+ * → "git@github.com: Permission denied (publickey). Could not read …"
+ */
+const gitError = (e: string) => {
+  const s = e.replace(/^Command failed:[^\n]*?(?:\n|(?=\s(?:fatal|error|remote):))/, '')
+    .replace(/\b(?:fatal|error):\s*/g, '').replace(/\s+/g, ' ').trim();
+  return s || e;
+};
+/** The repository refused us, as opposed to being down or misspelt: a deploy key fixes it. */
+const needsKey = (e: string) => /permission denied|publickey|authenticat|could not read username|access denied|403|401/i.test(e);
 
-export function WatchesPanel({ group, pipelineId }: { group?: string; pipelineId?: string }) {
+/** Branch chip: the same one the run blocks use for a commit's branch. */
+function BranchChip({ branch }: { branch: string }) {
+  return (
+    <span className="inline-flex h-6 shrink-0 items-center gap-1.5 rounded-[6px] border border-line-2 bg-bg-2 px-2 font-mono text-[12px] text-fg">
+      <GitBranch className="size-3.5 text-fg-3" />{branch}
+    </span>
+  );
+}
+
+interface WatchesPanelProps {
+  group?: string;
+  pipelineId?: string;
+  /** In the group drawer: switch to its Credentials tab rather than leave the page. */
+  onCredentials?: () => void;
+  /** A watch was added, removed or switched: whatever counts them needs reading again. */
+  onChange?: () => void;
+}
+
+export function WatchesPanel({ group, pipelineId, onCredentials, onChange }: WatchesPanelProps) {
   const toast = useToast();
   const { confirm } = useConfirm();
   const { pipelines, history } = useLive();
@@ -45,11 +83,14 @@ export function WatchesPanel({ group, pipelineId }: { group?: string; pipelineId
   useEffect(load, [load]);
 
   const rows = (list ?? []).filter((w) => mine.some((p) => p.id === w.pipeline_target || p.appName === w.pipeline_target));
-  const nameOf = (t: string) => mine.find((p) => p.id === t || p.appName === t)?.appName ?? t;
-  const editable = (t: string) => mine.find((p) => p.id === t || p.appName === t)?.permissions?.canEditYaml !== false;
+  const pipelineOf = (t: string) => mine.find((p) => p.id === t || p.appName === t);
+  const nameOf = (t: string) => pipelineOf(t)?.appName ?? t;
+  const editable = (t: string) => pipelineOf(t)?.permissions?.canEditYaml !== false;
+  // Where its deploy key would go: the group the watch reads with.
+  const keyGroup = (w: Watch) => w.group_path || pipelineOf(w.pipeline_target)?.group || group || '';
 
   const patch = async (w: Watch, body: Record<string, unknown>) => {
-    try { await api(`/git-watches/${w.id}`, { method: 'PATCH', body }); load(); }
+    try { await api(`/git-watches/${w.id}`, { method: 'PATCH', body }); load(); onChange?.(); }
     catch (e) { toast.error('Could not change it', { description: (e as Error).message }); }
   };
   const setAuto = async (w: Watch, on: boolean) => {
@@ -58,15 +99,17 @@ export function WatchesPanel({ group, pipelineId }: { group?: string; pipelineId
   };
   const remove = async (w: Watch) => {
     if (!(await confirm({ title: `Stop watching ${w.branch}?`, message: `${nameOf(w.pipeline_target)} will no longer run when ${w.branch} moves.`, confirmText: 'Stop watching', isDangerous: true }))) return;
-    try { await api(`/git-watches/${w.id}`, { method: 'DELETE' }); load(); } catch (e) { toast.error('Could not remove it', { description: (e as Error).message }); }
+    try { await api(`/git-watches/${w.id}`, { method: 'DELETE' }); load(); onChange?.(); } catch (e) { toast.error('Could not remove it', { description: (e as Error).message }); }
   };
 
   const check = async () => {
     if (!form.repoUrl.trim() || !form.branch.trim()) return;
     setProbe('checking');
-    try { setProbe(await api('/git-watches/probe', { body: { repoUrl: form.repoUrl.trim(), branch: form.branch.trim(), groupPath: group ?? mine[0]?.group ?? null } })); }
+    const p = mine.find((x) => x.id === form.pipeline);
+    try { setProbe(await api('/git-watches/probe', { body: { repoUrl: form.repoUrl.trim(), branch: form.branch.trim(), groupPath: p?.group ?? group ?? mine[0]?.group ?? null } })); }
     catch (e) { setProbe({ ok: false, error: (e as Error).message }); }
   };
+  const close = () => { setAdding(false); setProbe(null); };
   const add = async () => {
     const p = mine.find((x) => x.id === form.pipeline);
     if (!p) return;
@@ -74,51 +117,87 @@ export function WatchesPanel({ group, pipelineId }: { group?: string; pipelineId
     try {
       await api('/git-watches', { body: { pipelineTarget: p.id, groupPath: p.group ?? null, repoUrl: form.repoUrl.trim(), branch: form.branch.trim(), autoApprove: form.autoApprove } });
       toast.success(`Watching ${form.branch.trim()}`, { description: `${p.appName} runs when it moves.` });
-      setAdding(false); setProbe(null);
+      close();
+      setForm((f) => ({ ...f, repoUrl: '', branch: 'main', autoApprove: false }));
       load();
+      onChange?.();
     } catch (e) { toast.error('Could not start watching', { description: (e as Error).message }); }
     setBusy(false);
   };
 
   if (err) return <ErrorState title="Could not load the watches" detail={err} action={<Button onClick={load}>Try again</Button>} />;
   if (!list) return <Skeleton className="h-40 w-full" rounded="rounded-card" />;
-  const canAdd = mine.some((p) => p.permissions?.canEditYaml !== false);
+  const choices = mine.filter((p) => p.permissions?.canEditYaml !== false);
 
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-[13px] text-fg-3">A watch checks a branch every minute and runs a pipeline when it moves. The run knows its commit before it starts.</p>
+      <p className="text-[13px] leading-relaxed text-fg-3">A watch checks a branch every minute and runs its pipeline when the branch moves. The run knows its commit before it starts.</p>
       <Card pad={false} className="overflow-hidden">
-        <div className="flex items-center gap-2 border-b border-line px-3.5 py-2.5">
+        <div className="flex items-center gap-2 border-b border-line bg-bg-2/40 px-3.5 py-2.5">
           <b className="text-[13px] font-semibold">{rows.length} watch{rows.length === 1 ? '' : 'es'}</b>
           <span className="flex-1" />
-          {canAdd && !adding && <Button size="sm" variant="primary" icon={<Plus className="size-4" />} onClick={() => { setAdding(true); setForm((f) => ({ ...f, pipeline: f.pipeline || mine[0]?.id || '' })); }}>Watch a branch</Button>}
+          {choices.length > 0 && !adding && (
+            <Button size="sm" variant="primary" icon={<Plus className="size-4" />}
+              onClick={() => { setAdding(true); setForm((f) => ({ ...f, pipeline: f.pipeline || choices[0]?.id || '' })); }}>
+              Watch a branch
+            </Button>
+          )}
         </div>
-        {rows.length === 0 ? (
+
+        {rows.length === 0 && !adding && (
           <EmptyState icon={<GitBranch />} title="Nothing runs by itself yet">Watch a branch and its pipeline runs on every push, with the commit on the run from the start.</EmptyState>
-        ) : rows.map((w) => {
-          const lastRun = history.find((h) => (h.pipelineId === w.pipeline_target) && /watch/i.test(h.triggeredBy ?? ''));
+        )}
+
+        {rows.map((w) => {
+          const lastRun = history.find((h) => h.pipelineId === w.pipeline_target && /watch/i.test(h.triggeredBy ?? ''));
           const live = lastRun && (lastRun.status === 'running' || lastRun.status === 'paused');
+          const subject = w.last_sha ? history.find((h) => h.commitSha === w.last_sha)?.commits?.find((c) => c.sha === w.last_sha)?.subject : undefined;
+          const on = !!w.enabled;
+          const canEdit = editable(w.pipeline_target);
+          const broken = !!w.last_error && on;
+          const when = !on ? (w.last_checked_at ? `last checked ${ago(w.last_checked_at)}` : 'never checked') : w.last_error && !w.last_sha ? 'never read' : w.last_checked_at ? `checked ${ago(w.last_checked_at)}` : 'not checked yet';
           return (
-            <div key={w.id} className="grid min-h-[60px] grid-cols-[40px_minmax(150px,230px)_minmax(0,1fr)_minmax(120px,170px)_minmax(110px,150px)_minmax(90px,120px)_28px] items-center gap-3 border-b border-line px-3.5 py-2 text-[13px] last:border-0 max-lg:grid-cols-[40px_minmax(0,1fr)_28px]">
-              <Switch checked={!!w.enabled} disabled={!editable(w.pipeline_target)} onChange={(c) => void patch(w, { enabled: c })} label={<span className="sr-only">Watching</span>} />
-              <span className="flex min-w-0 flex-col items-start gap-1">
-                <span className="inline-flex items-center gap-1.5 rounded-[6px] border border-line-2 bg-bg-2 px-1.5 py-0.5 font-mono text-[12px]"><GitBranch className="size-3.5" />{w.branch}</span>
-                <span className="max-w-full truncate font-mono text-[11.5px] text-fg-3">{shortRepo(w.repo_url)}</span>
+            <div key={w.id}
+              className={cx('grid grid-cols-[44px_minmax(0,1fr)_28px] items-start gap-x-3 border-b border-line px-3.5 py-3 last:border-0', broken && 'bg-fail-soft/30')}>
+              {/* As tall as line 1, so the switch is centred on it whatever line 2 does. */}
+              <span className="flex h-6 items-center">
+                <Switch checked={on} disabled={!canEdit} onChange={(c) => void patch(w, { enabled: c })} />
               </span>
-              <span className="flex min-w-0 items-center gap-2 text-fg-3 max-lg:col-start-2"><ArrowRight className="size-3.5 shrink-0" /><b className="truncate font-medium text-fg">{nameOf(w.pipeline_target)}</b></span>
-              <span className="max-lg:col-start-2">{w.auto_approve ? <Badge tone="warn">auto-approve gates</Badge> : <span className="text-[12.5px] text-fg-3">gates wait for someone</span>}</span>
-              <span className="flex flex-col max-lg:col-start-2">
-                <span className="font-mono text-[12.5px]">{w.last_sha?.slice(0, 7) ?? '—'}</span>
-                <small className="text-[11.5px] text-fg-3">{w.last_checked_at ? `checked ${ago(w.last_checked_at)}` : 'not checked yet'}</small>
-              </span>
-              <span className="max-lg:col-start-2">
-                {w.last_error ? <Badge tone="fail" title={w.last_error}><TriangleAlert className="size-3.5" />cannot read</Badge>
-                  : !w.enabled ? <Badge>paused</Badge>
-                    : live ? <Badge tone="run">running #{lastRun!.buildNumber}</Badge>
-                      : <Badge tone="ok">up to date</Badge>}
-              </span>
-              <span className="max-lg:col-start-3 max-lg:row-start-1">
-                {editable(w.pipeline_target) && (
+
+              <div className="flex min-w-0 flex-col gap-1.5">
+                <div className={cx('flex min-w-0 items-center gap-2', !on && 'opacity-60')}>
+                  <BranchChip branch={w.branch} />
+                  <ArrowRight className="size-3.5 shrink-0 text-fg-3" />
+                  <b className="min-w-0 truncate text-[13.5px] font-semibold text-fg" title={nameOf(w.pipeline_target)}>{nameOf(w.pipeline_target)}</b>
+                  <span className="flex-1" />
+                  {!!w.auto_approve && (
+                    <span className="inline-flex shrink-0 items-center gap-1 text-[12px] text-warn max-sm:hidden" title="Runs this watch starts pass every approval gate">
+                      <ShieldCheck className="size-3.5" />gates approve themselves
+                    </span>
+                  )}
+                  {broken ? <Badge tone="fail" icon={<TriangleAlert className="size-3" />}>cannot read</Badge>
+                    : !on ? <Badge>paused</Badge>
+                      : live ? <Badge tone="run" live>running #{lastRun!.buildNumber}</Badge>
+                        : <Badge tone="ok">up to date</Badge>}
+                </div>
+                <div className={cx('flex min-w-0 items-center gap-1.5 text-[12px] text-fg-3', !on && 'opacity-80')}>
+                  <span className="min-w-0 max-w-[50%] shrink truncate font-mono text-[11.5px]" title={w.repo_url}>{shortRepo(w.repo_url)}</span>
+                  {w.last_sha && <><span aria-hidden>·</span><span className="shrink-0 font-mono text-[11.5px] text-fg-2">{w.last_sha.slice(0, 7)}</span></>}
+                  {subject ? <span className="min-w-0 flex-1 truncate text-fg-2" title={subject}>{subject}</span> : <span className="flex-1" />}
+                  <span className="shrink-0 whitespace-nowrap">{when}</span>
+                </div>
+                {broken && (
+                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[8px] border border-fail-line bg-fail-soft px-3 py-2 text-[12px]">
+                    <span className="min-w-0 flex-1 break-words font-mono text-fail" title={w.last_error!}>{gitError(w.last_error!)}</span>
+                    {needsKey(w.last_error!) && (onCredentials
+                      ? <button type="button" onClick={onCredentials} className="inline-flex shrink-0 items-center gap-1 font-medium text-primary-hi hover:underline">Add a deploy key in Credentials<ArrowRight className="size-3.5" /></button>
+                      : keyGroup(w) && <Link to={groupUrl(keyGroup(w), 'credentials')} className="inline-flex shrink-0 items-center gap-1 font-medium text-primary-hi hover:underline">Add a deploy key in Credentials<ArrowRight className="size-3.5" /></Link>)}
+                  </div>
+                )}
+              </div>
+
+              <span className="flex h-6 items-center justify-end">
+                {canEdit && (
                   <Menu title={w.branch} trigger={<IconButton size="sm" label="Watch options"><MoreHorizontal className="size-4" /></IconButton>}
                     items={[
                       { label: w.auto_approve ? 'Let gates wait for someone' : 'Approve gates automatically…', onSelect: () => void setAuto(w, !w.auto_approve) },
@@ -129,34 +208,51 @@ export function WatchesPanel({ group, pipelineId }: { group?: string; pipelineId
             </div>
           );
         })}
-      </Card>
 
-      {adding && (
-        <Card className="flex flex-col gap-3 lg:max-w-[calc(100%-316px)]">
-          <div className="font-mono text-[11px] uppercase tracking-[0.08em] text-fg-3">Watch a branch</div>
-          <div className="flex flex-wrap gap-3">
-            <Field label="Repository" className="min-w-[260px] flex-1"><Input mono value={form.repoUrl} placeholder="git@github.com:you/app.git" onChange={(e) => { setForm({ ...form, repoUrl: e.target.value }); setProbe(null); }} onBlur={() => void check()} /></Field>
-            <Field label="Branch" className="w-44"><Input mono value={form.branch} onChange={(e) => { setForm({ ...form, branch: e.target.value }); setProbe(null); }} onBlur={() => void check()} /></Field>
+        {adding && (
+          <div className="flex flex-col gap-3 border-t border-line bg-bg-2/40 px-3.5 pb-3.5 pt-3">
+            <div className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-fg-3">Watch a branch</div>
+            <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_180px]">
+              <Field label="Repository">
+                <Input mono autoFocus value={form.repoUrl} placeholder="git@github.com:you/app.git"
+                  onChange={(e) => { setForm({ ...form, repoUrl: e.target.value }); setProbe(null); }} onBlur={() => void check()} />
+              </Field>
+              <Field label="Branch">
+                <Input mono value={form.branch} onChange={(e) => { setForm({ ...form, branch: e.target.value }); setProbe(null); }} onBlur={() => void check()} />
+              </Field>
+              <Field label="Runs">
+                <Select value={form.pipeline} disabled={!!pipelineId} onChange={(e) => { setForm({ ...form, pipeline: e.target.value }); setProbe(null); }}>
+                  {choices.map((p) => <option key={p.id} value={p.id}>{p.appName}</option>)}
+                </Select>
+              </Field>
+              <Field label="Gates">
+                <Segmented label="Gates" className="flex h-9 w-full [&>button]:h-full [&>button]:flex-1 [&>button]:justify-center"
+                  value={form.autoApprove ? 'approve' : 'wait'}
+                  onChange={(v) => setForm({ ...form, autoApprove: v === 'approve' })}
+                  items={[{ id: 'wait', label: 'Wait' }, { id: 'approve', label: 'Approve' }]} />
+              </Field>
+            </div>
+            {form.autoApprove && (
+              <p className="flex items-start gap-1.5 text-[12.5px] text-warn"><ShieldCheck className="mt-px size-3.5 shrink-0" />Runs this watch starts pass every approval gate without anyone looking. A run started by hand still waits.</p>
+            )}
+            {probe && (
+              <p className={cx('flex items-center gap-1.5 text-[12.5px]', probe === 'checking' ? 'text-fg-3' : probe.ok ? 'text-primary-hi' : 'text-fail')}>
+                {probe === 'checking' ? 'Checking the repository…'
+                  : probe.ok ? <><Check className="size-3.5" />Reachable · <span className="font-mono">{form.branch}</span> is at <span className="font-mono">{probe.sha?.slice(0, 7)}</span></>
+                    : <><TriangleAlert className="size-3.5 shrink-0" /><span className="min-w-0 break-words">{probe.error}</span></>}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button size="sm" variant="ghost" onClick={close}>Cancel</Button>
+              <Button size="sm" variant="primary" loading={busy}
+                disabled={!form.repoUrl.trim() || !form.branch.trim() || !form.pipeline || (probe !== null && probe !== 'checking' && !probe.ok)}
+                onClick={() => void add()}>
+                Start watching
+              </Button>
+            </div>
           </div>
-          {!pipelineId && (
-            <Field label="Runs">
-              <select className="h-9 rounded-ctl border border-line-2 bg-bg-2 px-2 text-[13.5px]" value={form.pipeline} onChange={(e) => setForm({ ...form, pipeline: e.target.value })}>
-                {mine.filter((p) => p.permissions?.canEditYaml !== false).map((p) => <option key={p.id} value={p.id}>{p.appName}</option>)}
-              </select>
-            </Field>
-          )}
-          <Switch checked={form.autoApprove} onChange={(c) => setForm({ ...form, autoApprove: c })} label="Approve its gates automatically" description="Only for runs this watch starts. A run started by hand still waits." />
-          {probe && (
-            <p className={cx('flex items-center gap-1.5 text-[12.5px]', probe === 'checking' ? 'text-fg-3' : probe.ok ? 'text-primary-hi' : 'text-fail')}>
-              {probe === 'checking' ? 'Checking the repository…' : probe.ok ? <><Check className="size-3.5" />Reachable · <span className="font-mono">{form.branch}</span> is at <span className="font-mono">{probe.sha?.slice(0, 7)}</span></> : <><TriangleAlert className="size-3.5" />{probe.error}</>}
-            </p>
-          )}
-          <div className="flex justify-end gap-2">
-            <Button size="sm" variant="ghost" onClick={() => { setAdding(false); setProbe(null); }}>Cancel</Button>
-            <Button size="sm" variant="primary" loading={busy} disabled={!form.repoUrl.trim() || !form.branch.trim() || !form.pipeline || (probe !== null && probe !== 'checking' && !probe.ok)} onClick={() => void add()}>Start watching</Button>
-          </div>
-        </Card>
-      )}
+        )}
+      </Card>
     </div>
   );
 }

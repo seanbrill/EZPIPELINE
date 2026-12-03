@@ -22,6 +22,7 @@ import { Segmented } from '../../components/ui/Tabs';
 import { Banner, Card, Skeleton } from '../../components/ui/Feedback';
 import { cx } from '../../components/ui/cx';
 import { format } from 'date-fns';
+import { groupUrl } from '../../lib/urls';
 
 interface Summary { id: string; name: string; bytes: number; files: number; format: string; app: string; createdAt: string; from: { instance: string; by: string }; scope: { type: string; root: string; label: string }; counts: Record<string, number>; sealed: boolean; sealedCount: number }
 type Decision = 'skip' | 'replace' | 'both';
@@ -33,7 +34,6 @@ type Dest = { mode: 'new'; name: string } | { mode: 'merge'; group: string };
 const STEPS = ['File', 'Destination', 'Conflicts', 'Secrets', 'Import'];
 const ONE: Record<string, string> = { pipelines: 'pipeline', variables: 'variable', resources: 'resource', credentials: 'credential', schedules: 'schedule', watches: 'watch', runs: 'run' };
 const LABEL: Record<Decision, string> = { skip: 'Skip', replace: 'Replace', both: 'Keep both' };
-const groupUrl = (g: string) => `/groups/${g.split('/').map(encodeURIComponent).join('/')}`;
 
 export default function ImportPage() {
   usePageChrome([{ label: 'Settings', to: '/settings' }, { label: 'Data', to: '/settings/data' }, { label: 'Import' }]);

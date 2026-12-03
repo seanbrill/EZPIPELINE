@@ -21,8 +21,8 @@ import { cx } from './cx';
 import { IconButton } from './Button';
 import { useIsPhone } from '../../hooks/useMediaQuery';
 
-export type ModalSize = 'sm' | 'md' | 'lg';
-const WIDTH: Record<ModalSize, string> = { sm: 'sm:max-w-[440px]', md: 'sm:max-w-[600px]', lg: 'sm:max-w-[840px]' };
+export type ModalSize = 'sm' | 'md' | 'lg' | 'xl';
+const WIDTH: Record<ModalSize, string> = { sm: 'sm:max-w-[440px]', md: 'sm:max-w-[600px]', lg: 'sm:max-w-[840px]', xl: 'sm:max-w-[960px]' };
 
 export type IconTone = 'neutral' | 'ok' | 'run' | 'warn' | 'fail';
 const ICON_TONE: Record<IconTone, string> = {
@@ -63,6 +63,8 @@ interface ModalProps {
   /** An error, in words, above the footer. It takes focus when it appears. */
   error?: ReactNode;
   className?: string;
+  /** Replaces the body's padding, for a body laid out in panes of its own. */
+  bodyClassName?: string;
 }
 
 // Open modals, innermost last: only the top one answers Esc and holds focus.
@@ -70,7 +72,7 @@ const stack: string[] = [];
 
 export function Modal({
   open, onClose, title, description, icon, iconTone = 'neutral', size = 'md', children,
-  footer, footerStart, dirty, busy, onSubmit, error, className,
+  footer, footerStart, dirty, busy, onSubmit, error, className, bodyClassName,
 }: ModalProps) {
   const [mounted, setMounted] = useState(open);
   const [shown, setShown] = useState(false);
@@ -227,7 +229,7 @@ export function Modal({
             </IconButton>
           )}
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">{children}</div>
+        <div className={cx('min-h-0 flex-1 overflow-y-auto', bodyClassName ?? 'px-6 py-5')}>{children}</div>
         {error && (
           <div ref={errorRef} tabIndex={-1} role="alert" className="mx-6 mb-4 rounded-box border border-fail-line bg-fail-soft px-3.5 py-2.5 text-[13px] text-fail outline-none">
             {error}

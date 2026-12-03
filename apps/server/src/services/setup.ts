@@ -110,23 +110,54 @@ export async function hostFacts(dataDir: string) {
 /* Templates                                                           */
 /* ------------------------------------------------------------------ */
 
+export interface TemplateInput { id: string; name: string; author: string; environment?: string }
 export interface Template {
   id: string;
   name: string;
+  description: string;
   steps: string[];
   /** A plugin the template's steps call, or a tool in the image. */
   needs: { plugin?: string; builtin?: string };
-  yaml: (o: { id: string; name: string; author: string }) => string;
+  /** Everything under `steps:`. New pipeline shows it as it will be written. */
+  body: string;
+  yaml: (o: TemplateInput) => string;
 }
 
 const q = (s: string) => JSON.stringify(s);
-const head = (o: { id: string; name: string; author: string }, description: string) =>
-  `id: ${q(o.id)}\nappName: ${q(o.name)}\nversion: "1.0.0"\ndescription: ${q(description)}\n\nsteps:\n`;
+/**
+ * The lines above `steps:`. New pipeline draws the same header from the same
+ * fields (apps/client NewPipelineModal), so what it shows is what is written.
+ */
+const head = (o: TemplateInput, description: string) =>
+  `id: ${q(o.id)}\nappName: ${q(o.name)}\nversion: "1.0.0"\n${o.environment ? `environment: ${o.environment}\n` : ""}description: ${q(description)}\n\nsteps:\n`;
+
+/** A pipeline's environment: a short word (prod, staging, qa, acme-eu). */
+export function safeEnvironment(v: unknown): string | undefined {
+  const e = String(v ?? "").trim();
+  if (!e) return undefined;
+  if (!/^[A-Za-z0-9][\w.-]{0,29}$/.test(e)) throw Object.assign(new Error("An environment is one short word: letters, digits, dots, dashes."), { status: 400 });
+  return e;
+}
+
+/**
+ * Set (or add) the `environment:` line of a pipeline file, leaving the rest as
+ * it was written. No environment takes the line out.
+ */
+export function withEnvironment(content: string, environment?: string): string {
+  if (!environment) return content.replace(/^environment:.*(?:\r?\n|$)/m, "");
+  if (/^environment:.*$/m.test(content)) return content.replace(/^environment:.*$/m, `environment: ${environment}`);
+  if (/^version:.*$/m.test(content)) return content.replace(/^(version:.*)$/m, `$1\nenvironment: ${environment}`);
+  if (/^appName:.*$/m.test(content)) return content.replace(/^(appName:.*)$/m, `$1\nenvironment: ${environment}`);
+  return `environment: ${environment}\n${content}`;
+}
+
+const template = (t: Omit<Template, "yaml">): Template => ({ ...t, yaml: (o) => head(o, t.description) + t.body });
 
 export const TEMPLATES: Template[] = [
-  {
+  template({
     id: "static-site", name: "Static site → FileFreak Sites", steps: ["Preflight", "Install", "Build", "Deploy", "Verify"], needs: { plugin: "filefreak" },
-    yaml: (o) => head(o, "Build a static site and deploy it to FileFreak Sites.") +
+    description: "Build a static site and deploy it to FileFreak Sites.",
+    body:
 `  - name: Preflight
     run: |
       filefreak --version
@@ -140,10 +171,11 @@ export const TEMPLATES: Template[] = [
   - name: Verify
     run: curl -fsS "https://$SITE.filefreak.page" > /dev/null
 `,
-  },
-  {
+  }),
+  template({
     id: "node-ssh", name: "Node.js app over SSH", steps: ["Install", "Test", "Build", "Copy", "Restart"], needs: { builtin: "Node.js and SSH" },
-    yaml: (o) => head(o, "Test and build a Node.js app, copy it to a server and restart it.") +
+    description: "Test and build a Node.js app, copy it to a server and restart it.",
+    body:
 `  - name: Install
     run: npm ci
   - name: Test
@@ -155,10 +187,11 @@ export const TEMPLATES: Template[] = [
   - name: Restart
     run: ssh -i "$RESOURCES/deploy.pem" "$DEPLOY_HOST" "sudo systemctl restart app"
 `,
-  },
-  {
+  }),
+  template({
     id: "docker", name: "Docker image, build and push", steps: ["Build", "Tag", "Push"], needs: { builtin: "Docker" },
-    yaml: (o) => head(o, "Build a Docker image and push it to a registry.") +
+    description: "Build a Docker image and push it to a registry.",
+    body:
 `  - name: Build
     run: docker build -t "$IMAGE:$BUILD_ID" .
   - name: Tag
@@ -168,10 +201,11 @@ export const TEMPLATES: Template[] = [
       docker push "$IMAGE:$BUILD_ID"
       docker push "$IMAGE:latest"
 `,
-  },
-  {
+  }),
+  template({
     id: "terraform", name: "Terraform: plan, approve, apply", steps: ["Init", "Plan", "Approval gate", "Apply"], needs: { plugin: "terraform" },
-    yaml: (o) => head(o, "Plan a Terraform change, wait for someone to approve it, then apply it.") +
+    description: "Plan a Terraform change, wait for someone to approve it, then apply it.",
+    body:
 `  - name: Init
     run: terraform init -input=false
   - name: Plan
@@ -181,14 +215,15 @@ export const TEMPLATES: Template[] = [
   - name: Apply
     run: terraform apply -input=false tfplan
 `,
-  },
-  {
+  }),
+  template({
     id: "blank", name: "Blank pipeline", steps: ['echo "hello from EZPipeline"'], needs: {},
-    yaml: (o) => head(o, "A pipeline to start from.") +
+    description: "A pipeline to start from.",
+    body:
 `  - name: Hello
     run: echo "hello from EZPipeline"
 `,
-  },
+  }),
 ];
 
 /** A pipeline or group name: letters, digits, spaces, dots, dashes, underscores. Never a path. */

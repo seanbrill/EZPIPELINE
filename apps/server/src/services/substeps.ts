@@ -236,7 +236,7 @@ export class SubstepTracker {
  * A warning is a field that does nothing (services/pipelineFile.ts): it is shown,
  * and the file can still be saved. Anything else stops the save.
  */
-export function checkPipelineYaml(content: string, parseDocument: (src: string) => any): { line: number | null; message: string; severity?: "warning" }[] {
+export function checkPipelineYaml(content: string, parseDocument: (src: string) => any): { line: number | null; message: string; severity?: "warning"; path?: (string | number)[] }[] {
   const src = content.split("\n---")[0];
   const doc = parseDocument(src);
   const lineAt = (offset: number | undefined) => (offset == null ? null : src.slice(0, offset).split("\n").length);
@@ -245,7 +245,7 @@ export function checkPipelineYaml(content: string, parseDocument: (src: string) 
   }
   const js = doc.toJS();
   if (!js || typeof js !== "object" || Array.isArray(js)) return [{ line: 1, message: "A pipeline file is a mapping: id, appName, steps…" }];
-  const out: { line: number | null; message: string; severity?: "warning" }[] = [];
+  const out: { line: number | null; message: string; severity?: "warning"; path?: (string | number)[] }[] = [];
   if (!js.id) out.push({ line: 1, message: "id is missing" });
   if (!js.appName) out.push({ line: 1, message: "appName is missing" });
   for (const p of validateSteps(js.steps)) {
@@ -261,7 +261,8 @@ export function checkPipelineYaml(content: string, parseDocument: (src: string) 
     // The key's own line: the pair whose key is the last part of the path.
     const parent = w.path.length > 1 ? doc.getIn(w.path.slice(0, -1), true) : doc.contents;
     const pair = parent?.items?.find((it: any) => it?.key?.value === w.path[w.path.length - 1]);
-    out.push({ line: lineAt(pair?.key?.range?.[0]), message: w.message, severity: "warning" });
+    // The path too, so the editor can offer to take the field out.
+    out.push({ line: lineAt(pair?.key?.range?.[0]), message: w.message, severity: "warning", path: w.path });
   }
   return out;
 }

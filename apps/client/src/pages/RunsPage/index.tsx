@@ -1,6 +1,7 @@
 /**
  * /runs (design sheet f138, phone f139): every run the person can see,
  * newest first, grouped by day, filterable by status, group, trigger and text.
+ * Each run is the shared block (R2, f157), the same as on every other page.
  */
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -10,7 +11,7 @@ import { useLive } from '../../contexts/LiveContext';
 import { usePageChrome } from '../../components/shell/chrome';
 import { Page, PageHeader } from '../../components/shell/states';
 import { sortRuns } from '../../components/shell/useRuns';
-import { RunCard, RunRow } from '../../components/run/RunRow';
+import { BlockListHeader, PipelineBlock, useOpenBlocks } from '../../components/run/PipelineBlock';
 import { runState, triggerOf } from '../../components/run/status';
 import { RunPipelineButton } from '../../components/run/RunPipelineButton';
 import { Input, Select } from '../../components/ui/Field';
@@ -73,6 +74,9 @@ export default function RunsPage() {
   }, [all, q, status, group, trigger, pipeline]);
 
   const shown = filtered.slice(0, limit);
+  const opened = useOpenBlocks('runs');
+  const byId = useMemo(() => new Map(pipelines.map((p) => [p.id, p])), [pipelines]);
+  const allOpen = shown.length > 0 && shown.every((r) => opened.isOpen(r.id));
   const byDay: [string, BuildHistoryEntry[]][] = [];
   for (const r of shown) {
     const d = dayOf(r.startTime);
@@ -116,27 +120,18 @@ export default function RunsPage() {
         <EmptyState icon={<Activity />} title={all.length ? 'No runs match these filters' : 'No runs yet'}>
           {all.length ? 'Clear a filter or search for something else.' : 'Run a pipeline and it shows up here, live.'}
         </EmptyState>
-      ) : phone ? (
-        <div className="flex flex-col gap-2.5">
-          {byDay.map(([day, runs]) => (
-            <div key={day} className="flex flex-col gap-2.5">
-              <div className="mt-2 px-1 text-[13px] font-semibold text-fg-3">{day}</div>
-              {runs.map((r) => <RunCard key={r.id} r={r} />)}
-            </div>
-          ))}
-        </div>
       ) : (
-        <div className="overflow-hidden rounded-card border border-line bg-surface">
-          <div className="grid h-9 grid-cols-[118px_220px_minmax(0,1fr)_112px_92px_118px] items-center gap-4 border-b border-line px-[18px] font-mono text-[11px] uppercase tracking-[0.08em] text-fg-3">
-            <span>Status</span><span>Run</span><span>Commit · trigger</span><span>Steps</span><span>Duration</span><span className="text-right">Started</span>
+        <>
+          <BlockListHeader first="Run" allOpen={allOpen} onAll={(o) => opened.setAll(shown.map((r) => r.id), o)} />
+          <div className="flex flex-col gap-2">
+            {byDay.map(([day, runs]) => (
+              <section key={day} className="flex flex-col gap-2">
+                <h2 className="mt-3 px-1 text-[12.5px] font-semibold text-fg-2 first:mt-0">{day} <span className="font-normal text-fg-3">· {runs.length} run{runs.length === 1 ? '' : 's'}</span></h2>
+                {runs.map((r) => <PipelineBlock key={r.id} of="run" pipeline={byId.get(r.pipelineId)} run={r} showGroup open={opened.isOpen(r.id)} onToggle={() => opened.toggle(r.id)} />)}
+              </section>
+            ))}
           </div>
-          {byDay.map(([day, runs]) => (
-            <div key={day}>
-              <div className="border-b border-line bg-bg-2 px-[18px] pb-1.5 pt-2.5 text-[12px] font-semibold text-fg-2">{day} <span className="font-normal text-fg-3">· {runs.length} run{runs.length === 1 ? '' : 's'}</span></div>
-              {runs.map((r) => <RunRow key={r.id} r={r} />)}
-            </div>
-          ))}
-        </div>
+        </>
       )}
       {filtered.length > limit && (
         <div className="mt-4 flex items-center gap-3 text-[12.5px] text-fg-3">

@@ -7,6 +7,7 @@ import { VersioningService } from "../services/VersioningService.js";
 import { v4 as uuidv4 } from 'uuid';
 
 import { PIPELINES_DIR } from "../config/index.js";
+import { deleteEnv } from "../services/EnvLayers.js";
 
 export class ConfigController {
     private static instance: ConfigController;
@@ -223,7 +224,9 @@ export class ConfigController {
         const fullCurrentPath = path.resolve(this.rootDir, currentPath);
         const fullNewPath = path.resolve(this.rootDir, newPath);
 
-        if (!fullCurrentPath.startsWith(this.rootDir) || !fullNewPath.startsWith(this.rootDir)) {
+        // Inside the root, never the root itself, and not a sibling that shares its prefix
+        // (/data/pipelines-old passed a bare startsWith(/data/pipelines)).
+        if (!this.isInside(fullCurrentPath) || !this.isInside(fullNewPath)) {
             throw new Error("Invalid path");
         }
 
@@ -239,10 +242,16 @@ export class ConfigController {
         fs.renameSync(fullCurrentPath, fullNewPath);
         this.logger.info(`🚚 File moved: ${currentPath} -> ${newPath}`);
     }
+    /** Strictly inside the pipelines folder: not the folder itself, not a sibling sharing its name's prefix. */
+    private isInside(full: string): boolean {
+        const root = path.resolve(this.rootDir);
+        return full.startsWith(root + path.sep);
+    }
+
     public deleteFolder(type: "yaml" | "env", folderPath: string) {
         const fullPath = path.resolve(this.rootDir, folderPath);
 
-        if (!fullPath.startsWith(this.rootDir)) {
+        if (!this.isInside(fullPath)) {
             throw new Error("Invalid folder path");
         }
 
@@ -324,65 +333,65 @@ steps:
         this.logger.info(`✨ Created pipeline bundle: ${bundleDir}`);
     }
 
-    public copyPipelineBundleFromPath(sourcePath: string, targetGroup: string, newName: string, author: string): void {
-        const fullSourcePath = path.resolve(this.rootDir, sourcePath);
-        if (!fs.existsSync(fullSourcePath)) {
-            throw new Error(`Source pipeline not found: ${sourcePath}`);
+    /**
+     * Copy a pipeline under a new name, as a bundle of its own. Returns the copy's id.
+     *
+     * `filePath` is the pipeline's own file, relative to the pipelines folder.
+     * In a bundle (a folder with a `.pipeline` marker) the whole folder comes
+     * along except what belongs to its runs (workspace, build-history), and
+     * THAT file gets the new id and name, whatever it is called: matching only
+     * "pipeline.yaml" left a bundle's demo-pipeline.yaml with its source's id,
+     * so two pipelines answered to one id. A loose file (no marker: its folder
+     * is a group holding other pipelines) is copied alone, into a new bundle,
+     * never the folder around it. `edit` has the last word on the file (New
+     * pipeline sets its environment with it).
+     */
+    public copyPipeline(filePath: string, targetGroup: string, newName: string, author: string, edit?: (content: string) => string): string {
+        const sourceFile = path.resolve(this.rootDir, filePath);
+        if (!this.isInside(sourceFile) || !fs.existsSync(sourceFile)) throw new Error(`Source pipeline not found: ${filePath}`);
+        const newId = uuidv4();
+        const rewrite = (content: string) => {
+            content = /^id:\s*.*$/m.test(content) ? content.replace(/^id:\s*.*$/m, `id: ${newId}`) : `id: ${newId}\n${content}`;
+            content = /^appName:\s*.*$/m.test(content) ? content.replace(/^appName:\s*.*$/m, `appName: ${JSON.stringify(newName)}`) : `appName: ${JSON.stringify(newName)}\n${content}`;
+            return edit ? edit(content) : content;
+        };
+
+        const sourceDir = path.dirname(sourceFile);
+        if (!fs.existsSync(path.join(sourceDir, '.pipeline'))) {
+            this.createPipelineBundle(targetGroup, newName, author, rewrite(fs.readFileSync(sourceFile, 'utf-8')), newId);
+            this.logger.info(`📋 Copied pipeline file: ${filePath} -> ${targetGroup}/${newName}`);
+            return newId;
         }
 
         const safeGroup = targetGroup ? targetGroup.replace(/\.\./g, '').replace(/^\/+|\/+$/g, '') : '';
         const targetDir = path.join(this.rootDir, safeGroup, newName);
+        if (!path.resolve(targetDir).startsWith(path.resolve(this.rootDir) + path.sep)) throw new Error("A pipeline goes inside the pipelines folder.");
+        if (fs.existsSync(targetDir)) throw new Error(`Pipeline '${newName}' already exists in group '${targetGroup}'`);
 
-        if (fs.existsSync(targetDir)) {
-            throw new Error(`Pipeline '${newName}' already exists in group '${targetGroup}'`);
-        }
-
-        // Recursive Copy Helper
+        /** What a run leaves behind in its bundle: not part of the pipeline. */
+        const RUN_STATE = new Set(['workspace', 'build-history']);
         const copyRecursive = (src: string, dest: string) => {
             if (fs.lstatSync(src).isDirectory()) {
                 fs.mkdirSync(dest, { recursive: true });
-                fs.readdirSync(src).forEach(child => {
+                for (const child of fs.readdirSync(src)) {
+                    if (src === sourceDir && RUN_STATE.has(child)) continue;
                     copyRecursive(path.join(src, child), path.join(dest, child));
-                });
-            } else {
-                // Special handling for YAML to regenerate ID and AppName
-                const filename = path.basename(src);
-                if (filename === 'pipeline.yaml' || filename === 'config.ezpipeline.yaml') {
-                    let content = fs.readFileSync(src, 'utf-8');
-                    const newId = uuidv4();
-
-                    // Simple Regex replacement for robustness vs parsing logic to preserve formatting
-                    // Replace id: ... with new id
-                    // Replace appName: ... with new name
-
-                    // ID
-                    if (content.match(/^id:\s*.*$/m)) {
-                        content = content.replace(/^id:\s*.*$/m, `id: ${newId}`);
-                    } else {
-                        content = `id: ${newId}\n` + content;
-                    }
-
-                    // AppName
-                    if (content.match(/^appName:\s*.*$/m)) {
-                        content = content.replace(/^appName:\s*.*$/m, `appName: ${newName}`);
-                    } else {
-                        // Add appName if missing?
-                        content = `appName: ${newName}\n` + content;
-                    }
-
-                    fs.writeFileSync(dest, content, 'utf-8');
-                } else {
-                    fs.copyFileSync(src, dest);
                 }
+            } else if (src === sourceFile) {
+                fs.writeFileSync(dest, rewrite(fs.readFileSync(src, 'utf-8')), 'utf-8');
+            } else {
+                fs.copyFileSync(src, dest);
             }
         };
 
         try {
-            copyRecursive(fullSourcePath, targetDir);
-            this.logger.info(`📋 Copied pipeline: ${sourcePath} -> ${targetDir}`);
+            copyRecursive(sourceDir, targetDir);
+            this.logger.info(`📋 Copied pipeline: ${filePath} -> ${targetDir}`);
+            return newId;
         } catch (e: any) {
-            // Cleanup on failure?
             this.logger.error(`Failed to copy pipeline`, e);
+            // Half a copy would be a broken pipeline in the list.
+            try { fs.rmSync(targetDir, { recursive: true, force: true }); } catch { /* best effort */ }
             throw new Error(`Copy failed: ${e.message}`);
         }
     }
@@ -390,7 +399,7 @@ steps:
     public listFiles(type: "yaml" | "env", subDir: string) {
         const fullPath = path.resolve(this.rootDir, subDir);
 
-        if (!fullPath.startsWith(this.rootDir)) {
+        if (fullPath !== path.resolve(this.rootDir) && !this.isInside(fullPath)) {
             throw new Error("Invalid path");
         }
 
@@ -525,15 +534,9 @@ steps:
             return;
         }
 
-        const content = fs.readFileSync(globalEnvPath, "utf-8");
-        const lines = content.split('\n');
-
-        const newLines = lines.filter(line => {
-            const trimmed = line.trim();
-            return !trimmed.startsWith(`${key}=`) && !trimmed.startsWith(`export ${key}=`);
-        });
-
-        fs.writeFileSync(globalEnvPath, newLines.join('\n'), "utf-8");
+        // Through EnvLayers, so the key's description and @secret mark go with it
+        // instead of attaching themselves to the variable below.
+        deleteEnv(globalEnvPath, key);
         delete process.env[key];
         this.logger.info(`🗑️ Global env variable deleted: ${key}`);
     }
@@ -632,11 +635,7 @@ steps:
     public deleteGroupEnvVariable(group: string, key: string): void {
         const filePath = this.getGroupEnvPath(group);
         if (!fs.existsSync(filePath)) return;
-        const kept = fs.readFileSync(filePath, 'utf-8').split('\n').filter(line => {
-            const t = line.trim();
-            return !t.startsWith(`${key}=`) && !t.startsWith(`export ${key}=`);
-        });
-        fs.writeFileSync(filePath, kept.join('\n'), 'utf-8');
+        deleteEnv(filePath, key);
         this.logger.info(`🗑️ Group env variable deleted: ${group}/${key}`);
     }
 

@@ -3,8 +3,9 @@
 // Everything the assistant actually does lives in services/AnthropicAssistant.ts.
 // This file exists to turn a POST into a socket stream.
 //
-// Three actions: spawn (start or restart the conversation), input (send a
-// message, streamed back over the socket) and kill (discard it). The event
+// Four actions: spawn (start or restart the conversation), input (send a
+// message, streamed back over the socket), stop (end the answer being written)
+// and kill (discard the conversation). The event
 // names keep their claude-* prefix, which the client listens for.
 //
 // OUTPUT IS SENT TO ONE SOCKET, NEVER BROADCAST. The previous version fell back
@@ -121,12 +122,12 @@ router.get("/status", authenticateToken, async (_req, res) => {
 router.post("/action", authenticateToken, async (req, res) => {
     if (!requireClaudePermission(req as AuthRequest, res)) return;
 
-    const { action, input } = req.body ?? {};
+    const { action, input, context } = req.body ?? {};
 
     if (typeof action !== "string" || !action) {
         res.status(400).json({
             error: "action_required",
-            message: "Say which action to run: spawn, input or kill.",
+            message: "Say which action to run: spawn, input, stop or kill.",
         });
         return;
     }
@@ -171,8 +172,14 @@ router.post("/action", authenticateToken, async (req, res) => {
                 // for a minute or more, and holding the POST open for it means
                 // the browser's fetch times out mid-answer while the stream is
                 // still arriving perfectly well over the socket.
+                // Ids only: what they name is looked up and checked on the
+                // server, so a page cannot tell the assistant what it sees.
+                const onScreen = context && typeof context === "object" ? {
+                    pipelineId: typeof context.pipelineId === "string" ? context.pipelineId.slice(0, 200) : undefined,
+                    runId: typeof context.runId === "string" ? context.runId.slice(0, 200) : undefined,
+                } : undefined;
                 void assistant
-                    .send(socket.id, Number((req as AuthRequest).user!.id), input, (event, data) => socket.emit(event, data))
+                    .send(socket.id, Number((req as AuthRequest).user!.id), input, (event, data) => socket.emit(event, data), onScreen)
                     .catch((e: any) => {
                         // send() reports its own failures to the client and
                         // resolves. Reaching here means a bug in that reporting,
@@ -181,6 +188,14 @@ router.post("/action", authenticateToken, async (req, res) => {
                     });
 
                 res.status(202).json({ status: "streaming" });
+                return;
+            }
+
+            case "stop": {
+                const socket = resolveSocket(req, res);
+                if (!socket) return;
+                const stopping = assistant.stop(socket.id, Number((req as AuthRequest).user!.id));
+                res.json({ status: stopping ? "stopping" : "idle" });
                 return;
             }
 
@@ -196,7 +211,7 @@ router.post("/action", authenticateToken, async (req, res) => {
             default:
                 res.status(400).json({
                     error: "unknown_action",
-                    message: `"${action}" is not something the assistant can do. Valid actions are spawn, input and kill.`,
+                    message: `"${action}" is not something the assistant can do. Valid actions are spawn, input, stop and kill.`,
                 });
                 return;
         }

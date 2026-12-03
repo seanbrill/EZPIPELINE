@@ -15,6 +15,7 @@ import { useRunsSummary } from '../../components/shell/useRuns';
 import { Segmented } from '../../components/ui/Tabs';
 import { Avatar } from '../../components/ui/Avatar';
 import { cx } from '../../components/ui/cx';
+import { groupUrl } from '../../lib/urls';
 
 function Row({ to, icon, label, right }: { to: string; icon: ReactNode; label: string; right?: ReactNode }) {
   return (
@@ -48,7 +49,7 @@ export default function MorePage() {
           <div className="mb-2 px-1 font-mono text-[11px] uppercase tracking-[0.08em] text-fg-3">Groups</div>
           <div className="overflow-hidden rounded-card border border-line bg-surface">
             {groups.map((g) => (
-              <Row key={g.name} to={g.name === 'Ungrouped' ? '/pipelines' : `/groups/${encodeURIComponent(g.name)}`} label={g.name}
+              <Row key={g.name} to={g.name === 'Ungrouped' ? '/pipelines' : groupUrl(g.name)} label={g.name}
                 icon={<span className={cx('!size-2.5 rounded-full', g.last === 'failed' ? 'bg-fail' : g.last === 'approval' ? 'bg-warn' : g.last === 'running' ? 'bg-run' : g.last ? 'bg-primary' : 'bg-line-3')} />}
                 right={<span className="font-mono text-[13px] text-fg-3">{g.pipelines}</span>} />
             ))}

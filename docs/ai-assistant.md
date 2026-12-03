@@ -131,14 +131,35 @@ by code, not asked of the model in a prompt.
 
 ## Using it
 
-1. Open the assistant from the terminal icon at the bottom right.
+1. Open the assistant with **Assistant** in the top bar, or <kbd>⌘J</kbd>
+   (<kbd>Ctrl+J</kbd> on Windows and Linux).
 2. Ask it something.
 
 That is it. There is no initialize step and no authentication step.
 
-The window is draggable, and has controls to clear the transcript, copy it and
-restart the conversation. Restarting is now cheap: it clears an array in the
-server process rather than killing and respawning anything.
+The assistant opens as a panel down the right of the app and pushes the page
+over rather than covering it. Below 1680px wide the sidebar folds to its rail
+while the panel is open, and below 1280px the panel lies over the page instead.
+On a phone it fills the screen. Whether it is open is remembered per browser.
+
+- **Answers stream as they are written**, a word at a time.
+- **Each tool call is a line**: what it read or changed, a tick or a cross, and
+  its output when you open it. A variable's value is never shown there.
+- **A file it changes is shown as a diff**, with a link to the pipeline's
+  Versions tab, where the version before it was backed up.
+- **What is on screen goes with your message.** On a pipeline or a run, a chip
+  above the box names it, so "this pipeline" means that one. The × leaves it
+  out. The page sends only the id; the server looks it up and checks you may
+  see it.
+- **Stop** ends an answer at once. A tool already running finishes; the ones
+  after it do not run. What it had written stays, and the next message carries
+  on from there.
+- **+** starts a new conversation; **⋯** copies this one or turns the
+  assistant off (back on in Settings › Appearance).
+
+Enter sends, Shift+Enter starts a new line. A new conversation is cheap: it
+clears an array in the server process rather than killing and respawning
+anything.
 
 ---
 
@@ -147,7 +168,7 @@ server process rather than killing and respawning anything.
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/api/ai/status` | The shape above |
-| POST | `/api/ai/action` | `{action, socketId, input?}` |
+| POST | `/api/ai/action` | `{action, socketId, input?, context?}` |
 
 `action` is one of:
 
@@ -155,7 +176,13 @@ server process rather than killing and respawning anything.
 |---|---|
 | `spawn` | Start or restart the conversation. Returns `{status:"started"}` |
 | `input` | Send a message. Returns `202 {status:"streaming"}` immediately |
+| `stop` | End the answer being written. Returns `{status:"stopping"}`, or `{status:"idle"}` if nothing was |
 | `kill` | Discard the conversation. Emits `claude-exit` |
+
+`context` on `input` is `{pipelineId?, runId?}`: what the page is showing.
+Only ids are taken; the server finds what they name, checks the person may see
+it, and puts one line saying so before their message (an `<on_screen>` note
+the model is told comes from EZPIPELINE, not from the person).
 
 `socketId` is **required** on every action. The answer streams over Socket.IO,
 so a request that does not say which socket to stream to is answered with
@@ -175,18 +202,19 @@ no fallback now. If the socket is gone, the request says so.
 
 ### Socket events
 
-The event names were kept unchanged so the existing client keeps working:
-
 | Event | Meaning |
 |---|---|
-| `claude-output` | A chunk of the answer |
-| `claude-success` | A step finished |
+| `assistant-delta` | The next piece of the answer, as written (a few characters) |
+| `assistant-tool` | `{id, name, summary, state}`: a tool call started (`running`) or ended (`ok`, `error`, with `detail`, its output cut to 600 characters). `summary` is the path, pipeline, key or group it was about, never a value |
+| `assistant-diff` | `{id, path, pipelineId?, pipeline?, before, after}`: a file it changed. `before` and `after` are empty past 120,000 characters together |
+| `assistant-stopped` | The answer was stopped |
+| `claude-output` | The answer again, in paragraph-sized chunks (for older clients) |
 | `claude-error` | Something failed, with a sentence explaining it |
-| `claude-exit` | The conversation was discarded |
-| `claude-init-complete` | The session is ready |
+| `claude-exit` | The turn ended, or the conversation was discarded |
+| `claude-init-complete` | The session is ready (after `spawn`) |
 
-The `claude-` prefix is now a legacy name rather than a description of the
-engine.
+The `claude-` names are legacy; the panel uses the `assistant-` events and
+`claude-error` / `claude-exit`.
 
 ---
 

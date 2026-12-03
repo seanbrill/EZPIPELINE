@@ -478,7 +478,16 @@ export default class EZPipelineController extends EventEmitter {
             failure: timings[s.name]?.failure,
             continueOnError: s.continueOnError || undefined,
           };
-        }) : []
+        }) : Object.entries(timings).map(([name, t]: [string, any]) => ({
+          // ITS PIPELINE IS GONE (deleted, or a one-off target), but the run
+          // recorded every step it reached: show those rather than no steps.
+          name,
+          status: t?.status === 'running' && b.status !== 'running' ? 'aborted' : (t?.status ?? 'pending'),
+          duration: typeof t?.duration === 'number' ? t.duration : undefined,
+          startedAt: typeof t?.start === 'number' ? t.start : undefined,
+          failure: t?.failure,
+          continueOnError: t?.continueOnError || undefined,
+        }))
       };
     });
 

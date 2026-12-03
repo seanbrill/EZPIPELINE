@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { Check } from 'lucide-react';
 import { useTheme } from '../../contexts/ThemeContext';
+import { usePreferences } from '../../contexts/PreferencesContext';
 import { LOG_SIZES, readPrefs, savePref } from '../../lib/prefs';
 import { Blk, PageHead } from '../../components/settings/kit';
 import { Segmented } from '../../components/ui/Tabs';
@@ -17,6 +18,7 @@ const THEMES = [
 export default function Appearance() {
   const { theme, setTheme } = useTheme();
   const [prefs, setPrefs] = useState(readPrefs);
+  const { enableAI, setEnableAI } = usePreferences();
 
   return (
     <>
@@ -46,6 +48,11 @@ export default function Appearance() {
       <Blk title="Motion" desc="Started from your system setting.">
         <Switch checked={prefs.motion === 'reduce'} onChange={(on) => { savePref('motion', on ? 'reduce' : 'system'); setPrefs(readPrefs()); }}
           label="Reduce motion" description="Stops the pulsing running dot, smooth scrolling and page transitions." />
+      </Blk>
+
+      <Blk title="Assistant" desc="The panel on the right, opened from the top bar or with ⌘J.">
+        <Switch checked={enableAI} onChange={setEnableAI}
+          label="Show the assistant" description="Off hides it in this browser. Who may use it is set by an admin, per pipeline." />
       </Blk>
 
       <Blk title="Log text size" desc="For run logs.">

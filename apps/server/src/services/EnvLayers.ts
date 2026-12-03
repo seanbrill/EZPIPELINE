@@ -11,6 +11,18 @@
  * Secrets: a key that looks like one (the same rule the log redactor uses), or
  * one marked with a `# @secret` comment line directly above it, is never sent
  * to the browser except by an explicit reveal.
+ *
+ * Descriptions: what a variable is for, in one line, as a
+ * `# @description …` comment directly above it (design R4, f159). It lives
+ * in the file, so it travels with an export and is read by a person opening
+ * it, and anything that reads only KEY=value lines ignores it:
+ *
+ *     # @description Where every FileFreak resource is created
+ *     AZURE_REGION=eastus2
+ *
+ * The marks above a key (description, @secret) are its own: they are moved
+ * and removed with it, so deleting a key never hands its description to the
+ * key below.
  */
 import fs from "fs";
 import path from "path";
@@ -18,9 +30,32 @@ import { PIPELINES_DIR } from "../config/index.js";
 
 export const SECRET_KEY = /(SECRET|PASSWORD|PASSWD|TOKEN|_KEY|APIKEY|API_KEY|CREDENTIAL|PRIVATE|SESSION|SALT|CERT|_PAT$|^PAT_|DSN|WEBHOOK|DATABASE_URL)/i;
 const MARK = "# @secret";
+const DESC = "# @description";
 const KEY_OK = /^[A-Za-z_][A-Za-z0-9_]*$/;
+/** Long enough for a sentence; a description is a hint, not documentation. */
+export const DESCRIPTION_MAX = 300;
 
-export interface EnvVar { key: string; value: string; secret: boolean }
+export interface EnvVar { key: string; value: string; secret: boolean; description?: string }
+
+const isDesc = (line: string) => line === DESC || line.startsWith(`${DESC} `);
+const isMark = (line: string) => line === MARK || isDesc(line);
+
+/** One line, trimmed and capped: a description is written into the file as a comment. */
+export function cleanDescription(d: unknown): string {
+  return String(d ?? "").replace(/[\r\n\t]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, DESCRIPTION_MAX);
+}
+
+const keyLine = (l: string, key: string) => {
+  const b = l.trim().replace(/^export\s+/, "");
+  return b.startsWith(`${key}=`) || b.startsWith(`${key} =`);
+};
+
+/** The index of the first mark line belonging to the key at `at` (its contiguous marks directly above). */
+function marksStart(lines: string[], at: number): number {
+  let from = at;
+  while (from > 0 && isMark(lines[from - 1].trim())) from--;
+  return from;
+}
 export interface PipelineRef { id: string; appName?: string; group?: string; filePath?: string }
 export interface Layer { id: string; label: string; kind: "global" | "group" | "pipeline"; envFile: string; resources: string }
 
@@ -68,16 +103,19 @@ export function readEnv(file: string): EnvVar[] {
   if (!fs.existsSync(file)) return [];
   const out: EnvVar[] = [];
   let marked = false;
+  let description = "";
+  const reset = () => { marked = false; description = ""; };
   for (const raw of fs.readFileSync(file, "utf-8").split(/\r?\n/)) {
     const line = raw.trim();
     if (line === MARK) { marked = true; continue; }
-    if (!line || line.startsWith("#")) { marked = false; continue; }
+    if (isDesc(line)) { description = line.slice(DESC.length).trim(); continue; }
+    if (!line || line.startsWith("#")) { reset(); continue; }
     const body = line.startsWith("export ") ? line.slice(7).trim() : line;
     const eq = body.indexOf("=");
-    if (eq <= 0) { marked = false; continue; }
+    if (eq <= 0) { reset(); continue; }
     const key = body.slice(0, eq).trim();
-    out.push({ key, value: unquote(body.slice(eq + 1)), secret: marked || SECRET_KEY.test(key) });
-    marked = false;
+    out.push({ key, value: unquote(body.slice(eq + 1)), secret: marked || SECRET_KEY.test(key), ...(description ? { description } : {}) });
+    reset();
   }
   return out;
 }
@@ -86,38 +124,38 @@ function encode(value: string): string {
   return /^[A-Za-z0-9_./:@%+,=-]*$/.test(value) ? value : JSON.stringify(value);
 }
 
-/** Set one variable in a file, keeping every other line (and comment) as it was. */
-export function writeEnv(file: string, key: string, value: string, secret: boolean) {
+/**
+ * Set one variable in a file, keeping every other line (and comment) as it was.
+ * `description`: a string sets it, "" or null removes it, undefined keeps the one it has.
+ */
+export function writeEnv(file: string, key: string, value: string, secret: boolean, description?: string | null) {
   if (!KEY_OK.test(key)) throw Object.assign(new Error("A name is letters, digits and _, and does not start with a digit."), { status: 400 });
   const lines = fs.existsSync(file) ? fs.readFileSync(file, "utf-8").split(/\r?\n/) : [];
   if (lines.length && lines[lines.length - 1] === "") lines.pop();
-  const at = lines.findIndex((l) => {
-    const b = l.trim().replace(/^export\s+/, "");
-    return b.startsWith(`${key}=`) || b.startsWith(`${key} =`);
-  });
-  const entry = `${key}=${encode(value)}`;
+  const at = lines.findIndex((l) => keyLine(l, key));
+  const from = at >= 0 ? marksStart(lines, at) : lines.length;
+  const had = at >= 0 ? lines.slice(from, at).map((l) => l.trim()).find(isDesc) : undefined;
+  const desc = description === undefined ? (had ? had.slice(DESC.length).trim() : "") : cleanDescription(description);
   // Marked only when the name would not already be treated as secret.
   const wantMark = secret && !SECRET_KEY.test(key);
-  if (at >= 0) {
-    const hasMark = at > 0 && lines[at - 1].trim() === MARK;
-    lines[at] = entry;
-    if (hasMark && !wantMark) lines.splice(at - 1, 1);
-    if (!hasMark && wantMark) lines.splice(at, 0, MARK);
-  } else {
-    if (wantMark) lines.push(MARK);
-    lines.push(entry);
-  }
+  const block = [...(desc ? [`${DESC} ${desc}`] : []), ...(wantMark ? [MARK] : []), `${key}=${encode(value)}`];
+  if (at >= 0) lines.splice(from, at - from + 1, ...block);
+  else lines.push(...block);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, lines.join("\n") + "\n", { encoding: "utf-8", mode: 0o600 });
 }
 
+/** Remove a variable (every line that sets it) and the marks above it. */
 export function deleteEnv(file: string, key: string): boolean {
   if (!fs.existsSync(file)) return false;
   const lines = fs.readFileSync(file, "utf-8").split(/\r?\n/);
-  const at = lines.findIndex((l) => l.trim().replace(/^export\s+/, "").startsWith(`${key}=`));
-  if (at < 0) return false;
-  const from = at > 0 && lines[at - 1].trim() === MARK ? at - 1 : at;
-  lines.splice(from, at - from + 1);
+  let found = false;
+  for (let at = lines.findIndex((l) => keyLine(l, key)); at >= 0; at = lines.findIndex((l) => keyLine(l, key))) {
+    const from = marksStart(lines, at);
+    lines.splice(from, at - from + 1);
+    found = true;
+  }
+  if (!found) return false;
   fs.writeFileSync(file, lines.join("\n"), "utf-8");
   return true;
 }

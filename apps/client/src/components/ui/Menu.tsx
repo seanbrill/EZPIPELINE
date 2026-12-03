@@ -169,7 +169,7 @@ function MenuPopover({ anchor, items, align, width, onClose, onPick }: { anchor:
       role="menu"
       onKeyDown={onKey}
       style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, width }}
-      className="menu-enter fixed z-[150] rounded-box border border-line-2 bg-surface-2 p-[5px] shadow-e2"
+      className="menu-enter fixed z-[150] max-h-[min(440px,70vh)] overflow-y-auto rounded-box border border-line-2 bg-surface-2 p-[5px] shadow-e2"
     >
       {items.map((e, i) => (
         <Fragment key={i}>

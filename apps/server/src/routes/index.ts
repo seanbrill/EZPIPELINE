@@ -41,7 +41,7 @@ import meRouter from "./me.js";
 import bundleRouter from "./bundle.js";
 import desktopRouter from "./desktop.js";
 import selfhostRouter from "./selfhost.js";
-import { safeName, TEMPLATES, writeSetup } from "../services/setup.js";
+import { safeEnvironment, safeName, TEMPLATES, withEnvironment, writeSetup } from "../services/setup.js";
 import { DATA_DIR, PORT, PUBLIC_DIR, EMAIL_CONFIG, PIPELINES_DIR, AUTH_CONFIG } from "../config/index.js";
 
 // ... (existing imports)
@@ -1328,10 +1328,11 @@ const safeGroup = (g: unknown) => String(g ?? "").split("/").map((x) => x.trim()
 
 router.post("/config/create-pipeline", authenticateToken, (req, res) => {
     const user = (req as any).user;
-    let group: string, name: string;
-    try { group = safeGroup(req.body?.group); name = safeName(req.body?.name, "pipeline name"); }
+    let group: string, name: string, environment: string | undefined;
+    try { group = safeGroup(req.body?.group); name = safeName(req.body?.name, "pipeline name"); environment = safeEnvironment(req.body?.environment); }
     catch (e: any) { res.status(400).json({ error: e.message }); return; }
-    const template = req.body?.template ? TEMPLATES.find((t) => t.id === req.body.template) : undefined;
+    // An environment with no template: the blank one, so the file can carry it.
+    const template = req.body?.template ? TEMPLATES.find((t) => t.id === req.body.template) : environment ? TEMPLATES.find((t) => t.id === "blank") : undefined;
     if (req.body?.template && !template) { res.status(400).json({ error: "No such template." }); return; }
 
     // Check permission - need WRITE access to the Group or Admin
@@ -1346,7 +1347,7 @@ router.post("/config/create-pipeline", authenticateToken, (req, res) => {
 
     try {
         const id = uuidv4();
-        configController.createPipelineBundle(group, name, user.username, template ? template.yaml({ id, name, author: user.username }) : undefined, id);
+        configController.createPipelineBundle(group, name, user.username, template ? template.yaml({ id, name, author: user.username, environment }) : undefined, id);
         EZPipelineController.instance.refreshTargets();
         res.json({ message: "Pipeline bundle created successfully", id });
     } catch (e: any) {
@@ -1358,8 +1359,8 @@ router.post("/config/create-pipeline", authenticateToken, (req, res) => {
 router.post("/config/copy-pipeline", authenticateToken, (req, res) => {
     const { sourceId } = req.body ?? {};
     const user = (req as any).user;
-    let group: string, name: string;
-    try { group = safeGroup(req.body?.group); name = safeName(req.body?.name, "pipeline name"); }
+    let group: string, name: string, environment: string | undefined;
+    try { group = safeGroup(req.body?.group); name = safeName(req.body?.name, "pipeline name"); environment = safeEnvironment(req.body?.environment); }
     catch (e: any) { res.status(400).json({ error: e.message }); return; }
 
     // Permission check
@@ -1383,17 +1384,14 @@ router.post("/config/copy-pipeline", authenticateToken, (req, res) => {
             return;
         }
 
-        // Calculate the root folder of the pipeline bundle
-        // filePath is usually "Folder/Name/pipeline.yaml"
-        // We want "Folder/Name"
-        const sourcePath = path.dirname(sourcePipeline.filePath);
-
-        configController.copyPipelineBundleFromPath(sourcePath, group, name, user.username);
+        // Given (even as ""): the copy's environment. Not given: the source's, as it was.
+        const setEnv = typeof req.body?.environment === "string";
+        const id = configController.copyPipeline(sourcePipeline.filePath, group, name, user.username, setEnv ? (c) => withEnvironment(c, environment) : undefined);
         EZPipelineController.instance.refreshTargets();
-        res.json({ message: "Pipeline duplicated successfully" });
+        res.json({ message: "Pipeline duplicated successfully", id });
     } catch (e: any) {
         Logger.getInstance().error(`Failed to copy pipeline bundle`, e);
-        res.status(500).json({ error: e.message });
+        res.status(/already exists/.test(e.message) ? 409 : 500).json({ error: e.message });
     }
 });
 
@@ -1686,6 +1684,18 @@ router.post("/config/rename-folder", authenticateToken, (req, res) => {
 
         // Use moveFile to rename the folder
         configController.moveFile(type, oldPath, newPath);
+        // A group's git credentials and its pipelines' branch watches are kept by
+        // group path. Left alone they would point at a group that no longer
+        // exists: the credentials vanish from the group and watches read with none.
+        const from = String(oldPath).replace(/^\/+|\/+$/g, "");
+        const to = String(newPath).replace(/^\/+|\/+$/g, "");
+        if (from && to) {
+            const db = DatabaseService.getInstance().getDb();
+            const move = (table: string) => db.prepare(
+                `UPDATE ${table} SET group_path = ? || substr(group_path, ?) WHERE group_path = ? OR substr(group_path, 1, ?) = ?`,
+            ).run(to, from.length + 1, from, from.length + 1, `${from}/`);
+            db.transaction(() => { move("git_credentials"); move("git_watches"); })();
+        }
         EZPipelineController.instance.refreshTargets();
         res.json({ message: "Folder renamed successfully" });
     } catch (e: any) {

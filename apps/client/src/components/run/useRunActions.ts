@@ -62,6 +62,22 @@ export function useRunActions() {
     }
   }, [toast, refresh]);
 
+  // A gate has no "no" of its own on the server: rejecting it stops the run there.
+  const reject = useCallback(async (b: BuildHistoryEntry) => {
+    if (!(await confirm({
+      title: `Reject ${b.pipelineName} #${b.buildNumber}?`,
+      message: `The run stops at “${b.activeStep ?? 'the gate'}”. Nothing after it runs.`,
+      confirmText: 'Reject and stop', cancelText: 'Keep waiting', isDangerous: true,
+    }))) return;
+    try {
+      await api(`/builds/${b.id}/abort`, { method: 'POST' });
+      toast.info(`${b.pipelineName} #${b.buildNumber} rejected`);
+      void refresh();
+    } catch (e) {
+      toast.error('Could not reject it', { description: (e as Error).message });
+    }
+  }, [confirm, toast, refresh]);
+
   const press = useCallback(async (b: BuildHistoryEntry, step: string, ask: boolean) => {
     if (ask && !(await confirm({ title: `${step}?`, message: `On ${b.pipelineName} #${b.buildNumber}.`, confirmText: step }))) return;
     try {
@@ -89,5 +105,22 @@ export function useRunActions() {
     }
   }, [confirm, toast, refresh, nav]);
 
-  return { run, abort, approve, press, rollback };
+  const removeRun = useCallback(async (b: BuildHistoryEntry) => {
+    if (!(await confirm({
+      title: `Delete ${b.pipelineName} #${b.buildNumber}?`,
+      message: 'Its record and its log are removed. The pipeline and its other runs stay.',
+      confirmText: 'Delete run', isDangerous: true,
+    }))) return false;
+    try {
+      await api(`/builds/${b.id}`, { method: 'DELETE' });
+      toast.info(`${b.pipelineName} #${b.buildNumber} deleted`);
+      void refresh();
+      return true;
+    } catch (e) {
+      toast.error('Could not delete the run', { description: (e as Error).message });
+      return false;
+    }
+  }, [confirm, toast, refresh]);
+
+  return { run, abort, approve, reject, press, rollback, removeRun };
 }

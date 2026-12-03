@@ -35,6 +35,11 @@ export interface TileModel {
 
 interface StepGridProps {
   tiles: TileModel[];
+  /**
+   * Fixed columns by the space the grid has (R2, f157): 8 to a row in a
+   * desktop block, 6, 4, then 2, so tiles are the same width in every block.
+   */
+  fixed?: boolean;
   selected?: string | null;
   onSelect?: (key: string) => void;
   /** Called for tiles that have substeps; the parent zooms in. */
@@ -44,20 +49,21 @@ interface StepGridProps {
   minTile?: number;
 }
 
-export function StepGrid({ tiles, selected, onSelect, onOpen, className, minTile = 148 }: StepGridProps) {
-  return (
+export function StepGrid({ tiles, selected, onSelect, onOpen, className, minTile = 148, fixed }: StepGridProps) {
+  const grid = (
     <ol
-      className={cx('grid gap-2 max-sm:!grid-cols-2', className)}
-      style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${minTile}px, 1fr))` }}
+      className={cx('grid gap-2', fixed ? 'grid-cols-2 @md:grid-cols-4 @2xl:grid-cols-6 @4xl:grid-cols-8' : 'max-sm:!grid-cols-2', className)}
+      style={fixed ? undefined : { gridTemplateColumns: `repeat(auto-fill, minmax(${minTile}px, 1fr))` }}
       aria-label="Steps"
     >
       {tiles.map((t) => (
-        <li key={t.key} className="min-w-0" data-key={t.key}>
+        <li key={t.key} className="flex min-w-0 flex-col [&>*]:flex-1" data-key={t.key}>
           <StepTile tile={t} selected={selected === t.key} onSelect={onSelect} onOpen={onOpen} />
         </li>
       ))}
     </ol>
   );
+  return fixed ? <div className="@container">{grid}</div> : grid;
 }
 
 function subCount(states: StepState[]) {
@@ -86,7 +92,7 @@ export function StepTile({ tile, selected, onSelect, onOpen }: { tile: TileModel
       aria-label={`${tile.number} ${tile.name}${hasSubs ? `, ${substeps!.length} substeps` : ''}`}
       aria-pressed={selected || undefined}
       className={cx(
-        'group/tile relative flex min-h-[104px] cursor-pointer flex-col overflow-hidden rounded-box border bg-surface-2 px-3 pt-3 text-left',
+        'group/tile relative flex h-full min-h-[104px] cursor-pointer flex-col overflow-hidden rounded-box border bg-surface-2 px-3 pt-3 text-left',
         'transition-[border-color,box-shadow,transform] duration-[var(--dur-fast)] hover:-translate-y-px hover:border-line-3',
         state === 'running' && 'border-run-line shadow-[0_0_0_1px_var(--run-line),0_8px_24px_-10px_rgba(56,189,248,.45)]',
         state === 'failed' && 'border-fail-line bg-[color-mix(in_srgb,var(--fail)_6%,var(--surface-2))]',

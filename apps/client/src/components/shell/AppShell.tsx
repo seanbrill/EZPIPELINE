@@ -1,10 +1,11 @@
 /**
  * The v2 app shell (design sheet f3; phone f118, f130).
  *
- * Desktop: a 248px sidebar (logo, ⌘K, the four places, groups with their
- * last-run state, then Settings, Admin and the account) that collapses to a
- * 64px rail; a 56px top bar with breadcrumbs, the bell and the page's one
- * primary action. Phone: an app bar, a tab bar (Overview, Pipelines, Runs,
+ * Desktop: a 240px black sidebar (logo, ⌘K, the four places, then Settings,
+ * Admin and the account) that collapses to a 64px rail. Groups are not in it:
+ * they live on Pipelines, where they are defined and configured (R3, f158); a 56px top bar with breadcrumbs, the bell and the page's one
+ * primary action; and, when it is open, the assistant docked on the right (R9,
+ * f165), ⌘J. Phone: an app bar, a tab bar (Overview, Pipelines, Runs,
  * More) and sheets instead of popovers.
  */
 import { useCallback, useEffect, useState } from 'react';
@@ -24,27 +25,24 @@ import { Avatar } from '../ui/Avatar';
 import { Kbd } from '../ui/Badge';
 import { Menu } from '../ui/Menu';
 import { cx } from '../ui/cx';
-import AIAssistant from '../AIAssistant';
+import { AssistantButton, AssistantPanel } from '../assistant/AssistantPanel';
 import { DesktopStateReporter, DesktopUpdateCard } from './Desktop';
 import { desktop } from '../../lib/desktop';
 import { CommandPalette } from './CommandPalette';
 import { NotificationBell } from './Notifications';
 import { ChromeProvider, useChrome } from './chrome';
 import { useRunsSummary } from './useRuns';
-import type { RunState } from '../run/status';
 
-const DOT: Record<string, string> = {
-  failed: 'bg-fail', approval: 'bg-warn', running: 'bg-run', starting: 'bg-run', success: 'bg-primary', warning: 'bg-warn', aborted: 'bg-fg-3', queued: 'bg-fg-3',
-};
-const dotFor = (s: RunState | null) => (s ? DOT[s] : 'bg-line-3');
-
-function SideLink({ to, icon, label, count, rail, end, live }: { to: string; icon: ReactNode; label: string; count?: ReactNode; rail: boolean; end?: boolean; live?: boolean }) {
+function SideLink({ to, icon, label, count, rail, end, live, also }: { to: string; icon: ReactNode; label: string; count?: ReactNode; rail: boolean; end?: boolean; live?: boolean; also?: boolean }) {
+  // Where you are is green (R1, f156): a tint and a 2px bar, not 2.0.0's gray.
   return (
     <NavLink to={to} end={end} title={rail ? label : undefined}
       className={({ isActive }) => cx(
         'group/nav flex h-9 items-center gap-2.5 rounded-ctl px-2.5 text-[13.5px] font-medium transition-colors [&>svg]:size-4 [&>svg]:shrink-0',
         rail && 'justify-center px-0',
-        isActive ? 'bg-surface-3 text-fg' : 'text-fg-2 hover:bg-surface-2 hover:text-fg',
+        isActive || also
+          ? 'bg-primary-soft text-fg shadow-[inset_2px_0_0_var(--primary)] [&>svg]:text-primary-hi'
+          : 'text-fg-2 hover:bg-[color-mix(in_srgb,var(--fg)_6%,transparent)] hover:text-fg [&>svg]:text-fg-3',
       )}>
       {icon}
       {!rail && <span className="flex-1 truncate">{label}</span>}
@@ -58,49 +56,37 @@ function Sidebar({ rail, onToggle, onSearch }: { rail: boolean; onToggle: () => 
   const { theme, setTheme } = useTheme();
   const { confirm } = useConfirm();
   const { pipelines } = useLive();
-  const { live, waiting, groups } = useRunsSummary();
+  const { live, waiting } = useRunsSummary();
+  const { pathname } = useLocation();
   return (
-    <aside className={cx('flex h-full shrink-0 flex-col border-r border-line bg-bg-2 transition-[width] duration-[var(--dur-base)]', rail ? 'w-16' : 'w-[248px]')}>
+    <aside className={cx('flex h-full shrink-0 flex-col border-r border-chrome-line bg-chrome transition-[width] duration-[var(--dur-base)]', rail ? 'w-16' : 'w-[240px]')}>
       <div className={cx('flex h-14 items-center gap-2 px-4', rail && 'justify-center px-0')}>
         <Link to="/" aria-label="EZPipeline, Overview">{rail ? <LogoMark size={28} /> : <Logo size={28} />}</Link>
-        {!rail && <span className="ml-auto rounded-full border border-line-2 px-2 py-0.5 font-mono text-[10.5px] text-fg-3" title={`${appVersion.version} · ${appVersion.branch}@${appVersion.commit}`}>{appVersion.version}</span>}
+        {!rail && <span className="ml-auto rounded-full border border-chrome-line px-2 py-0.5 font-mono text-[10.5px] text-fg-3" title={`${appVersion.version} · ${appVersion.branch}@${appVersion.commit}`}>{appVersion.version}</span>}
       </div>
       <div className={cx('px-3', rail && 'px-2')}>
         <button type="button" onClick={onSearch} title="Search or jump to (⌘K)"
-          className={cx('flex h-9 w-full items-center gap-2 rounded-ctl border border-line-2 bg-surface px-2.5 text-[13px] text-fg-3 hover:border-line-3 hover:text-fg-2', rail && 'justify-center px-0')}>
+          className={cx('flex h-9 w-full items-center gap-2 rounded-ctl border border-chrome-line bg-chrome-2 px-2.5 text-[13px] text-fg-3 hover:border-line-3 hover:text-fg-2', rail && 'justify-center px-0')}>
           <Search className="size-4 shrink-0" />
           {!rail && <><span className="flex-1 text-left">Search or jump to…</span><Kbd>⌘K</Kbd></>}
         </button>
       </div>
       <nav className={cx('mt-3 flex flex-col gap-0.5 px-3', rail && 'px-2')} aria-label="Main">
         <SideLink to="/" end rail={rail} icon={<LayoutDashboard />} label="Overview" count={waiting ? `${waiting} waiting` : undefined} />
-        <SideLink to="/pipelines" rail={rail} icon={<Workflow />} label="Pipelines" count={pipelines.length || undefined} />
+        <SideLink to="/pipelines" rail={rail} icon={<Workflow />} label="Pipelines" count={pipelines.length || undefined} also={pathname.startsWith('/groups/')} />
         <SideLink to="/runs" rail={rail} icon={<Activity />} label="Runs" count={live ? `${live} live` : undefined} live={live > 0} />
         <SideLink to="/docs" rail={rail} icon={<Book />} label="Docs" />
       </nav>
-      {!rail && groups.length > 0 && (
-        <div className="mt-5 min-h-0 flex-1 overflow-y-auto px-3">
-          <div className="px-2.5 pb-1.5 font-mono text-[10.5px] uppercase tracking-[0.08em] text-fg-3">Groups</div>
-          {groups.map((g) => (
-            <NavLink key={g.name} to={g.name === 'Ungrouped' ? '/pipelines' : `/groups/${encodeURIComponent(g.name)}`}
-              className="flex h-8 items-center gap-2.5 rounded-ctl px-2.5 text-[13px] text-fg-2 hover:bg-surface-2 hover:text-fg">
-              <span className={cx('size-2 shrink-0 rounded-full', dotFor(g.last))} />
-              <span className="flex-1 truncate">{g.name}</span>
-              <span className="font-mono text-[11px] text-fg-3">{g.pipelines}</span>
-            </NavLink>
-          ))}
-        </div>
-      )}
-      {(rail || groups.length === 0) && <div className="flex-1" />}
+      <div className="flex-1" />
       {desktop && <DesktopUpdateCard rail={rail} running={live} />}
-      <div className={cx('flex flex-col gap-0.5 border-t border-line px-3 py-3', rail && 'px-2')}>
+      <div className={cx('flex flex-col gap-0.5 border-t border-chrome-line px-3 py-3', rail && 'px-2')}>
         <SideLink to="/settings" rail={rail} icon={<Settings />} label="Settings" />
         {isAdmin && <SideLink to="/admin" rail={rail} icon={<Shield />} label="Admin" />}
         <div className={cx('mt-1 flex items-center gap-2.5 px-1.5', rail && 'flex-col px-0')}>
           <Avatar name={user ?? '?'} size={30} />
           {!rail && <span className="min-w-0 flex-1"><span className="block truncate text-[13px] font-medium">{user}</span><span className="block text-[11.5px] text-fg-3">{isAdmin ? 'Admin' : 'Member'}</span></span>}
           <Menu align="start" title={user ?? 'Account'}
-            trigger={<button type="button" aria-label="Account menu" className="grid size-8 place-items-center rounded-ctl text-fg-3 hover:bg-surface-3 hover:text-fg"><MoreHorizontal className="size-4" /></button>}
+            trigger={<button type="button" aria-label="Account menu" className="grid size-8 place-items-center rounded-ctl text-fg-3 hover:bg-[color-mix(in_srgb,var(--fg)_8%,transparent)] hover:text-fg"><MoreHorizontal className="size-4" /></button>}
             items={[
               { heading: 'Theme' },
               { label: 'Classic', checked: theme === 'classic', onSelect: () => setTheme('classic') },
@@ -111,7 +97,7 @@ function Sidebar({ rail, onToggle, onSearch }: { rail: boolean; onToggle: () => 
             ]} />
         </div>
         <button type="button" onClick={onToggle} aria-label={rail ? 'Expand sidebar' : 'Collapse sidebar'}
-          className={cx('mt-1 flex h-8 items-center gap-2 rounded-ctl px-2.5 text-[12.5px] text-fg-3 hover:bg-surface-2 hover:text-fg-2', rail && 'justify-center px-0')}>
+          className={cx('mt-1 flex h-8 items-center gap-2 rounded-ctl px-2.5 text-[12.5px] text-fg-3 hover:bg-[color-mix(in_srgb,var(--fg)_6%,transparent)] hover:text-fg-2', rail && 'justify-center px-0')}>
           {rail ? <ChevronsRight className="size-4" /> : <><ChevronsLeft className="size-4" />Collapse</>}
         </button>
       </div>
@@ -119,7 +105,7 @@ function Sidebar({ rail, onToggle, onSearch }: { rail: boolean; onToggle: () => 
   );
 }
 
-function TopBar() {
+function TopBar({ assistant }: { assistant?: ReactNode }) {
   const { crumbs, action } = useChrome();
   const { connection } = useLive();
   return (
@@ -141,6 +127,7 @@ function TopBar() {
         </span>
       )}
       <NotificationBell />
+      {assistant}
       {action}
     </header>
   );
@@ -153,7 +140,7 @@ const TABS = [
   { to: '/more', label: 'More', icon: <MenuIcon /> },
 ];
 
-function PhoneChrome({ onSearch, children }: { onSearch: () => void; children: ReactNode }) {
+function PhoneChrome({ onSearch, assistant, children }: { onSearch: () => void; assistant?: ReactNode; children: ReactNode }) {
   const { crumbs, action } = useChrome();
   const { pathname } = useLocation();
   const { waiting, live } = useRunsSummary();
@@ -165,6 +152,7 @@ function PhoneChrome({ onSearch, children }: { onSearch: () => void; children: R
         <h1 className="min-w-0 flex-1 truncate text-[18px] font-semibold">{title}</h1>
         <button type="button" aria-label="Search" onClick={onSearch} className="grid size-11 place-items-center text-fg-2"><Search className="size-5" /></button>
         <NotificationBell />
+        {assistant}
         {action}
       </header>
       <main id="main" className="min-h-0 flex-1 overflow-y-auto">{children}</main>
@@ -186,7 +174,15 @@ function PhoneChrome({ onSearch, children }: { onSearch: () => void; children: R
 export function AppShell({ children }: { children: ReactNode }) {
   const phone = useIsPhone();
   const narrow = useMediaQuery('(max-width: 1023px)');
+  const wide = useMediaQuery('(min-width: 1280px)');
+  const roomy = useMediaQuery('(min-width: 1680px)');
   const { enableAI } = usePreferences();
+  // The assistant's panel (R9): open or not is remembered on this browser.
+  const [assistantOpen, setAssistantOpen] = useState(() => localStorage.getItem('ezp.assistant.open') === '1');
+  const toggleAssistant = useCallback(() => setAssistantOpen((o) => {
+    localStorage.setItem('ezp.assistant.open', o ? '0' : '1');
+    return !o;
+  }), []);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<boolean | null>(null);
   const loc = useLocation();
@@ -197,12 +193,21 @@ export function AppShell({ children }: { children: ReactNode }) {
       if (typeof r.state['sidebar.collapsed'] === 'boolean') setCollapsed(r.state['sidebar.collapsed'] as boolean);
     }).catch(() => {});
   }, []);
-  const rail = collapsed ?? narrow;
+  // Docked, the assistant takes 460px: below 1680 the sidebar folds to its
+  // rail while it is open, so pages keep room for their tables. Not saved.
+  // Expanding it by hand while docked wins, until the panel closes.
+  const [keepSidebar, setKeepSidebar] = useState(false);
+  const docked = enableAI && assistantOpen && wide && !phone;
+  const folded = docked && !roomy && !keepSidebar;
+  const rail = (collapsed ?? narrow) || folded;
+  useEffect(() => { if (!docked) setKeepSidebar(false); }, [docked]);
   const toggle = useCallback(() => {
+    if (folded && !(collapsed ?? narrow)) { setKeepSidebar(true); return; }
     const next = !rail;
     setCollapsed(next);
+    if (!next && folded) setKeepSidebar(true);
     void api('/me/state/sidebar.collapsed', { method: 'PUT', body: { value: next } }).catch(() => {});
-  }, [rail]);
+  }, [rail, folded, collapsed, narrow]);
 
   // ⌘K / Ctrl+K anywhere; "/" when not typing; G then O/P/R to go places.
   useEffect(() => {
@@ -210,6 +215,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     const onKey = (e: KeyboardEvent) => {
       const typing = (e.target as HTMLElement)?.closest?.('input, textarea, select, [contenteditable="true"], .monaco-editor');
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPaletteOpen((o) => !o); return; }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'j' && enableAI) { e.preventDefault(); toggleAssistant(); return; }
       if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === '/') { e.preventDefault(); setPaletteOpen(true); return; }
       if (g) {
@@ -222,7 +228,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [nav]);
+  }, [nav, enableAI, toggleAssistant]);
 
   // A new page starts at the top.
   useEffect(() => {
@@ -230,11 +236,14 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [loc.pathname]);
 
   const palette = <>{desktop && <DesktopStateReporter />}<CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} /></>;
+  const closeAssistant = () => { if (assistantOpen) toggleAssistant(); };
   if (phone) {
     return (
       <>
-        <PhoneChrome onSearch={() => setPaletteOpen(true)}>{children}</PhoneChrome>
+        <PhoneChrome onSearch={() => setPaletteOpen(true)}
+          assistant={enableAI ? <AssistantButton compact open={assistantOpen} onClick={toggleAssistant} /> : undefined}>{children}</PhoneChrome>
         {palette}
+        {enableAI && <AssistantPanel open={assistantOpen} layout="sheet" onClose={closeAssistant} />}
       </>
     );
   }
@@ -242,11 +251,11 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className="flex h-dvh bg-bg text-fg">
       <Sidebar rail={rail} onToggle={toggle} onSearch={() => setPaletteOpen(true)} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <TopBar />
+        <TopBar assistant={enableAI ? <AssistantButton open={assistantOpen} onClick={toggleAssistant} /> : undefined} />
         <main id="main" className="min-h-0 flex-1 overflow-y-auto">{children}</main>
       </div>
       {palette}
-      {enableAI && <AIAssistant />}
+      {enableAI && <AssistantPanel open={assistantOpen} layout={wide ? 'dock' : 'overlay'} onClose={closeAssistant} />}
     </div>
   );
 }

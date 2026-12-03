@@ -2,7 +2,7 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { parseDocument, parse } from "yaml";
-import { safeName, TEMPLATES } from "../src/services/setup.js";
+import { safeEnvironment, safeName, TEMPLATES, withEnvironment } from "../src/services/setup.js";
 import { checkPipelineYaml } from "../src/services/substeps.js";
 
 describe("safeName", () => {
@@ -31,5 +31,28 @@ describe("templates", () => {
   test("the terraform template has its approval gate", () => {
     const src = TEMPLATES.find((t) => t.id === "terraform")!.yaml({ id: "x", name: "tf", author: "a" });
     assert.ok(parse(src).steps.some((s: any) => s.type === "approval"));
+  });
+});
+
+describe("environment", () => {
+  test("a template written with an environment carries it, and stays valid", () => {
+    for (const t of TEMPLATES) {
+      const src = t.yaml({ id: "e", name: "n", author: "a", environment: "staging" });
+      assert.deepEqual(checkPipelineYaml(src, parseDocument), []);
+      assert.equal(parse(src).environment, "staging");
+    }
+    assert.equal(parse(TEMPLATES[0].yaml({ id: "e", name: "n", author: "a" })).environment, undefined);
+  });
+  test("one short word, or nothing", () => {
+    assert.equal(safeEnvironment(" prod "), "prod");
+    assert.equal(safeEnvironment(""), undefined);
+    assert.equal(safeEnvironment(undefined), undefined);
+    for (const bad of ["a b", "x: y", "-x", "a\nb", "x".repeat(31)]) assert.throws(() => safeEnvironment(bad), (e: any) => e.status === 400, JSON.stringify(bad));
+  });
+  test("a copy's environment line is replaced, or added under version", () => {
+    assert.equal(withEnvironment('appName: a\nversion: "1"\nenvironment: dev\nsteps: []\n', "prod"), 'appName: a\nversion: "1"\nenvironment: prod\nsteps: []\n');
+    assert.equal(withEnvironment('appName: a\nversion: "1"\nsteps: []\n', "qa"), 'appName: a\nversion: "1"\nenvironment: qa\nsteps: []\n');
+    assert.equal(withEnvironment("steps: []\n", "qa"), "environment: qa\nsteps: []\n");
+    assert.equal(withEnvironment('appName: a\nenvironment: prod\nsteps: []\n'), "appName: a\nsteps: []\n");
   });
 });
