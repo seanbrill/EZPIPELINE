@@ -4,7 +4,7 @@
  * never released without seeing the commits it lets through.
  */
 import { useEffect, useState } from 'react';
-import { ShieldCheck } from 'lucide-react';
+import { Check, ShieldCheck, X } from 'lucide-react';
 import { api } from '../../lib/api';
 import type { BuildHistoryEntry, Commit } from '../../types/build';
 import { Button } from '../ui/Button';
@@ -32,10 +32,10 @@ export function ApprovalModal({ run, open, onClose }: { run: BuildHistoryEntry; 
       title={run.activeStep ?? 'Approval'}
       description={<>{run.pipelineName} #{run.buildNumber} stopped here and waits for someone to let it continue.</>}
       onSubmit={() => void go()}
-      footerStart={<Button variant="danger" onClick={() => { onClose(); void reject(run); }}>Reject</Button>}
+      footerStart={<Button variant="danger" icon={<X className="size-4" />} onClick={() => { onClose(); void reject(run); }}>Reject</Button>}
       footer={<>
         <Button variant="ghost" onClick={onClose}>Not yet</Button>
-        <Button variant="primary" loading={busy} loadingText="Approving…" onClick={() => void go()}>Approve and continue</Button>
+        <Button variant="primary" icon={<Check className="size-4" />} loading={busy} loadingText="Approving…" onClick={() => void go()}>Approve and continue</Button>
       </>}>
       {commit && <CommitCard compact commit={{ ...commit, branch: branchOf(run.triggeredBy) }} />}
       {going.length > 1 && (

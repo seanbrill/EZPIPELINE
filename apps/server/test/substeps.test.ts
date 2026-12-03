@@ -1,7 +1,8 @@
 // Substeps: the YAML shape check, the ::ezp marker grammar, and the tree a run builds.
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { parseMarker, validateSteps, SubstepTracker, MAX_DEPTH, type Substep } from "../src/services/substeps.js";
+import { parseMarker, validateSteps, hasStepLoop, checkPipelineYaml, SubstepTracker, type Substep } from "../src/services/substeps.js";
+import { parse, parseDocument } from "yaml";
 
 describe("validateSteps", () => {
   test("a plain list of commands is fine", () => {
@@ -25,10 +26,25 @@ describe("validateSteps", () => {
     assert.match(validateSteps([{ name: "g", type: "approval", steps: [{ name: "a", run: "x" }] }]).join(), /cannot have substeps/);
   });
 
-  test("depth is limited", () => {
+  test("substeps nest as deep as the file goes", () => {
     let node: any = { name: "leaf", run: "true" };
-    for (let i = 0; i < MAX_DEPTH; i++) node = { name: `l${i}`, steps: [node] };
-    assert.match(validateSteps([node]).join(), /levels deep at most/);
+    for (let i = 0; i < 40; i++) node = { name: `l${i}`, steps: [node] };
+    assert.deepEqual(validateSteps([node]), []);
+    assert.equal(hasStepLoop([node]), false);
+  });
+
+  test("a YAML alias to a step it is inside is refused; an alias elsewhere is fine", () => {
+    const loop = parse("steps:\n  - &top\n    name: a\n    steps:\n      - name: b\n        steps:\n          - *top\n").steps;
+    assert.equal(hasStepLoop(loop), true);
+    const problems = validateSteps(loop);
+    assert.equal(problems.length, 1);
+    assert.match(problems[0], /^steps\[0\]\.steps\[0\]\.steps\[0\] \("a"\) is a YAML alias to a step it is inside/);
+    const shared = parse("shared: &s\n  name: s\n  run: echo\nsteps:\n  - name: a\n    steps: [*s, *s]\n  - name: b\n    steps: [*s]\n").steps;
+    assert.equal(hasStepLoop(shared), false);
+    assert.deepEqual(validateSteps(shared), []);
+    // The editor's Problems panel says so too, instead of walking the loop until the stack runs out.
+    const file = "id: x\nappName: x\nsteps:\n  - &top\n    name: a\n    steps:\n      - *top\n";
+    assert.match(checkPipelineYaml(file, parseDocument).map((p) => p.message).join(), /YAML alias to a step it is inside/);
   });
 
   test("shapes: not a list, empty, unnamed, wrong types", () => {

@@ -21,6 +21,14 @@ export interface Substep {
     source: 'yaml' | 'marker';
 }
 
+/** A step as a pipeline file declares it: `steps:` nest with no depth limit. */
+export interface DeclaredStep {
+    name: string;
+    type?: string;
+    description?: string;
+    steps?: DeclaredStep[];
+}
+
 /** Per top-level step: its direct substeps counted, or its own progress counter (unit set). */
 export interface SubstepSummary { done: number; total: number; failed: number; running: number; unit: string | null }
 
@@ -183,7 +191,8 @@ export interface PipelineInfo {
     requireConfirmation?: boolean;
     /** Where the YAML is, for the editor (relative to the pipelines folder, or absolute). */
     filePath?: string;
-    steps?: Array<{ name: string; type?: string; description?: string }>;
+    /** The steps as the file declares them, substeps and all. Only sent to people who can edit the YAML. */
+    steps?: DeclaredStep[];
     permissions?: {
         canView?: boolean; canRun?: boolean; canEditYaml?: boolean; canEditEnv?: boolean;
         canViewResources?: boolean; canUseClaude?: boolean; canUseTerminal?: boolean;

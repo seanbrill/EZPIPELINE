@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Bot, Copy, Plus } from 'lucide-react';
+import { Bot, Copy, Plus, Trash2 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { ago } from '../../lib/format';
 import { useToast } from '../../contexts/ToastContext';
@@ -77,7 +77,7 @@ export default function AgentTokens() {
                   <td className="px-4 py-3"><span className="flex flex-wrap gap-1">{a.scopes.map((s) => <Badge key={s} tone={s.endsWith('write') ? 'warn' : 'neutral'}>{s}</Badge>)}</span></td>
                   <td className="px-4 py-3 text-fg-2">{ago(a.created_at)}</td>
                   <td className="px-4 py-3 text-fg-2">{ago(a.last_used_at)}</td>
-                  <td className="px-4 py-3 text-right"><Button size="sm" variant="danger" onClick={() => void revoke(a.name, `/agent-tokens/${a.id}`)}>Revoke</Button></td>
+                  <td className="px-4 py-3 text-right"><Button size="sm" variant="danger" icon={<Trash2 className="size-3.5" />} onClick={() => void revoke(a.name, `/agent-tokens/${a.id}`)}>Revoke</Button></td>
                 </tr>
               ))}
             </tbody>
@@ -98,7 +98,7 @@ export default function AgentTokens() {
                   <td className="px-4 py-3 text-fg-2">{t.owner}</td>
                   <td className="px-4 py-3 text-fg-2">{LEVEL[t.level]}</td>
                   <td className="px-4 py-3 text-fg-2">{ago(t.lastUsedAt)}</td>
-                  <td className="px-4 py-3 text-right"><Button size="sm" variant="danger" onClick={() => void revoke(t.name, `/admin/api-tokens/${t.id}`)}>Revoke</Button></td>
+                  <td className="px-4 py-3 text-right"><Button size="sm" variant="danger" icon={<Trash2 className="size-3.5" />} onClick={() => void revoke(t.name, `/admin/api-tokens/${t.id}`)}>Revoke</Button></td>
                 </tr>
               ))}
             </tbody>

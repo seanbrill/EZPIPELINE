@@ -272,7 +272,7 @@ import { EventEmitter } from "events";
 // Serve static files (adjust paths as needed)
 import { fileURLToPath } from "url";
 import { PIPELINES_DIR } from "../config/index.js";
-import { SubstepTracker, validateSteps } from "../services/substeps.js";
+import { SubstepTracker, hasStepLoop, validateSteps } from "../services/substeps.js";
 import { readEnv } from "../services/EnvLayers.js";
 import { inheritedEnv } from "../services/serverEnv.js";
 import { CommandFailed, exitMeaning, failureLines, failureSummary, startMeaning, variablesInTrouble } from "../services/stepFailure.js";
@@ -633,6 +633,12 @@ export default class EZPipelineController extends EventEmitter {
         return null;
       }
 
+      // A step that contains itself (a YAML alias loop) would run and render for
+      // ever, so that one problem keeps the pipeline out; the log says where.
+      if (parsed && typeof parsed === "object" && hasStepLoop(parsed.steps)) {
+        this.logger.error(`Pipeline ${parsed.id ?? file.configPath} not loaded: ${validateSteps(parsed.steps).filter((p) => p.includes("alias")).join('; ')}`);
+        return null;
+      }
       if (parsed && typeof parsed === "object") normalizePipeline(parsed, { group: file.group, filePath: file.configPath });
       // Loaded anyway, so one bad step does not hide the pipeline from the people
       // who have to fix it; the editor refuses to save it in this state.

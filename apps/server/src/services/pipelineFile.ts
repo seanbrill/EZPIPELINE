@@ -92,16 +92,17 @@ export function fieldWarnings(js: Record<string, unknown>): FieldWarning[] {
       if (!KUBERNETES_FIELDS.has(k)) out.push({ path: ["kubernetes", k], message: K8S_WHY[k] ?? `kubernetes.${k} is not supported, so it does nothing.` });
     }
   }
-  const walk = (steps: unknown, at: (string | number)[]) => {
+  // `inside`: the steps above, so a YAML alias loop (refused by validateSteps) is not walked for ever.
+  const walk = (steps: unknown, at: (string | number)[], inside: ReadonlySet<object> = new Set()) => {
     if (!Array.isArray(steps)) return;
     steps.forEach((s, i) => {
-      if (!s || typeof s !== "object" || Array.isArray(s)) return;
+      if (!s || typeof s !== "object" || Array.isArray(s) || inside.has(s)) return;
       for (const k of Object.keys(s)) {
         if (!STEP_FIELDS.has(k)) out.push({ path: [...at, i, k], message: STEP_WHY[k] ?? `${k} is not a step field, so it does nothing.` });
       }
       const st = s as Record<string, unknown>;
       if (st.cwd === "root") out.push({ path: [...at, i, "cwd"], message: "cwd: root is the server's own folder, which moves with every install. Use a path in the workspace." });
-      walk(st.steps, [...at, i, "steps"]);
+      walk(st.steps, [...at, i, "steps"], new Set([...inside, s]));
     });
   };
   walk(js.steps, ["steps"]);

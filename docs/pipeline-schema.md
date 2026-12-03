@@ -119,8 +119,10 @@ A gate is only allowed at the top level, and cannot have substeps.
 
 A step can be made of smaller steps. Give it `steps:` instead of `run:`; the
 children run in order, in the parent's `cwd`, `shell` and `env` unless they set
-their own, and can nest up to six levels. A failing child stops its parent
-unless it has `continueOnError`.
+their own, and nest as deep as you like: a child can have `steps:` of its own.
+A failing child stops its parent unless it has `continueOnError`. A YAML alias
+(`*name`) can repeat a step from elsewhere in the file, but not a step it is
+inside: that step would contain itself, so the file is refused.
 
 ```yaml
 - name: Build and push the images

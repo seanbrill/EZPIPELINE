@@ -10,7 +10,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft, ArrowRight, Box, Check, CircleAlert, Copy, Database, Download, ExternalLink, FileArchive, Globe, Info, Lock,
-  RefreshCw, Server, TriangleAlert, Upload, X,
+  RefreshCw, Server, Square, Trash2, TriangleAlert, Upload, X,
 } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
 import API_URL from '../../config/api';
@@ -657,7 +657,7 @@ function Deploying({ full, reload, onEdit, onDone }: { full: Full; reload: () =>
         : failed ? <>{failedAt > 0 ? `The first ${failedAt} steps are done and kept. ` : ''}Fix what the log says, then retry from this step; nothing before it runs again.</>
           : <>Finished in {dur(elapsed)}.</>}
       footer={live
-        ? <><Button variant="danger" loading={busy} onClick={() => void cancel()}>Cancel deploy</Button><span className="hidden text-[12.5px] text-fg-3 sm:inline">Stops after the step running now. What exists stays until you remove it.</span><Link to="/settings/self-hosting" className="ml-auto"><Button>Back to Settings</Button></Link></>
+        ? <><Button variant="danger" icon={<Square className="size-3.5" />} loading={busy} onClick={() => void cancel()}>Cancel deploy</Button><span className="hidden text-[12.5px] text-fg-3 sm:inline">Stops after the step running now. What exists stays until you remove it.</span><Link to="/settings/self-hosting" className="ml-auto"><Button>Back to Settings</Button></Link></>
         : failed
           ? <><Button variant="ghost" icon={<ArrowLeft className="size-4" />} onClick={() => onEdit(3)}>Back to Configure</Button><Hint>{failStep ? `Retry starts at ${failStep.name}` : 'Runs every step again'}</Hint><Button variant="primary" loading={busy} onClick={() => void retry(failStep?.name)}>{failStep ? 'Retry from this step' : 'Deploy again'}</Button></>
           : <><span className="flex-1" /><NextBtn onClick={onDone}>Continue</NextBtn></>}>
@@ -710,7 +710,7 @@ function RemoveCard({ full, reload }: { full: Full; reload: () => Promise<void> 
       <div className="flex flex-wrap items-center gap-3">
         <Info className="size-4 shrink-0 text-fg-3" />
         <p className="min-w-0 flex-1 text-[13px] text-fg-2">What the finished steps made stays in your AWS account, and AWS bills it, until you retry or remove it.{rr ? ` Last removal: ${rr.status}.` : ''}</p>
-        {!open && <Button size="sm" variant="danger" onClick={() => setOpen(true)}>Remove what was created</Button>}
+        {!open && <Button size="sm" variant="danger" icon={<Trash2 className="size-3.5" />} onClick={() => setOpen(true)}>Remove what was created</Button>}
       </div>
       {open && (
         <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); void remove(); }}>

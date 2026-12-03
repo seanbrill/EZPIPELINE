@@ -1,8 +1,8 @@
 /**
  * Turning a run from the server into what the screens draw.
  */
-import { useEffect, useState } from 'react';
-import type { BuildHistoryEntry, RunStep, Substep, SubstepSummary } from '../../types/build';
+import { useEffect, useMemo, useState } from 'react';
+import type { BuildHistoryEntry, DeclaredStep, RunStep, Substep, SubstepSummary } from '../../types/build';
 import { formatDurationCompact } from '../../helpers/formatDuration';
 import { api } from '../../lib/api';
 import { stepState } from './status';
@@ -115,7 +115,7 @@ export function childTiles(subs: Substep[], parent: string, now: number): TileMo
     const el = c.startedAt != null ? (c.endedAt ?? (state === 'running' ? now : c.startedAt)) - c.startedAt : null;
     return {
       key: c.path,
-      number: c.path,
+      number: shortPath(c.path),
       name: c.name,
       state,
       time: el != null && c.startedAt != null ? formatDurationCompact(el) : state === 'waiting' ? 'not run' : undefined,
@@ -126,10 +126,13 @@ export function childTiles(subs: Substep[], parent: string, now: number): TileMo
   });
 }
 
-/** The run's substep tree: fetched once, then kept current from `substep` events. */
-export function useSubsteps(buildId: string, onEvent: (fn: (e: { type: string; buildId?: string; data?: unknown }) => void) => () => void) {
+type OnEvent = (fn: (e: { type: string; buildId?: string; data?: unknown }) => void) => () => void;
+
+/** The run's substep tree: fetched once, then kept current from `substep` events. Null: nothing to fetch. */
+export function useSubsteps(buildId: string | null, onEvent: OnEvent) {
   const [subs, setSubs] = useState<Substep[]>([]);
   useEffect(() => {
+    if (!buildId) return;
     let cancelled = false;
     const early: Substep[] = [];
     let loaded = false;
@@ -156,5 +159,72 @@ export function useSubsteps(buildId: string, onEvent: (fn: (e: { type: string; b
       .catch(() => { loaded = true; });
     return () => { cancelled = true; off(); };
   }, [buildId, onEvent]);
-  return subs;
+  return buildId ? subs : NONE;
+}
+
+const NONE: Substep[] = [];
+
+/**
+ * "…3.2.1.1" for a tile deep down: a number keeps its last four parts, so it
+ * fits a tile at any depth. The breadcrumb says the rest.
+ */
+export function shortPath(path: string): string {
+  const parts = path.split('.');
+  return parts.length > 4 ? `…${parts.slice(-4).join('.')}` : path;
+}
+
+/**
+ * The substeps a pipeline's YAML declares, as a waiting tree. Paths number the
+ * top-level steps the way a run does (every step counts, actions too). A step
+ * that contains itself (an alias loop the server refuses) stops there.
+ */
+export function declaredSubsteps(steps: DeclaredStep[] | undefined, only?: (index: number) => boolean): Substep[] {
+  const out: Substep[] = [];
+  const walk = (list: unknown, parent: string, inside: Set<object>) => {
+    if (!Array.isArray(list)) return;
+    list.forEach((c: DeclaredStep | null, j) => {
+      if (!c || typeof c !== 'object' || inside.has(c)) return;
+      const path = `${parent}.${j + 1}`;
+      out.push({ path, name: String(c.name ?? `Step ${j + 1}`), status: 'pending', startedAt: null, endedAt: null, done: null, total: null, unit: null, source: 'yaml' });
+      walk(c.steps, path, new Set([...inside, c]));
+    });
+  };
+  (steps ?? []).forEach((s, i) => { if (s && (!only || only(i))) walk(s.steps, String(i + 1), new Set([s])); });
+  return out;
+}
+
+/** A never-run pipeline's tiles, from its YAML: all waiting, keyed like a run's. */
+export function declaredTiles(steps: DeclaredStep[] | undefined): TileModel[] {
+  return (steps ?? [])
+    .map((s, i) => ({ s, i }))
+    .filter(({ s }) => s.type !== 'action')
+    .map(({ s, i }, n) => ({
+      key: String(i),
+      number: String(n + 1).padStart(2, '0'),
+      name: s.name,
+      state: 'waiting' as StepState,
+      time: '—',
+      substeps: Array.isArray(s.steps) && s.steps.length ? s.steps.map((): StepState => 'waiting') : undefined,
+    }));
+}
+
+/**
+ * Everything a block can drill into. A run: its substep tree (fetched when
+ * `fetch`), and, while it is going, the children its YAML declares for steps
+ * that have not started, so what is left shows before it runs. No run: the
+ * pipeline's YAML tree, all waiting.
+ */
+export function useStepTree(run: BuildHistoryEntry | undefined, declared: DeclaredStep[] | undefined, onEvent: OnEvent, fetch = true): Substep[] {
+  const tree = useSubsteps(fetch && run ? run.id : null, onEvent);
+  const live = !!run && (run.status === 'running' || run.status === 'paused');
+  return useMemo(() => {
+    if (!run) return declaredSubsteps(declared);
+    if (!live || !declared?.length) return tree;
+    // Only where the run and the file agree on the step, and the run has not reported it yet.
+    const ahead = declaredSubsteps(declared, (i) => {
+      const s = run.steps[i];
+      return !!s && s.name === declared[i]?.name && stepState(s, run) === 'waiting' && !tree.some((t) => t.path.startsWith(`${i + 1}.`));
+    });
+    return ahead.length ? [...tree, ...ahead] : tree;
+  }, [run, live, declared, tree]);
 }

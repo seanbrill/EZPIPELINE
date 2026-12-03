@@ -44,14 +44,17 @@ export interface StepLike {
   continueOnError?: unknown;
 }
 
-export const MAX_DEPTH = 6;
-
 /**
  * Problems with a pipeline's steps, each naming where it is ("steps[2].steps[0]").
  * Empty when the steps are fine. Only shape is checked: whether a command works
  * is for the run to find out.
+ *
+ * Substeps nest as deep as the file goes. The one thing refused is a loop: a
+ * YAML alias (`*name`) to a step the alias is itself inside parses into a step
+ * that contains itself, which would run, draw and count for ever. An alias to a
+ * step elsewhere is fine and is simply that step again.
  */
-export function validateSteps(steps: unknown, where = "steps", depth = 1): string[] {
+export function validateSteps(steps: unknown, where = "steps", depth = 1, inside: ReadonlySet<object> = new Set()): string[] {
   if (!Array.isArray(steps)) return [`${where} must be a list`];
   if (steps.length === 0) return [`${where} is empty`];
   const out: string[] = [];
@@ -59,8 +62,9 @@ export function validateSteps(steps: unknown, where = "steps", depth = 1): strin
     const at = `${where}[${i}]`;
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) { out.push(`${at} must be a mapping`); return; }
     const s = raw as StepLike;
-    if (typeof s.name !== "string" || !s.name.trim()) out.push(`${at} needs a name`);
     const label = typeof s.name === "string" && s.name.trim() ? `${at} ("${s.name}")` : at;
+    if (inside.has(raw)) { out.push(`${label} ${LOOP}`); return; }
+    if (typeof s.name !== "string" || !s.name.trim()) out.push(`${at} needs a name`);
     const special = s.type === "approval" || s.type === "action";
     const hasRun = typeof s.run === "string" && s.run.trim() !== "";
     const hasSteps = s.steps !== undefined;
@@ -71,12 +75,21 @@ export function validateSteps(steps: unknown, where = "steps", depth = 1): strin
     if (s.run !== undefined && typeof s.run !== "string") out.push(`${label}: run must be text`);
     if (s.cwd !== undefined && typeof s.cwd !== "string") out.push(`${label}: cwd must be text`);
     if (s.env !== undefined && (typeof s.env !== "object" || s.env === null || Array.isArray(s.env))) out.push(`${label}: env must be a mapping`);
-    if (hasSteps) {
-      if (depth >= MAX_DEPTH) out.push(`${label}: substeps go ${MAX_DEPTH} levels deep at most`);
-      else out.push(...validateSteps(s.steps, `${at}.steps`, depth + 1));
-    }
+    if (hasSteps) out.push(...validateSteps(s.steps, `${at}.steps`, depth + 1, new Set([...inside, raw])));
   });
   return out;
+}
+
+const LOOP = "is a YAML alias to a step it is inside, so it would contain itself for ever; alias a step outside it, or copy the steps";
+
+/** True when some step contains itself through a YAML alias (see validateSteps). */
+export function hasStepLoop(steps: unknown, inside: ReadonlySet<object> = new Set()): boolean {
+  if (!Array.isArray(steps)) return false;
+  return steps.some((s) => {
+    if (!s || typeof s !== "object" || Array.isArray(s)) return false;
+    if (inside.has(s)) return true;
+    return hasStepLoop((s as StepLike).steps, new Set([...inside, s]));
+  });
 }
 
 export type Marker =

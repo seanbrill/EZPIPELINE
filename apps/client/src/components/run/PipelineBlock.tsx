@@ -1,51 +1,52 @@
 /**
- * A pipeline's run as ONE block, the same on every page (design R2, f157; R8, f164).
+ * A pipeline's run as ONE block, the same on every page (design R2, f157; R8,
+ * f164; R11, f167).
  *
- * 2.0.0 drew a run five ways (a table row on Overview, a list row on
- * Pipelines, a card on a group, tiles on a pipeline, a row on Runs) and none of
- * them lined up. This is the one block, used for a pipeline's last run and for
- * any run:
+ * 2.0.0 drew a run five ways and none of them lined up. This is the one block,
+ * used for a pipeline's last run and for any run:
  *
- *  - Closed (the default): v1's run card, the whole run in one segmented bar.
- *  - Open (the chevron, or Expand all): every step as a tile, eight to a row on
- *    desktop, every tile in a row the same height.
+ *  - Closed (the default): two lines above a segmented bar. What it is (name,
+ *    number, environment), then what it is doing, in its colour, with the
+ *    branch, commit and subject after it, faint (⚡auto in violet when a watch
+ *    started it). R2's seven columns, chips and pills were too busy to read.
+ *  - Open (the chevron, or Expand all): every step as a tile, eight to a row
+ *    on desktop. A tile with substeps opens its children in place, level after
+ *    level, as deep as they go; a leaf opens the run page there.
  *
- * The header is one grid (BLOCK_COLS), so blocks stacked anywhere line up with
- * each other and with BlockListHeader's column names. Actions live on the
- * block, always in the same places: the state's action first (Run, Abort,
- * Approve + Reject, Retry from the failed step), then Logs, Settings and ⋯.
- * The whole header opens the run; its buttons and the name do their own thing.
+ * The time has its own column and the actions a fixed slot, so blocks line up
+ * without column names: the state's action (Run, Abort, Approve + Reject,
+ * Retry from the failed step), a hairline, Logs, then ⋯ with Settings first.
+ * One icon per meaning everywhere: ▶ Run, ■ Abort, ✓ Approve, ✕ Reject (red),
+ * ↻ Retry, trash Delete. The whole header opens the run; its buttons and the
+ * name do their own thing.
  */
 import { useCallback, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ChevronRight, ChevronsDownUp, ChevronsUpDown, FileText, MoreHorizontal, Play, RotateCcw, Settings, Square, Check } from 'lucide-react';
+import { Check, ChevronRight, ChevronsDownUp, ChevronsUpDown, FileText, GitBranch, MoreHorizontal, Play, RotateCcw, Settings, Square, X, Zap } from 'lucide-react';
 import { formatDistanceToNowStrict, format, isToday, isYesterday } from 'date-fns';
 import type { BuildHistoryEntry, PipelineInfo } from '../../types/build';
 import { formatDurationCompact } from '../../helpers/formatDuration';
+import { useLive } from '../../contexts/LiveContext';
 import { Button, IconButton } from '../ui/Button';
 import { Badge } from '../ui/Badge';
 import { Menu } from '../ui/Menu';
+import type { MenuEntry } from '../ui/Menu';
 import { cx } from '../ui/cx';
 import { usePipelineMenu } from '../pipeline/PipelineMenu';
 import { ApprovalModal } from './ApprovalModal';
-import { CommitChip } from './CommitChip';
 import { useRunCommit } from './RunRow';
-import { StepGrid } from './StepGrid';
-import type { TileModel } from './StepGrid';
+import { StepZoom } from './StepZoom';
 import { StepIcon, STEP_FILL, runState, triggerOf } from './status';
 import type { RunState, StepState } from './status';
-import { branchOf, runElapsed, stepElapsed, stepStates, tilesFor, useNow } from './model';
+import { branchOf, declaredTiles, runElapsed, stepElapsed, stepStates, tilesFor, useNow, useStepTree } from './model';
 import { useRunActions } from './useRunActions';
-
-/** chevron | state | pipeline | env | commit and trigger | time | actions */
-export const BLOCK_COLS = 'md:grid-cols-[20px_18px_minmax(0,1.1fr)_70px_minmax(0,1.5fr)_78px_250px]';
 
 const LIVE: RunState[] = ['running', 'starting', 'approval', 'queued'];
 
 /** "Running · step 11 of 20, Roll the API", in the state's colour. */
-function statusLine(r: BuildHistoryEntry | undefined, state: RunState | null): { text: string; tone: string } {
-  if (!r || !state) return { text: 'Never run', tone: 'text-fg-3' };
+function statusLine(r: BuildHistoryEntry | undefined, state: RunState | null, planned: number): { text: string; tone: string } {
+  if (!r || !state) return { text: planned ? `Never run · ${planned} step${planned === 1 ? '' : 's'}` : 'Never run', tone: 'text-fg-3' };
   const steps = r.steps.filter((s) => s.type !== 'action');
   switch (state) {
     case 'running': {
@@ -68,11 +69,11 @@ function statusLine(r: BuildHistoryEntry | undefined, state: RunState | null): {
   }
 }
 
-/** The round state mark in the second column. */
+/** The round state mark beside the name. */
 function StateMark({ state }: { state: RunState | null }) {
   const s: StepState = !state ? 'waiting' : state === 'success' ? 'done' : state === 'warning' ? 'done' : state === 'failed' ? 'failed'
     : state === 'approval' ? 'approval' : state === 'aborted' ? 'aborted' : state === 'queued' ? 'waiting' : 'running';
-  return <StepIcon state={s} size={18} className={state === 'warning' ? '!bg-warn' : undefined} />;
+  return <StepIcon state={s} size={18} className={cx('md:mt-0.5 md:self-start', state === 'warning' && '!bg-warn')} />;
 }
 
 function ago(iso: string | undefined, live: boolean) {
@@ -94,7 +95,7 @@ function ago(iso: string | undefined, live: boolean) {
 function SegmentBar({ r, now, planned }: { r?: BuildHistoryEntry; now: number; planned: number }) {
   if (!r) {
     return (
-      <span className="flex h-1.5 gap-[3px]" aria-hidden="true">
+      <span className="flex h-1.5 flex-1 gap-[3px]" aria-hidden="true">
         {Array.from({ length: Math.max(1, planned) }, (_, i) => <span key={i} className="flex-1 rounded-[2px] border border-dashed border-line-3" />)}
       </span>
     );
@@ -102,7 +103,7 @@ function SegmentBar({ r, now, planned }: { r?: BuildHistoryEntry; now: number; p
   const steps = r.steps.filter((s) => s.type !== 'action');
   const states = stepStates(r);
   return (
-    <span className="relative z-[1] flex h-1.5 gap-[3px]">
+    <span className="relative z-[1] flex h-1.5 flex-1 gap-[3px]">
       {steps.map((s, i) => {
         const st = states[i];
         const el = stepElapsed(s, now);
@@ -131,40 +132,24 @@ function SegmentBar({ r, now, planned }: { r?: BuildHistoryEntry; now: number; p
   );
 }
 
-function CommitCell({ r, p }: { r?: BuildHistoryEntry; p?: PipelineInfo }) {
+/** "· ⚡auto  ⎇ main  34749b8  feat(app): …", faint, after the status. */
+function RunMeta({ r }: { r: BuildHistoryEntry }) {
   const c = useRunCommit(r);
-  if (!r) {
-    return (
-      <span className="flex min-w-0 flex-col items-start gap-1.5">
-        <span className="truncate text-[13px] text-fg-2">No runs yet. {p?.permissions?.canRun === false ? 'Someone who can run it has to start it.' : 'It runs when you press Run.'}</span>
-        <TriggerChip />
-      </span>
-    );
-  }
   const branch = branchOf(r.triggeredBy);
+  const auto = triggerOf(r.triggeredBy).kind === 'auto';
   const sha = c?.sha ?? r.commitSha ?? null;
+  if (!auto && !branch && !sha) return null;
   return (
-    <span className="flex min-w-0 flex-col items-start gap-1.5">
-      <span className="flex w-full min-w-0 items-center gap-2">
-        {sha ? <span className="relative z-[1] shrink-0"><CommitChip sha={sha} branch={branch} /></span> : null}
-        <span className={cx('min-w-0 truncate text-[13px]', c ? 'text-fg-2' : 'text-fg-3')}>
-          {c ? c.subject : sha ? 'Resolving commit…' : 'No commit recorded'}
+    <span className="flex min-w-0 items-center gap-[5px] overflow-hidden text-fg-3">
+      <span aria-hidden="true" className="mr-0.5 text-line-3">·</span>
+      {auto && (
+        <span className="mr-1 inline-flex shrink-0 items-center gap-[3px] font-mono text-[11.5px] text-auto" title={`Started by the watch on ${branch ?? 'a branch'}`}>
+          <Zap className="size-3" aria-hidden="true" />auto
         </span>
-      </span>
-      <TriggerChip triggeredBy={r.triggeredBy} />
-    </span>
-  );
-}
-
-/** "auto · main" in violet for a watch, "Manual · admin" for a person, "schedule" for a schedule. */
-function TriggerChip({ triggeredBy }: { triggeredBy?: string }) {
-  if (triggeredBy === undefined) return <span className="inline-flex h-5 items-center rounded-full border border-line-2 px-2 text-[11.5px] text-fg-2">Manual</span>;
-  const t = triggerOf(triggeredBy);
-  const b = branchOf(triggeredBy);
-  return (
-    <span className={cx('inline-flex h-5 max-w-full items-center truncate whitespace-nowrap rounded-full border px-2 text-[11.5px]',
-      t.kind === 'auto' ? 'border-auto-line bg-auto-soft font-mono text-auto' : 'border-line-2 text-fg-2')}>
-      {t.kind === 'auto' ? `auto · ${b ?? 'branch'}` : t.kind === 'schedule' ? 'Schedule' : t.label === 'manual' ? 'Manual' : `Manual · ${t.label}`}
+      )}
+      {branch && <><GitBranch className="size-[13px] shrink-0" aria-hidden="true" /><span className="max-w-[10rem] shrink-0 truncate">{branch}</span></>}
+      {sha && <code className="mr-[3px] shrink-0 font-mono text-[11.5px] text-fg-2" title={sha}>{sha.slice(0, 7)}</code>}
+      <span className="min-w-0 truncate">{c?.subject ?? (sha ? 'Resolving commit…' : '')}</span>
     </span>
   );
 }
@@ -176,20 +161,17 @@ interface PipelineBlockProps {
   run?: BuildHistoryEntry;
   open: boolean;
   onToggle?: () => void;
-  /** The run page: always open, no chevron, and the tiles select a step instead of opening the run. */
+  /** The run page: always open, no chevron; `body` draws the steps. */
   pinned?: boolean;
-  selected?: string | null;
-  onSelectTile?: (key: string) => void;
-  onOpenTile?: (key: string) => void;
-  /** Replaces the tiles when open (the run page's zoomed-in substeps). */
+  /** Replaces the tiles when open (the run page's own zoom, which scopes its log). */
   body?: ReactNode;
-  /** Shows the group under the name (lists that mix groups). */
+  /** Shows the group after the name (lists that mix groups). */
   showGroup?: boolean;
   /** A list of runs (Runs, a pipeline's history): ⋯ also has the run's own entries. */
   of?: 'pipeline' | 'run';
 }
 
-export function PipelineBlock({ pipeline: p, run: r, open, onToggle, pinned, selected, onSelectTile, onOpenTile, body, showGroup, of = 'pipeline' }: PipelineBlockProps) {
+export function PipelineBlock({ pipeline: p, run: r, open, onToggle, pinned, body, showGroup, of = 'pipeline' }: PipelineBlockProps) {
   const nav = useNavigate();
   const state = r ? runState(r) : null;
   const live = !!state && LIVE.includes(state);
@@ -201,18 +183,15 @@ export function PipelineBlock({ pipeline: p, run: r, open, onToggle, pinned, sel
   const canRun = !!p && p.permissions?.canRun !== false;
   const name = p?.appName ?? r?.pipelineName ?? 'Pipeline';
   const env = p?.environment ?? r?.environment;
-  const line = statusLine(r, state);
+  const group = showGroup ? p?.group ?? r?.group : undefined;
   const steps = r ? r.steps.filter((s) => s.type !== 'action') : [];
   const planned = (p?.steps ?? []).filter((s) => s.type !== 'action').length;
+  const line = statusLine(r, state, planned);
   // "5/6": the step it is on counts, running or waiting at a gate, like "step 11 of 20".
   const done = r ? stepStates(r).filter((s) => s === 'done' || s === 'running' || s === 'approval').length : 0;
   const failedStep = state === 'failed' ? steps.find((s) => (s.status === 'failed' || s.status === 'error') && !s.continueOnError) : undefined;
   const href = r ? `/runs/${r.id}` : p ? `/pipelines/${encodeURIComponent(p.id)}` : '#';
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
-
-  const tiles: TileModel[] = r ? tilesFor(r, now) : (p?.steps ?? []).filter((s) => s.type !== 'action').map((s, i) => ({
-    key: String(i), number: String(i + 1).padStart(2, '0'), name: s.name, state: 'waiting' as StepState, time: '—',
-  }));
 
   const stateAction = (() => {
     if (!canRun || !p) return null;
@@ -220,7 +199,7 @@ export function PipelineBlock({ pipeline: p, run: r, open, onToggle, pinned, sel
     if (r && state === 'approval') return (
       <>
         <Button size="sm" variant="primary" icon={<Check className="size-3.5" />} onClick={() => setApproving(true)}>Approve</Button>
-        <Button size="sm" onClick={() => void actions.reject(r)}>Reject</Button>
+        <Button size="sm" variant="danger" icon={<X className="size-3.5" />} onClick={() => void actions.reject(r)}>Reject</Button>
       </>
     );
     if (failedStep) return (
@@ -229,63 +208,65 @@ export function PipelineBlock({ pipeline: p, run: r, open, onToggle, pinned, sel
         <span className="max-w-[118px] truncate">Retry from {failedStep.name}</span>
       </Button>
     );
-    return <Button size="sm" variant={r ? 'secondary' : 'primary'} icon={<Play className="size-3.5" />} onClick={() => void actions.run(p, { open: true })}>Run</Button>;
+    return <Button size="sm" variant={r ? 'secondary' : 'primary'} icon={<Play className={cx('size-3.5', r && 'text-primary')} />} onClick={() => void actions.run(p, { open: true })}>Run</Button>;
   })();
+
+  // ⋯: the pipeline's settings first, then the rest of its menu.
+  const items: MenuEntry[] = p
+    ? [{ label: 'Pipeline settings', icon: <Settings className="size-4" />, onSelect: () => nav(`/pipelines/${encodeURIComponent(p.id)}/steps`) },
+      ...(menu.items.length ? [{ separator: true } as const, ...menu.items] : [])]
+    : menu.items;
 
   return (
     <div className={cx('relative rounded-card border bg-surface shadow-e1 transition-colors',
       state === 'approval' ? 'border-warn-line shadow-[inset_3px_0_0_var(--warn)]' : 'border-line hover:border-line-2')}>
-      {/* The whole header opens the run (or, never run, the pipeline). */}
-      <div className="relative grid grid-cols-[18px_minmax(0,1fr)_auto] items-center gap-x-3.5 gap-y-2.5 px-4 py-3.5 md:gap-x-4 md:px-[18px] max-md:[&>*]:order-[var(--o,0)] md:grid-cols-[20px_18px_minmax(0,1.1fr)_70px_minmax(0,1.5fr)_78px_250px]">
+      <div className="relative">
+        {/* The whole header opens the run (or, never run, the pipeline). */}
         {!pinned && <Link to={href} aria-label={r ? `Open ${name} #${r.buildNumber}` : `Open ${name}`} className="absolute inset-0 rounded-[inherit] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" />}
-        {pinned ? <span className="max-md:hidden" /> : (
-          <button type="button" onClick={(e) => { stop(e); onToggle?.(); }} aria-expanded={open} aria-label={open ? 'Hide the steps' : 'Show the steps'}
-            className="relative z-[1] grid size-5 place-items-center rounded-[5px] text-fg-3 hover:bg-surface-3 hover:text-fg max-md:hidden">
-            <ChevronRight className={cx('size-4 transition-transform duration-[var(--dur-fast)]', open && 'rotate-90')} />
-          </button>
-        )}
-        <StateMark state={state} />
-        <span className="min-w-0">
-          <span className="flex min-w-0 items-baseline gap-1.5">
-            {p ? (
-              <Link to={`/pipelines/${encodeURIComponent(p.id)}`} onClick={stop} className="relative z-[1] truncate text-[14.5px] font-semibold hover:underline">{name}</Link>
-            ) : <b className="truncate text-[14.5px] font-semibold">{name}</b>}
-            {r && <span className="shrink-0 font-mono text-[12.5px] text-fg-3">#{r.buildNumber}</span>}
-            {env && <span className="md:hidden"><EnvTag env={env} /></span>}
-          </span>
-          <span className={cx('mt-0.5 block truncate text-[12.5px]', line.tone)}>
-            {line.text}{showGroup && (p?.group ?? r?.group) ? <span className="text-fg-3"> · {p?.group ?? r?.group}</span> : null}
-          </span>
-        </span>
-        <span className="max-md:hidden">{env ? <EnvTag env={env} /> : null}</span>
-        <span className="min-w-0 max-md:col-span-3 max-md:[--o:2]"><CommitCell r={r} p={p} /></span>
-        <span className="flex flex-col items-end text-right md:items-start md:text-left">
-          <span className={cx('font-mono text-[13px] font-medium', live && 'text-fg')}>{el != null ? formatDurationCompact(el) : '—'}</span>
-          <span className="text-[11.5px] text-fg-3">{r ? ago(r.startTime, live) : ''}</span>
-        </span>
-        <span className="relative z-[1] flex items-center justify-end gap-1.5 max-md:col-span-3 max-md:[--o:4]" onClick={stop}>
-          {stateAction}
-          <IconButton size="sm" label={r ? 'Logs' : 'No log yet'} disabled={!r} onClick={() => r && nav(`/runs/${r.id}`)}><FileText className="size-4" /></IconButton>
-          {p && <IconButton size="sm" label="Pipeline settings" onClick={() => nav(`/pipelines/${encodeURIComponent(p.id)}/steps`)}><Settings className="size-4" /></IconButton>}
-          {menu.items.length > 0 && <Menu title={name} items={menu.items} trigger={<IconButton size="sm" label="More"><MoreHorizontal className="size-4" /></IconButton>} />}
-        </span>
-        {/* Closed: the whole run in one bar, under the pipeline, commit and time columns. */}
-        {!open && (
-          <>
-            <span className="max-md:col-span-3 max-md:[--o:3] md:col-start-3 md:col-end-7"><SegmentBar r={r} now={now} planned={planned} /></span>
-            <span className="text-right font-mono text-[11.5px] text-fg-3 max-md:hidden">
-              {r ? `${done}/${steps.length}` : `${planned} step${planned === 1 ? '' : 's'}`}
+        <div className="grid grid-cols-[18px_minmax(0,1fr)_auto] items-center gap-x-3.5 gap-y-2.5 px-4 pb-2.5 pt-3 max-md:[&>*]:order-[var(--o,0)] md:grid-cols-[20px_18px_minmax(0,1fr)_84px_248px] md:pl-3 md:pr-3.5">
+          {pinned ? <span className="max-md:hidden" /> : (
+            <button type="button" onClick={(e) => { stop(e); onToggle?.(); }} aria-expanded={open} aria-label={open ? 'Hide the steps' : 'Show the steps'}
+              className={cx('relative z-[1] mt-px grid size-5 place-items-center self-start rounded-[5px] hover:bg-surface-3 hover:text-fg max-md:hidden', open ? 'bg-surface-3 text-fg' : 'text-fg-3')}>
+              <ChevronRight className={cx('size-4 transition-transform duration-[var(--dur-fast)]', open && 'rotate-90')} />
+            </button>
+          )}
+          <StateMark state={state} />
+          <span className="flex min-w-0 flex-col gap-[3px]">
+            <span className="flex min-w-0 items-baseline gap-2 whitespace-nowrap">
+              {p ? (
+                <Link to={`/pipelines/${encodeURIComponent(p.id)}`} onClick={stop} className="relative z-[1] min-w-0 truncate text-[14.5px] font-semibold hover:underline">{name}</Link>
+              ) : <b className="min-w-0 truncate text-[14.5px] font-semibold">{name}</b>}
+              {r && <span className="shrink-0 font-mono text-[12.5px] text-fg-3">#{r.buildNumber}</span>}
+              {env && <span className="shrink-0 self-center"><EnvTag env={env} /></span>}
+              {group && <span className="min-w-0 truncate text-[12.5px] text-fg-3">{group}</span>}
             </span>
-          </>
+            <span className="flex min-w-0 items-center gap-2.5 whitespace-nowrap text-[12.5px]">
+              <span className={cx('shrink-0', line.tone)}>{line.text}</span>
+              {r && <RunMeta r={r} />}
+            </span>
+          </span>
+          <span className="flex flex-col items-end text-right">
+            <span className="font-mono text-[13px] font-medium text-fg">{el != null ? formatDurationCompact(el) : '—'}</span>
+            <span className="mt-0.5 whitespace-nowrap text-[11.5px] text-fg-3">{r ? ago(r.startTime, live) : ' '}</span>
+          </span>
+          <span className="relative z-[1] flex items-center justify-end gap-1 max-md:col-span-3 max-md:[--o:4]" onClick={stop}>
+            {stateAction}
+            {stateAction && <i aria-hidden="true" className="mx-1 block h-[18px] w-px shrink-0 bg-line-2" />}
+            <IconButton size="sm" label={r ? 'Logs' : 'No log yet'} disabled={!r} onClick={() => r && nav(`/runs/${r.id}`)}><FileText className="size-4" /></IconButton>
+            {items.length > 0 && <Menu title={name} items={items} trigger={<IconButton size="sm" label="More"><MoreHorizontal className="size-4" /></IconButton>} />}
+          </span>
+        </div>
+        {/* Closed: the whole run in one bar, the full width of the block. */}
+        {!open && (
+          <div className="flex items-center gap-3 px-4 pb-3.5 md:pl-[78px] md:pr-3.5">
+            <SegmentBar r={r} now={now} planned={planned} />
+            <span className="w-10 shrink-0 text-right font-mono text-[11.5px] text-fg-3">{r ? `${done}/${steps.length}` : planned ? `0/${planned}` : ''}</span>
+          </div>
         )}
       </div>
       {open && (
-        <div className="border-t border-line px-4 pb-4 pt-3.5 md:pl-[calc(18px+20px+18px+2rem)] md:pr-[18px]">
-          {body ?? (
-            <StepGrid fixed tiles={tiles} selected={selected}
-              onSelect={(k) => (onSelectTile ? onSelectTile(k) : r ? nav(`/runs/${r.id}`, { state: { step: Number(k) } }) : undefined)}
-              onOpen={onOpenTile ?? ((k) => r && nav(`/runs/${r.id}`, { state: { step: Number(k) } }))} />
-          )}
+        <div className="border-t border-line px-4 pb-4 pt-3 md:pl-[78px] md:pr-3.5">
+          {body ?? <BlockSteps p={p} r={r} now={now} />}
           {failedStep && !pinned && <FailureStrip r={r!} step={failedStep} />}
         </div>
       )}
@@ -293,6 +274,31 @@ export function PipelineBlock({ pipeline: p, run: r, open, onToggle, pinned, sel
       {menu.dialogs}
     </div>
   );
+}
+
+/**
+ * An open block's steps on a list: a tile with substeps opens its children
+ * here, level after level; a leaf opens the run page at it, with the log
+ * scoped to it. A pipeline that never ran opens the children its YAML
+ * declares, all waiting, and a leaf opens its steps in the editor.
+ * Mounted only while the block is open, so a closed block fetches nothing.
+ */
+function BlockSteps({ p, r, now }: { p?: PipelineInfo; r?: BuildHistoryEntry; now: number }) {
+  const nav = useNavigate();
+  const { onEvent } = useLive();
+  const [zoom, setZoom] = useState<string | null>(null);
+  const going = !!r && (r.status === 'running' || r.status === 'paused');
+  const hasTree = !!r && (going || Object.values(r.substeps ?? {}).some((s) => s.unit == null && s.total > 0));
+  const subs = useStepTree(r, p?.steps, onEvent, hasTree);
+  const tiles = r ? tilesFor(r, now) : declaredTiles(p?.steps);
+  const names = r ? r.steps.map((s) => s.name) : (p?.steps ?? []).map((s) => s.name);
+  const leaf = (k: string | null) => {
+    if (k === null) return;
+    if (!r) { if (p) nav(`/pipelines/${encodeURIComponent(p.id)}/steps`); return; }
+    nav(`/runs/${r.id}`, { state: zoom ? { zoom, leaf: k } : { step: Number(k) } });
+  };
+  if (!tiles.length) return <p className="text-[13px] text-fg-3">{r ? 'This run has no steps to show.' : 'Its steps show here once you can see its YAML.'}</p>;
+  return <StepZoom inBlock names={names} now={now} subs={subs} tiles={tiles} zoom={zoom} selected={null} onZoom={setZoom} onSelect={leaf} />;
 }
 
 function EnvTag({ env }: { env: string }) {
@@ -344,21 +350,15 @@ export function useOpenBlocks(scope: string) {
   return { isOpen, toggle, setAll };
 }
 
-/** Column names over a list of blocks, and Expand all / Collapse all. */
-export function BlockListHeader({ allOpen, onAll, first = 'Pipeline', title }: { allOpen: boolean; onAll: (open: boolean) => void; first?: string; title?: ReactNode }) {
+/**
+ * Over a list of blocks: its title, if it has one, and Expand all / Collapse
+ * all. R2 had column names here too; R11's blocks line up without them.
+ */
+export function BlockListHeader({ allOpen, onAll, title }: { allOpen: boolean; onAll: (open: boolean) => void; title?: ReactNode }) {
   return (
-    <div className="mb-2 flex flex-col gap-2">
-      {title !== undefined && (
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0">{title}</div>
-          <ExpandAll allOpen={allOpen} onAll={onAll} />
-        </div>
-      )}
-      <div className={cx('grid items-end gap-x-4 px-[19px] font-mono text-[10.5px] uppercase tracking-[0.08em] text-fg-3 max-md:hidden', BLOCK_COLS)}>
-        <span /><span />
-        <span>{first}</span><span>Env</span><span>Commit and trigger</span><span>Time</span>
-        <span className="flex items-center justify-end gap-3">{title === undefined && <ExpandAll allOpen={allOpen} onAll={onAll} small />}<span>Actions</span></span>
-      </div>
+    <div className="mb-2 flex items-center justify-between gap-3">
+      <div className="min-w-0">{title}</div>
+      <ExpandAll allOpen={allOpen} onAll={onAll} />
     </div>
   );
 }

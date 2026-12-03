@@ -100,7 +100,7 @@ export default function OverviewPage() {
             <Card pad={false}><EmptyState icon={<Activity />} title="Nothing has run yet" action={<RunPipelineButton />}>Runs show up here, live, the moment they start.</EmptyState></Card>
           ) : (
             <>
-              <BlockListHeader first="Run" allOpen={recent.every((r) => opened.isOpen(r.id))} onAll={(o) => opened.setAll(recent.map((r) => r.id), o)} />
+              <BlockListHeader allOpen={recent.every((r) => opened.isOpen(r.id))} onAll={(o) => opened.setAll(recent.map((r) => r.id), o)} />
               <div className="flex flex-col gap-2">
                 {recent.map((r) => <PipelineBlock key={r.id} of="run" pipeline={pipelines.find((p) => p.id === r.pipelineId)} run={r} showGroup open={opened.isOpen(r.id)} onToggle={() => opened.toggle(r.id)} />)}
               </div>

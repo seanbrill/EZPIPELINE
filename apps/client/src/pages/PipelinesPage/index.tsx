@@ -163,7 +163,7 @@ export default function PipelinesPage() {
         </EmptyState>
       ) : (
         <>
-          <BlockListHeader first="Pipeline" allOpen={allOpen} onAll={(o) => opened.setAll(visibleIds, o)} />
+          <BlockListHeader allOpen={allOpen} onAll={(o) => opened.setAll(visibleIds, o)} />
           {view === 'flat' ? (
             <div className="flex flex-col gap-2">{flat.map((p) => block(p, true))}</div>
           ) : (

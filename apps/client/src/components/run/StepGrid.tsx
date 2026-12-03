@@ -4,20 +4,21 @@
  * v1's best idea, kept: every step of a run is its own tile, all visible at
  * once, each with its name, status, time and a bar. v2 makes it calmer (done
  * tiles stay quiet; what is moving or broken is the only thing that glows) and
- * recursive: a tile with substeps shows them as a segmented bar and an "n/m"
- * count, and opening it shows the same grid one level down.
+ * recursive: a tile with substeps carries a layers mark, shows them as a
+ * segmented bar and an "n/m" count, and opening it shows the same grid one
+ * level down, as deep as they go (R11, f167).
  *
  * The same component is used at every zoom level and on every screen.
  */
 import type { ReactNode } from 'react';
-import { Maximize2 } from 'lucide-react';
+import { Layers } from 'lucide-react';
 import { cx } from '../ui/cx';
 import { StepIcon, STEP_FILL } from './status';
 import type { StepState } from './status';
 
 export interface TileModel {
   key: string;
-  /** "07", or "11.2" when zoomed in. */
+  /** "07", or "11.2" when zoomed in ("…3.2.1.1" deep down: shortPath). */
   number: string;
   name: string;
   state: StepState;
@@ -89,7 +90,7 @@ export function StepTile({ tile, selected, onSelect, onOpen }: { tile: TileModel
           open();
         }
       }}
-      aria-label={`${tile.number} ${tile.name}${hasSubs ? `, ${substeps!.length} substeps` : ''}`}
+      aria-label={`${tile.number} ${tile.name}${hasSubs ? `, ${substeps!.length} substep${substeps!.length === 1 ? '' : 's'}` : ''}`}
       aria-pressed={selected || undefined}
       className={cx(
         'group/tile relative flex h-full min-h-[104px] cursor-pointer flex-col overflow-hidden rounded-box border bg-surface-2 px-3 pt-3 text-left',
@@ -103,8 +104,8 @@ export function StepTile({ tile, selected, onSelect, onOpen }: { tile: TileModel
     >
       <div className="flex items-center gap-2">
         <StepIcon state={state} />
-        <span className="ml-auto font-mono text-[11.5px] text-fg-3">{tile.number}</span>
-        {hasSubs && <Maximize2 className="size-3.5 text-fg-3 transition-colors group-hover/tile:text-fg" aria-hidden="true" />}
+        <span className="ml-auto whitespace-nowrap font-mono text-[11.5px] text-fg-3">{tile.number}</span>
+        {hasSubs && <Layers className="size-[13px] text-fg-2 transition-colors group-hover/tile:text-fg" aria-hidden="true" />}
       </div>
       <p className="mt-2 line-clamp-3 text-[13px] font-medium leading-[1.35] text-fg">{tile.name}</p>
       {tile.detail && <p className="mt-1 font-mono text-[11.5px] text-run">{tile.detail}</p>}
@@ -114,7 +115,7 @@ export function StepTile({ tile, selected, onSelect, onOpen }: { tile: TileModel
           <span className="ml-auto font-mono text-[11.5px] text-fg-3 group-hover/tile:hidden">{subCount(substeps!)}</span>
         )}
         {hasSubs && (
-          <span className="ml-auto hidden whitespace-nowrap text-[11.5px] text-fg-2 group-hover/tile:inline">Open {substeps!.length} substeps</span>
+          <span className="ml-auto hidden min-w-0 truncate whitespace-nowrap text-[11.5px] text-fg-2 group-hover/tile:inline">Open {substeps!.length} substep{substeps!.length === 1 ? '' : 's'}</span>
         )}
         {tile.action && <span className="ml-auto">{tile.action}</span>}
       </div>

@@ -112,7 +112,7 @@ export default function Health() {
 
       <Modal open={asking} onClose={() => setAsking(false)} title="Restart the server?" icon={<Power />} iconTone="warn"
         description="EZPipeline stops, starts again and reconnects everyone in about ten seconds."
-        footer={<><Button variant="ghost" onClick={() => setAsking(false)}>Cancel</Button><Button variant="danger" disabled={!h.canRestart || h.jobs.length > 0} onClick={() => void restart()}>Restart now</Button></>}>
+        footer={<><Button variant="ghost" onClick={() => setAsking(false)}>Cancel</Button><Button variant="danger" icon={<Power className="size-4" />} disabled={!h.canRestart || h.jobs.length > 0} onClick={() => void restart()}>Restart now</Button></>}>
         {!h.canRestart ? (
           <Banner tone="warn">Nothing here would start it again: it isn’t in Docker with a restart policy, or in the desktop app. Restart it where it runs instead.</Banner>
         ) : h.jobs.length > 0 ? (

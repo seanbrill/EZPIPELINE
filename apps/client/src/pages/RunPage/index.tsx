@@ -5,7 +5,8 @@
  * opens with the SAME block as every list (R2), always open, so a run looks
  * the same here as anywhere: same header, same actions, same tiles. Clicking
  * a tile selects it and scopes the log underneath to it; a tile with substeps
- * opens them in place, one level down. Under the log: the commit and the
+ * opens them in place, one level down, as deep as they go (R11, f167). A
+ * substep tile clicked on a list lands here zoomed to it, log scoped. Under the log: the commit and the
  * run's facts. The page header carries nothing the block does not.
  */
 import { useCallback, useMemo, useState } from 'react';
@@ -22,7 +23,7 @@ import { FailureCard } from '../../components/run/FailureCard';
 import { PipelineBlock } from '../../components/run/PipelineBlock';
 import { runState, triggerOf } from '../../components/run/status';
 import { useRunCommit } from '../../components/run/RunRow';
-import { branchOf, focusStep, runElapsed, tilesFor, useNow, useSubsteps } from '../../components/run/model';
+import { branchOf, focusStep, runElapsed, tilesFor, useNow, useStepTree } from '../../components/run/model';
 import { useRunActions } from '../../components/run/useRunActions';
 import { formatDurationCompact } from '../../helpers/formatDuration';
 import { Card, Skeleton } from '../../components/ui/Feedback';
@@ -38,27 +39,28 @@ export default function RunPage() {
   const live = state === 'running' || state === 'starting' || state === 'approval';
   const now = useNow(live);
   const actions = useRunActions();
-  // A tile clicked on a list arrives with its step (PipelineBlock passes it in the location state).
-  const from = (location.state as { step?: number } | null)?.step;
-  const [picked, setPicked] = useState<number | null | undefined>(typeof from === 'number' ? from : undefined);
+  // A tile clicked on a list arrives with where it was (PipelineBlock passes it in
+  // the location state): a top-level step, or a substep ("leaf") inside "zoom".
+  const arrived = location.state as { step?: number; zoom?: string; leaf?: string } | null;
+  const [picked, setPicked] = useState<number | null | undefined>(typeof arrived?.step === 'number' ? arrived.step : undefined);
   // Zoomed into a step's substeps: the node shown ("2", "2.2") and the tile selected inside it.
-  const [zoom, setZoomState] = useState<string | null>(null);
-  const [leaf, setLeaf] = useState<string | null>(null);
+  const [zoom, setZoomState] = useState<string | null>(arrived?.zoom ?? null);
+  const [leaf, setLeaf] = useState<string | null>(arrived?.leaf ?? null);
   const setZoom = useCallback((p: string | null) => { setZoomState(p); setLeaf(null); }, []);
-  const subs = useSubsteps(buildId, onEvent);
   const [jump, setJump] = useState<{ line: LogLine; n: number } | null>(null);
-  // Another run: start again at the top, on the step that matters.
+  // Another run: start again where the link says, or at the top on the step that matters.
   const [stateFor, setStateFor] = useState(buildId);
   if (stateFor !== buildId) {
     setStateFor(buildId);
-    setZoomState(null);
-    setLeaf(null);
-    setPicked(undefined);
+    setZoomState(arrived?.zoom ?? null);
+    setLeaf(arrived?.leaf ?? null);
+    setPicked(typeof arrived?.step === 'number' ? arrived.step : undefined);
     setJump(null);
   }
   const { lines, error } = useRunLog(buildId, !live);
   const commit = useRunCommit(run);
   const pipeline = run ? pipelines.find((p) => p.id === run.pipelineId) : undefined;
+  const subs = useStepTree(run, pipeline?.steps, onEvent);
 
   usePageChrome(
     run ? [{ label: 'Runs', to: '/runs' }, { label: run.pipelineName, to: `/pipelines/${encodeURIComponent(run.pipelineId)}` }, { label: `#${run.buildNumber}` }] : [{ label: 'Runs', to: '/runs' }, { label: 'Run' }],
@@ -73,7 +75,8 @@ export default function RunPage() {
   const focus = focusStep(run);
   const step = zoom ? Number(zoom.split('.')[0]) - 1 : picked === undefined ? focus : picked;
   const scope = zoom ? leaf ?? zoom : null;
-  const scopeName = scope ? scope.split('.').map((_, i, a) => nameOfPath(run, subs, a.slice(0, i + 1).join('.'))).join(' › ') : undefined;
+  const names = run.steps.map((s) => s.name);
+  const scopeName = scope ? scope.split('.').map((_, i, a) => nameOfPath(names, subs, a.slice(0, i + 1).join('.'))).join(' › ') : undefined;
   const canRun = !!pipeline && pipeline.permissions?.canRun !== false;
   const rerunFrom = !live && canRun && step !== null && run.steps[step] && run.steps[step].type !== 'approval' && run.steps[step].type !== 'action' ? run.steps[step].name : null;
   const el = runElapsed(run, now);
@@ -85,7 +88,7 @@ export default function RunPage() {
       <div className="flex flex-col gap-4">
         <PipelineBlock pinned open pipeline={pipeline} run={run}
           body={
-            <StepZoom inBlock run={run} now={now} subs={subs} tiles={tiles} zoom={zoom}
+            <StepZoom inBlock minimap names={names} now={now} subs={subs} tiles={tiles} zoom={zoom}
               selected={zoom ? leaf : step === null ? null : String(step)}
               onZoom={setZoom}
               onSelect={(k) => (zoom ? setLeaf(k) : setPicked(k === null ? null : Number(k)))} />

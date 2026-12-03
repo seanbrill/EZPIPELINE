@@ -122,7 +122,7 @@ export default function RunsPage() {
         </EmptyState>
       ) : (
         <>
-          <BlockListHeader first="Run" allOpen={allOpen} onAll={(o) => opened.setAll(shown.map((r) => r.id), o)} />
+          <BlockListHeader allOpen={allOpen} onAll={(o) => opened.setAll(shown.map((r) => r.id), o)} />
           <div className="flex flex-col gap-2">
             {byDay.map(([day, runs]) => (
               <section key={day} className="flex flex-col gap-2">

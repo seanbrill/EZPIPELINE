@@ -1,6 +1,6 @@
 /** Settings › API tokens (design sheet f147): tokens that act as you, or less. */
 import { useEffect, useState } from 'react';
-import { Copy, KeyRound, Plus } from 'lucide-react';
+import { Copy, KeyRound, Plus, Trash2 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { ago, toDate } from '../../lib/format';
 import { useToast } from '../../contexts/ToastContext';
@@ -76,7 +76,7 @@ export default function Tokens() {
                 <div className="truncate text-[15px] font-medium">{t.name} <span className="font-mono text-[12px] font-normal text-fg-3">…{t.last4}</span></div>
                 <div className="truncate text-[12.5px] text-fg-3">{label(t.level)} · used {ago(t.lastUsedAt).toLowerCase()} · expires {expires(t.expiresAt).toLowerCase()}</div>
               </div>
-              <Button size="sm" variant="danger" onClick={() => void revoke(t)}>Revoke</Button>
+              <Button size="sm" variant="danger" icon={<Trash2 className="size-3.5" />} onClick={() => void revoke(t)}>Revoke</Button>
             </li>
           ))}
         </ul>
@@ -92,7 +92,7 @@ export default function Tokens() {
                   <td className="px-4 py-3 text-fg-2">{label(t.level)}</td>
                   <td className="px-4 py-3 text-fg-2">{ago(t.lastUsedAt)}</td>
                   <td className="px-4 py-3 text-fg-2">{expires(t.expiresAt)}</td>
-                  <td className="px-4 py-3 text-right"><Button size="sm" variant="danger" onClick={() => void revoke(t)}>Revoke</Button></td>
+                  <td className="px-4 py-3 text-right"><Button size="sm" variant="danger" icon={<Trash2 className="size-3.5" />} onClick={() => void revoke(t)}>Revoke</Button></td>
                 </tr>
               ))}
             </tbody>

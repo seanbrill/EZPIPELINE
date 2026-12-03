@@ -153,7 +153,7 @@ export default function PipelinePage() {
           </EmptyState></Card>
         ) : (
           <div className="flex flex-col gap-2">
-            <BlockListHeader first="Run" allOpen={shownRuns.every((r, i) => opened.isOpen(r.id, i === 0))} onAll={(o) => opened.setAll(shownRuns.map((r) => r.id), o)} />
+            <BlockListHeader allOpen={shownRuns.every((r, i) => opened.isOpen(r.id, i === 0))} onAll={(o) => opened.setAll(shownRuns.map((r) => r.id), o)} />
             {/* The newest run opens unless someone closed it. */}
             {shownRuns.map((r, i) => <PipelineBlock key={r.id} of="run" pipeline={p} run={r} open={opened.isOpen(r.id, i === 0)} onToggle={() => opened.toggle(r.id, i === 0)} />)}
           </div>
