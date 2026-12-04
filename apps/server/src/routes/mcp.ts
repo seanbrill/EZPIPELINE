@@ -33,6 +33,8 @@ import { z } from "zod";
 import { authenticateToken } from "../middleware/auth.js";
 import { DOCS_DIR, PORT } from "../config/index.js";
 import { runningVersion } from "../services/version.js";
+import { needsPerson } from "../services/safety.js";
+import type { Safety } from "../controllers/EZPipelineController.js";
 import { allows, AREAS, endpointFor, endpointsFor, PRESETS, type AreaId, type Grant } from "../services/tokenScopes.js";
 
 const router = Router();
@@ -61,7 +63,7 @@ function loopback(auth: string): Call {
 const text = (v: unknown) => ({ content: [{ type: "text" as const, text: typeof v === "string" ? v : JSON.stringify(v, null, 2) }] });
 const fail = (e: unknown) => ({ content: [{ type: "text" as const, text: `Error: ${(e as Error).message}` }], isError: true });
 
-interface Target { id: string; appName: string; group?: string; environment?: string; description?: string; filePath?: string; steps?: { name: string; type?: string }[]; permissions?: Record<string, boolean>; requireConfirmation?: boolean }
+interface Target { id: string; appName: string; group?: string; environment?: string; description?: string; filePath?: string; steps?: { name: string; type?: string }[]; permissions?: Record<string, boolean>; requireConfirmation?: boolean; confirmMessage?: string; safety?: Safety }
 interface Run { id: string; pipelineId: string; pipelineName: string; buildNumber: number; status: string; startTime: string; endTime?: string; duration?: number; triggeredBy?: string; error?: string; activeStep?: string; commitSha?: string; commits?: { shortSha: string; subject: string; author: string }[]; steps: { name: string; status: string; type?: string; duration?: number; failure?: { exitCode?: number | null; meaning?: string; lastLines?: string[] } }[] }
 
 /** A pipeline by id, or by name when that names exactly one. */
@@ -129,7 +131,13 @@ function buildServer(call: Call, grant: Grant): McpServer {
       const t = await findPipeline(call, pipeline);
       let yaml: string | null = null;
       if (t.filePath) { try { yaml = (await call<{ content: string }>("/config/content", { body: { type: "yaml", path: t.filePath } })).content; } catch { yaml = null; } }
-      return text({ id: t.id, name: t.appName, group: t.group ?? "", environment: t.environment ?? null, description: t.description ?? null, steps: t.steps?.map((s) => s.name) ?? null, permissions: t.permissions ?? null, yaml: yaml ?? "(not readable with this token)" });
+      return text({
+        id: t.id, name: t.appName, group: t.group ?? "", environment: t.environment ?? null, description: t.description ?? null, steps: t.steps?.map((s) => s.name) ?? null, permissions: t.permissions ?? null,
+        // What starting it takes: an agent says the first to the person, and does not try the second.
+        asks_first: t.requireConfirmation ? (t.confirmMessage ?? "It asks to be confirmed before each run.") : null,
+        only_a_person: needsPerson(t),
+        yaml: yaml ?? "(not readable with this token)",
+      });
     } catch (e) { return fail(e); }
   }));
 
@@ -198,7 +206,7 @@ function buildServer(call: Call, grant: Grant): McpServer {
   }));
 
   gate("runs", 2, server.registerTool("run_pipeline", {
-    title: "Run a pipeline", description: "Start a run. from_step reruns from that step in the workspace the last run left. A pipeline that asks for confirmation needs confirmed: true, after the person said yes.",
+    title: "Run a pipeline", description: "Start a run. from_step reruns from that step in the workspace the last run left. A pipeline that asks for confirmation (get_pipeline's asks_first says what it asks) needs confirmed: true, after the person said yes. One that only a person may start (only_a_person) is refused here: the person presses Run in EZPipeline.",
     inputSchema: { pipeline: z.string(), from_step: z.string().optional(), confirmed: z.boolean().optional() },
     annotations: { destructiveHint: false, openWorldHint: true },
   }, async ({ pipeline, from_step, confirmed }) => {

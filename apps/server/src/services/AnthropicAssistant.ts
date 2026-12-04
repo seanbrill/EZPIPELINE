@@ -65,6 +65,7 @@ import EZPipelineController from "../controllers/EZPipelineController.js";
 import Logger from "../controllers/Logger.js";
 import { PermissionsService, type PermissionType } from "./PermissionsService.js";
 import { BuildService } from "./BuildService.js";
+import { needsPerson } from "./safety.js";
 
 // ── Configuration ───────────────────────────────────────────────────────────
 
@@ -142,6 +143,8 @@ interface RunOffer {
     group?: string;
     environment?: string;
     requireConfirmation: boolean;
+    /** What "are you sure?" says (its confirmMessage): the card shows it above Run it. */
+    confirmMessage?: string;
     fromStep?: string;
     reason?: string;
 }
@@ -648,12 +651,14 @@ function buildTools(): AssistantTool[] {
                 const t = (pipelines()?.targets ?? []).find((x) => x.id === ref) ?? (pipelines()?.targets ?? []).find((x) => x.appName === ref);
                 if (!t) return fail(`No pipeline called "${ref}". Use list_pipelines for the ids.`);
                 if (!mayOnPipeline(who, t.id, "run")) return fail(`You do not have "run" with "Use Claude" on ${t.appName ?? t.id}, so the assistant cannot offer to run it.`);
+                // The server refuses the assistant's run of it: say so now, not after the person presses Run it.
+                if (needsPerson(t)) return fail(`${t.appName} only starts from its Run button, pressed by a person (its safety settings), so the assistant cannot offer it. Tell the person to open it and press Run.`);
                 const fromStep = str(input, "from_step");
                 if (fromStep && !(t.steps ?? []).some((x: any) => x?.name === fromStep)) return fail(`${t.appName} has no step called "${fromStep}".`);
                 const reason = str(input, "reason")?.slice(0, 200);
                 return {
                     ...ok(`Offered: a Run it button for ${t.appName}${fromStep ? ` from "${fromStep}"` : ""} is in the chat. Nothing has started; the person decides. Do not say it is running.`),
-                    offer: { pipelineId: t.id, pipeline: t.appName ?? t.id, group: t.group || undefined, environment: (t as any).environment, requireConfirmation: !!t.requireConfirmation, fromStep, reason },
+                    offer: { pipelineId: t.id, pipeline: t.appName ?? t.id, group: t.group || undefined, environment: (t as any).environment, requireConfirmation: !!t.requireConfirmation, confirmMessage: t.requireConfirmation ? t.confirmMessage : undefined, fromStep, reason },
                 };
             },
         },

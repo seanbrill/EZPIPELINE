@@ -3,6 +3,9 @@
  *
  * A Switch changes something immediately; a Checkbox is an answer that a
  * later button submits. Pick by that, not by looks.
+ *
+ * Each is `relative`: the sr-only input or label inside is absolutely placed, and with no
+ * positioned ancestor it lands outside the page's scrolling area and lengthens the window.
  */
 import { useId } from 'react';
 import type { ReactNode } from 'react';
@@ -47,7 +50,7 @@ export function Switch({ checked, onChange, label, description, disabled, id, cl
   );
   if (!label) return control;
   return (
-    <div className={cx('flex items-center justify-between gap-6', className)}>
+    <div className={cx('relative flex items-center justify-between gap-6', className)}>
       <label htmlFor={sid} className="min-w-0 cursor-pointer">
         <span className="block text-[14px] text-fg">{label}</span>
         {description && <span id={`${sid}-d`} className="block text-[13px] text-fg-3">{description}</span>}
@@ -68,7 +71,7 @@ interface CheckProps {
 
 export function Checkbox({ checked, onChange, label, hint, disabled, className }: CheckProps) {
   return (
-    <label className={cx('inline-flex cursor-pointer items-center gap-2.5 text-[14px] text-fg', disabled && 'cursor-not-allowed opacity-50', className)}>
+    <label className={cx('relative inline-flex cursor-pointer items-center gap-2.5 text-[14px] text-fg', disabled && 'cursor-not-allowed opacity-50', className)}>
       <input type="checkbox" className="peer sr-only" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
       <span
         aria-hidden="true"
@@ -98,7 +101,7 @@ export function RadioGroup<T extends string>({ value, onChange, options, name, c
   return (
     <div role="radiogroup" className={cx('flex flex-wrap items-center gap-x-6 gap-y-2', className)}>
       {options.map((o) => (
-        <label key={o.value} className={cx('inline-flex cursor-pointer items-center gap-2.5 text-[14px] text-fg', o.disabled && 'opacity-50')}>
+        <label key={o.value} className={cx('relative inline-flex cursor-pointer items-center gap-2.5 text-[14px] text-fg', o.disabled && 'opacity-50')}>
           <input
             type="radio" className="peer sr-only" name={name ?? auto} value={o.value}
             checked={value === o.value} disabled={o.disabled} onChange={() => onChange(o.value)}

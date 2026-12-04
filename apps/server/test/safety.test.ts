@@ -9,7 +9,7 @@ import { fieldWarnings, normalizePipeline, safetyOf } from "../src/services/pipe
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ezp-safety-"));
 process.env.EZP_DATA_DIR = tmp;
-const { checksFor, needsPerson, refuseRun, viaOf } = await import("../src/services/safety.js");
+const { checksFor, needsPerson, refuseAutomated, refuseRun, viaOf } = await import("../src/services/safety.js");
 const { issueProof } = await import("../src/services/signin.js");
 
 test("safety: what it knows is kept, a typo is dropped and said so", () => {
@@ -21,6 +21,14 @@ test("safety: what it knows is kept, a typo is dropped and said so", () => {
   const p = normalizePipeline({ id: "p", appName: "P", steps: [], safety: { startedby: "person" } } as any, {});
   assert.equal("safety" in p, false);
   assert.deepEqual(fieldWarnings({ safety: { startedby: "person", verify: ["sms"] } }).map((w) => w.path), [["safety", "startedby"], ["safety", "verify"]]);
+});
+
+test("confirmMessage: kept trimmed, dropped when empty, and said to do nothing without requireConfirmation", () => {
+  const p = normalizePipeline({ id: "p", appName: "P", steps: [], requireConfirmation: true, confirmMessage: "  Emails every customer.  " } as any, {});
+  assert.equal(p.confirmMessage, "Emails every customer.");
+  assert.equal("confirmMessage" in normalizePipeline({ id: "p", appName: "P", steps: [], confirmMessage: " " } as any, {}), false);
+  assert.deepEqual(fieldWarnings({ requireConfirmation: true, confirmMessage: "x" }), []);
+  assert.deepEqual(fieldWarnings({ confirmMessage: "x" }).map((w) => w.path), [["confirmMessage"]]);
 });
 
 test("any rule means only a person; the checks in the Run dialog's order", () => {
@@ -45,6 +53,18 @@ test("a token, an agent or the assistant is refused; a person brings the checks"
   assert.equal(refuseRun(req({ id: 1 }, { proofs }), p), null);
   assert.equal(refuseRun(req({ id: 1 }, { proofs }), p)?.body.error, "verify_first", "Run again asks again");
   assert.equal(refuseRun(req({ id: 1, viaToken: { id: 1 } }), { id: "q", appName: "Q" }), null, "no safety: as before");
+});
+
+test("an agent hears only-a-person before are-you-sure: it is not sent to ask for a yes", () => {
+  const p = { appName: "DANGER-TEST", requireConfirmation: true, safety: { startedBy: "person" as const } };
+  const agent = req({ id: 1, viaToken: { id: 3 } }, {}, { "x-ezp-via": "mcp" });
+  assert.equal(refuseAutomated(agent, p)?.body.error, "person_only");
+  assert.equal(refuseAutomated(req({ id: 1 }), p), null, "a person in the app goes on to the checks");
+  assert.equal(refuseAutomated(agent, { appName: "Q" }), null, "no safety: as before");
+  // POST /run-pipeline and both rollbacks ask it before their requireConfirmation check.
+  const src = fs.readFileSync(new URL("../src/routes/index.ts", import.meta.url), "utf8");
+  const asks = [...src.matchAll(/refuseAutomated\(req|requireConfirmation && req\.body\?\.confirmed !== true/g)].map((m) => m[0].startsWith("refuse") ? "who" : "sure");
+  assert.deepEqual(asks, ["who", "sure", "who", "sure", "who", "sure"]);
 });
 
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));

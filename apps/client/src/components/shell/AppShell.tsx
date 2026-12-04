@@ -225,7 +225,7 @@ function PhoneChrome({ onSearch, assistant, children }: { onSearch: () => void; 
         {assistant}
         {action}
       </header>
-      <main id="main" className="min-h-0 flex-1 overflow-y-auto">{children}</main>
+      <main id="main" className="relative min-h-0 flex-1 overflow-y-auto">{children}</main>
       <nav aria-label="Main" className="grid shrink-0 grid-cols-4 border-t border-line bg-bg-2 pb-[env(safe-area-inset-bottom)]">
         {TABS.map((t) => (
           <NavLink key={t.to} to={t.to} end={t.end}
@@ -322,7 +322,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <Sidebar rail={rail} onToggle={toggle} onSearch={() => setPaletteOpen(true)} />
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar assistant={enableAI ? <AssistantButton open={assistantOpen} onClick={toggleAssistant} /> : undefined} />
-        <main id="main" className="min-h-0 flex-1 overflow-y-auto">{children}</main>
+        <main id="main" className="relative min-h-0 flex-1 overflow-y-auto">{children}</main>
       </div>
       {palette}
       {enableAI && <AssistantPanel open={assistantOpen} layout={wide ? 'dock' : 'overlay'} onClose={closeAssistant} />}

@@ -47,7 +47,7 @@ import desktopRouter from "./desktop.js";
 import phoneRouter from "./phone.js";
 import signinRouter, { secondStepTicket } from "./signin.js";
 import { hasTotp, passkeysOf, removeTotp } from "../services/signin.js";
-import { heldBecause, needsPerson, refuseRun } from "../services/safety.js";
+import { heldBecause, needsPerson, refuseAutomated, refuseRun } from "../services/safety.js";
 import { clientIp } from "../services/phone/desktopLink.js";
 import selfhostRouter from "./selfhost.js";
 import environmentsRouter from "./environments.js";
@@ -1211,6 +1211,9 @@ router.post("/run-pipeline", authenticateToken, (req, res) => {
     // run started any way at all (the API, the palette, a script) has to say it
     // was confirmed. Schedules and git watches were set up by someone who could
     // run it, and do not come through here.
+    // Only a person starts it: said first, so an agent is not sent to ask for a yes that cannot help.
+    const automated = refuseAutomated(req, pipeline);
+    if (automated) { res.status(automated.status).json(automated.body); return; }
     if (pipeline.requireConfirmation && req.body?.confirmed !== true) {
         res.status(409).json({ error: "confirmation_required", message: `${pipeline.appName} asks for confirmation before each run. Send "confirmed": true once the person has confirmed.` });
         return;
@@ -2691,6 +2694,8 @@ router.post("/builds/:id/rollback", authenticateToken, async (req, res): Promise
         if (!build) { res.status(404).json({ error: "No such build." }); return; }
         // A rollback is a run of the pipeline: the same rule as POST /run-pipeline.
         const rolled = EZPipelineController.instance.targets.find((t) => t.id === build.target);
+        const automated = rolled ? refuseAutomated(req, rolled) : null;
+        if (automated) { res.status(automated.status).json(automated.body); return; }
         if (rolled?.requireConfirmation && req.body?.confirmed !== true) {
             res.status(409).json({ error: "confirmation_required", message: `${rolled.appName} asks for confirmation before each run. Send "confirmed": true once the person has confirmed.` });
             return;
@@ -2837,6 +2842,8 @@ router.post("/pipelines/:targetName/rollback", authenticateToken, requirePipelin
         }
         // A rollback is a run of the pipeline: the same rule as POST /run-pipeline.
         const rolled = EZPipelineController.instance.targets.find((t) => t.id === targetName || t.appName === targetName);
+        const automated = rolled ? refuseAutomated(req, rolled) : null;
+        if (automated) { res.status(automated.status).json(automated.body); return; }
         if (rolled?.requireConfirmation && req.body?.confirmed !== true) {
             res.status(409).json({ error: "confirmation_required", message: `${rolled.appName} asks for confirmation before each run. Send "confirmed": true once the person has confirmed.` });
             return;

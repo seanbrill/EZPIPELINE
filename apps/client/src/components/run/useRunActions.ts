@@ -4,7 +4,7 @@
 import { useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, ApiError } from '../../lib/api';
-import { checksOf, useSafety } from '../../contexts/safety';
+import { checksOf, confirmWords, useSafety } from '../../contexts/safety';
 import type { Check } from '../../contexts/safety';
 import { useToast } from '../../contexts/ToastContext';
 import { useConfirm } from '../../contexts/ConfirmationContext';
@@ -18,14 +18,15 @@ export function useRunActions() {
   const { check } = useSafety();
   const nav = useNavigate();
 
-  const run = useCallback(async (p: Pick<PipelineInfo, 'id' | 'appName' | 'requireConfirmation' | 'environment' | 'safety'>, opts: { open?: boolean; fromStep?: string; confirmed?: boolean } = {}) => {
+  const run = useCallback(async (p: Pick<PipelineInfo, 'id' | 'appName' | 'requireConfirmation' | 'confirmMessage' | 'environment' | 'safety'>, opts: { open?: boolean; fromStep?: string; confirmed?: boolean } = {}) => {
     // Checks before it starts (2.2.0, f190): the stepper's Run is the confirmation too.
     const checks = checksOf(p);
     // The server refuses an unconfirmed run of such a pipeline (POST /run-pipeline).
     // `confirmed`: the caller already asked (the Run a pipeline modal asks in its footer).
     if (p.requireConfirmation && !opts.confirmed && !checks.length && !(await confirm({
       title: opts.fromStep ? `Rerun ${p.appName} from “${opts.fromStep}”?` : `Run ${p.appName}?`,
-      message: p.environment ? `This pipeline deploys to ${p.environment}.` : 'This pipeline asks to be confirmed before it runs.',
+      // Its own words (f194): it may deploy nothing at all, so nothing is said for it.
+      message: confirmWords(p),
       confirmText: 'Run pipeline',
     }))) return null;
     const what = opts.fromStep ? 'Rerun' : 'Run';

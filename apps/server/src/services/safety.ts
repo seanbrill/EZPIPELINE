@@ -37,14 +37,25 @@ export function viaOf(req: Request): "app" | "api" | "mcp" | "assistant" {
   return req.body?.via === "assistant" ? "assistant" : "app";
 }
 
-/** Why this request may not start a run of it, or null. Proofs it carries are used up when it may. */
-export function refuseRun(req: Request, p: WithSafety & { id: string }): { status: number; body: Record<string, unknown> } | null {
+type Refusal = { status: number; body: Record<string, unknown> };
+
+/**
+ * Why a token, an agent or the assistant may not start it, or null. The run routes ask this
+ * before "are you sure?": an agent told to get a yes first would ask the person for nothing.
+ */
+export function refuseAutomated(req: Request, p: WithSafety): Refusal | null {
   if (!needsPerson(p)) return null;
   const via = viaOf(req);
-  if (via !== "app") {
-    const who = via === "mcp" ? "An agent" : via === "api" ? "An API token" : "The assistant";
-    return { status: 403, body: { error: "person_only", message: `${who} cannot start ${p.appName}: only a person can, from its Run button.` } };
-  }
+  if (via === "app") return null;
+  const who = via === "mcp" ? "An agent" : via === "api" ? "An API token" : "The assistant";
+  return { status: 403, body: { error: "person_only", message: `${who} cannot start ${p.appName}: only a person can, from its Run button.` } };
+}
+
+/** Why this request may not start a run of it, or null. Proofs it carries are used up when it may. */
+export function refuseRun(req: Request, p: WithSafety & { id: string }): Refusal | null {
+  if (!needsPerson(p)) return null;
+  const automated = refuseAutomated(req, p);
+  if (automated) return automated;
   const u = (req as Request & { user?: { id: number } }).user!;
   const missing = useProofs(u.id, p.id, req.body?.proofs, checksFor(p));
   if (missing.length) return { status: 403, body: { error: "verify_first", needs: missing, message: `${p.appName} asks you to verify it is you before it starts.` } };

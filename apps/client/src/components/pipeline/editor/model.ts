@@ -61,6 +61,8 @@ export interface Safety { startedBy: boolean; verify: Array<'authenticator' | 'p
 
 export interface Settings {
   appName: string; description: string; version: string; environment: string; requireConfirmation: boolean;
+  /** What "are you sure?" says (f194): `confirmMessage` under `requireConfirmation`. */
+  confirmMessage: string;
   repository: Repository; safety: Safety;
 }
 
@@ -90,7 +92,7 @@ export function optionsOf(v: unknown): ChoiceOption[] {
 }
 
 const emptySettings = (): Settings => ({
-  appName: '', description: '', version: '', environment: '', requireConfirmation: false,
+  appName: '', description: '', version: '', environment: '', requireConfirmation: false, confirmMessage: '',
   repository: { url: '', branch: '' }, safety: { startedBy: false, verify: [], typeToConfirm: '' },
 });
 
@@ -151,6 +153,7 @@ export function parse(text: string): Parsed {
       settings: {
         appName: String(js.appName ?? ''), description: String(js.description ?? ''), version: String(js.version ?? ''),
         environment: String(js.environment ?? ''), requireConfirmation: !!js.requireConfirmation,
+        confirmMessage: typeof js.confirmMessage === 'string' ? js.confirmMessage : '',
         repository: { url: String(r.url ?? ''), branch: String(r.branch ?? '') },
         safety: { startedBy: sf.startedBy === 'person', verify: [...new Set(verify)], typeToConfirm: typeof sf.typeToConfirm === 'string' ? sf.typeToConfirm : '' },
       },
@@ -221,6 +224,24 @@ export function setRootField(text: string, key: string, value: unknown): string 
   return edit(text, (doc) => {
     if (blank(value)) doc.delete(key);
     else if (isMap(doc.contents)) put(doc, doc.contents, key, value);
+  });
+}
+
+/**
+ * "Are you sure?" and the words it asks with (f194). The message sits right under
+ * requireConfirmation, and goes when it does: on its own it would ask nothing.
+ */
+export function setConfirmation(text: string, on: boolean, message?: string): string | null {
+  return edit(text, (doc) => {
+    if (!isMap(doc.contents)) return;
+    const root = doc.contents as YAMLMap;
+    if (!on) { root.delete('requireConfirmation'); root.delete('confirmMessage'); return; }
+    root.set('requireConfirmation', true);
+    if (message === undefined) return;
+    if (!message.trim()) { root.delete('confirmMessage'); return; }
+    if (root.has('confirmMessage')) { root.set('confirmMessage', scalar(message)); return; }
+    const at = root.items.findIndex((it) => isScalar(it.key) && it.key.value === 'requireConfirmation');
+    root.items.splice(at + 1, 0, doc.createPair('confirmMessage', scalar(message)) as Pair);
   });
 }
 

@@ -7,7 +7,11 @@ import { createContext, useContext } from 'react';
 import type { PipelineInfo } from '../types/build';
 
 export type Check = 'mfa' | 'passkey' | 'phrase';
-export type Checked = Pick<PipelineInfo, 'id' | 'appName' | 'safety' | 'environment'>;
+export type Checked = Pick<PipelineInfo, 'id' | 'appName' | 'safety' | 'environment'> & Partial<Pick<PipelineInfo, 'requireConfirmation' | 'confirmMessage'>>;
+
+/** What "are you sure?" says (f194): the pipeline's own words, or a line that claims nothing about what it does. */
+export const ASKS_FIRST = 'It asks to be confirmed before each run.';
+export const confirmWords = (p: Partial<Pick<PipelineInfo, 'confirmMessage'>>) => p.confirmMessage?.trim() || ASKS_FIRST;
 
 /** In the order they are asked: the code, the passkey, the phrase. */
 export function checksOf(p: Pick<PipelineInfo, 'safety'> | undefined): Check[] {

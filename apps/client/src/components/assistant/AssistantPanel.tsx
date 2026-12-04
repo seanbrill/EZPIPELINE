@@ -216,7 +216,7 @@ function RunCard({ item, onLeave }: { item: Extract<Item, { kind: 'run' }>; onLe
         <span className="min-w-0 flex-1">
           {state.error ? <span className="text-fail">{state.error}</span>
             : state.buildId ? 'Started, as you, from the assistant.'
-              : item.requireConfirmation ? 'It asks first: pressing Run it is your yes.' : 'Nothing has started.'}
+              : item.requireConfirmation ? `${item.confirmMessage ? `${item.confirmMessage.replace(/[.!?]?$/, '.')} ` : 'It asks first: '}Pressing Run it is your yes.` : 'Nothing has started.'}
         </span>
         {state.buildId ? (
           <Link to={`/runs/${state.buildId}`} onClick={onLeave} className="inline-flex items-center gap-1 font-medium text-primary-hi hover:underline">Open the run<ArrowRight className="size-3.5" /></Link>

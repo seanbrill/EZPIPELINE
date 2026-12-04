@@ -39,6 +39,7 @@ for.
 | `steps` | `Step[]` | yes | Executed in order |
 | `environment` | string | no | Tag such as `dev`, `prod`, `qa`. Colours the sidebar entry |
 | `requireConfirmation` | boolean | no | Every run must be confirmed. See below |
+| `confirmMessage` | string | no | What the confirmation says. See below |
 | `kubernetes` | object | no | Adds a last step. See [kubernetes](#kubernetes) |
 
 Those are all the fields. Anything else in the file does nothing, and the
@@ -65,6 +66,20 @@ Every run must be confirmed. The app asks first, wherever the run is started
 API has to send `"confirmed": true`, or `POST /api/run-pipeline` answers
 `409 confirmation_required`. Schedules and git watches are set up by someone
 allowed to run the pipeline, and run without asking.
+
+`confirmMessage` is what it asks with: the line under "Run <name>?" in the
+Run dialog, and what an agent reads in `get_pipeline` (as `asks_first`) before
+it asks the person. Say what the run is about to do:
+
+```yaml
+requireConfirmation: true
+confirmMessage: Emails every customer their invoice. Nobody can unsend them.
+```
+
+Without it, the dialog says "It asks to be confirmed before each run." On its
+own, without `requireConfirmation: true`, it asks nothing, and the editor says
+so. The editor writes both from Pipeline settings › Safety › Ask "are you
+sure?".
 
 ---
 

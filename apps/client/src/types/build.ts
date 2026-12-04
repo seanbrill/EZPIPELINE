@@ -211,6 +211,8 @@ export interface PipelineInfo {
     group?: string;
     environment?: string;
     requireConfirmation?: boolean;
+    /** What "are you sure?" says, when it asks (f194). */
+    confirmMessage?: string;
     /** Its repository (2.2.0): Watch a branch starts from it; steps get EZP_REPO_URL and EZP_REPO_BRANCH. */
     repository?: { url: string; branch?: string };
     /**

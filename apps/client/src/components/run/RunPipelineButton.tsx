@@ -26,6 +26,7 @@ import { useOpenBlocks } from './PipelineBlock';
 import { lastRunLine, stateIcon } from './lastRun';
 import { StepIcon } from './status';
 import { useRunActions } from './useRunActions';
+import { confirmWords } from '../../contexts/safety';
 import { formatDistanceToNowStrict } from 'date-fns';
 
 type Item =
@@ -179,7 +180,7 @@ function RunPicker({ pipelines, onClose }: { pipelines: PipelineInfo[]; onClose:
           <ShieldAlert className="size-4 shrink-0 text-warn" />
           <span className="min-w-0 flex-1">
             <b className="block truncate text-[13.5px] font-semibold">Run {asking.appName}?</b>
-            <span className="block truncate text-[12.5px] text-fg-2">It asks first{asking.environment ? `: it deploys to ${asking.environment}` : ''}.</span>
+            <span className="block truncate text-[12.5px] text-fg-2" title={confirmWords(asking)}>{confirmWords(asking)}</span>
           </span>
           <Button variant="ghost" onClick={() => setAsking(null)}>Back</Button>
           <Button variant="primary" icon={<Play className="size-4" />} onClick={() => go(asking, true)}>Run it</Button>

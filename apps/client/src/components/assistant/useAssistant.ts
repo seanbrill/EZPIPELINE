@@ -23,7 +23,7 @@ export type Item =
   | { kind: 'tool'; id: string; name: string; summary: string; state: ToolState; detail?: string }
   | { kind: 'diff'; id: string; path: string; pipelineId?: string; pipeline?: string; before: string; after: string }
   /** A run it offers (propose_run): nothing has started until the person presses Run it. */
-  | { kind: 'run'; id: string; pipelineId: string; pipeline: string; group?: string; environment?: string; requireConfirmation: boolean; fromStep?: string; reason?: string }
+  | { kind: 'run'; id: string; pipelineId: string; pipeline: string; group?: string; environment?: string; requireConfirmation: boolean; confirmMessage?: string; fromStep?: string; reason?: string }
   | { kind: 'note'; id: string; tone: 'error' | 'stopped' | 'info'; text: string };
 
 export type Availability = 'checking' | 'ready' | 'not-configured' | 'unreachable';

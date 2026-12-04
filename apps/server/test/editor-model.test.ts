@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { parse as yaml } from "yaml";
 import {
   addPath, addSubstep, countChanges, duplicateStepAt, flatten, insertStep, moveStepTo, parse, removePath, removeStepAt,
-  renamePath, setField, setOtherwise, setRootSub,
+  renamePath, setConfirmation, setField, setOtherwise, setRootSub,
 } from "../../client/src/components/pipeline/editor/model.js";
 
 const FILE = `# Resets staging.
@@ -129,4 +129,18 @@ test("a change deep in a step counts as one change", () => {
   assert.equal(countChanges(FILE, FILE), 0);
   assert.equal(countChanges(FILE, setField(FILE, ["steps", 0, "steps", 1, "steps", 0], "run", "echo x")!), 1);
   assert.equal(countChanges(FILE, setField(FILE, ["steps", 2, "cases", "Drop only", 0], "run", "echo x")!), 1);
+});
+
+test("are you sure: its words sit under requireConfirmation, and go with it", () => {
+  const base = "appName: Invoices\nrequireConfirmation: true\nsteps:\n  - name: Send\n    run: echo send\n";
+  const said = setConfirmation(base, true, "Emails every customer their invoice.")!;
+  assert.match(said, /requireConfirmation: true\nconfirmMessage: Emails every customer their invoice\.\nsteps:/, "right under it, not after the steps");
+  assert.equal(parse(said).settings.confirmMessage, "Emails every customer their invoice.");
+  const typing = setConfirmation(said, true, "Emails every customer ")!;
+  assert.equal(yaml(typing).confirmMessage, "Emails every customer ", "a space being typed stays");
+  assert.equal("confirmMessage" in yaml(setConfirmation(said, true, "  ")!), false, "emptied, it goes");
+  const off = yaml(setConfirmation(said, false)!);
+  assert.equal("requireConfirmation" in off || "confirmMessage" in off, false, "off: both go");
+  const on = yaml(setConfirmation("appName: X\nsteps: []\n", true, "Wipes the cache.")!);
+  assert.deepEqual([on.requireConfirmation, on.confirmMessage], [true, "Wipes the cache."]);
 });

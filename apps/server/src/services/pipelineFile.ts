@@ -8,7 +8,7 @@
  */
 import type { EZPIPELINEYAML, KubernetesConfig, Safety, Step } from "../controllers/EZPipelineController.js";
 
-export const ROOT_FIELDS = new Set(["id", "appName", "version", "description", "steps", "environment", "requireConfirmation", "kubernetes", "repository", "safety"]);
+export const ROOT_FIELDS = new Set(["id", "appName", "version", "description", "steps", "environment", "requireConfirmation", "confirmMessage", "kubernetes", "repository", "safety"]);
 /** `safety:` (2.2.0, f190 E3): what it takes to start a run. */
 export const SAFETY_FIELDS = new Set(["startedBy", "verify", "typeToConfirm"]);
 /** `repository:` (2.2.0, f192 ③): the pipeline's repository, for its watches and its steps. */
@@ -81,6 +81,9 @@ export function normalizePipeline(parsed: EZPIPELINEYAML, where: { group?: strin
   if (repo) p.repository = repo; else delete p.repository;
   const safety = safetyOf(p.safety);
   if (safety) p.safety = safety; else delete p.safety;
+  // The words "are you sure?" asks with: a line of text, or nothing.
+  const said = typeof p.confirmMessage === "string" ? p.confirmMessage.trim() : "";
+  if (said) p.confirmMessage = said; else delete p.confirmMessage;
   if (Array.isArray(p.steps)) {
     const k8s = kubernetesStep(p.kubernetes, p.steps.map((s) => s?.name));
     if (k8s) p.steps = [...p.steps, k8s];
@@ -149,6 +152,9 @@ export function fieldWarnings(js: Record<string, unknown>): FieldWarning[] {
     if (o.startedBy !== undefined && o.startedBy !== "person" && o.startedBy !== "anyone") out.push({ path: ["safety", "startedBy"], message: "safety.startedBy is person or anyone; anything else is anyone." });
     const vs = Array.isArray(o.verify) ? o.verify : o.verify !== undefined ? [o.verify] : [];
     for (const x of vs) if (x !== "authenticator" && x !== "passkey" && x !== "mfa") out.push({ path: ["safety", "verify"], message: `safety.verify: ${JSON.stringify(x)} is not a check; they are authenticator and passkey.` });
+  }
+  if (js.confirmMessage !== undefined && !js.requireConfirmation) {
+    out.push({ path: ["confirmMessage"], message: "confirmMessage is shown only when requireConfirmation is true: nothing asks with it now." });
   }
   const repo = js.repository;
   if (repo && typeof repo === "object" && !Array.isArray(repo)) {

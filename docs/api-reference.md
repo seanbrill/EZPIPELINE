@@ -280,6 +280,10 @@ A pipeline with `requireConfirmation: true` is refused with
 calling the API has to send it on purpose. The two rollback routes follow the
 same rule.
 
+A pipeline whose `safety:` says only a person starts it is refused first, with
+`403 {"error":"person_only"}`, whether or not the body is confirmed: an API
+token, an agent and the assistant cannot start it at all.
+
 ---
 
 ## Versions and rollback

@@ -11,7 +11,7 @@ import { format } from 'date-fns';
 import { api } from '../../lib/api';
 import { SafetyContext } from '../../contexts/safety';
 import type { Check, Checked } from '../../contexts/safety';
-import { checksOf } from '../../contexts/safety';
+import { checksOf, confirmWords } from '../../contexts/safety';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Field';
 import { Modal } from '../ui/Modal';
@@ -68,6 +68,7 @@ function RunChecks({ ask, onDone }: { ask: Ask; onDone: (proofs: string[] | null
 
   return (
     <Modal open onClose={() => onDone(null)} size="md" title={`${what} ${p.appName}`}
+      description={p.requireConfirmation ? confirmWords(p) : undefined}
       onSubmit={done ? run : undefined}
       footerStart={<Button variant="ghost" onClick={() => onDone(null)}>Cancel</Button>}
       footer={<Button variant={p.environment ? 'danger-solid' : 'primary'} icon={<Play className="size-4" />} disabled={!done} onClick={run}>{what}</Button>}>

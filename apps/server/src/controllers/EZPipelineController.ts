@@ -64,6 +64,8 @@ export interface EZPIPELINEYAML {
   filePath?: string; // Added for frontend management
   /** A run needs confirming: the run route refuses one that is not confirmed. */
   requireConfirmation?: boolean;
+  /** What "are you sure?" says, in the Run dialog and to an agent (2.2.0, f194). */
+  confirmMessage?: string;
   /** Its repository (2.2.0): steps get EZP_REPO_URL and EZP_REPO_BRANCH; a watch starts from it. */
   repository?: { url: string; branch?: string };
   /** What it takes to start a run (2.2.0, f190 E3; services/pipelineFile.ts safetyOf). */
