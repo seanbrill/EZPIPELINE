@@ -325,14 +325,43 @@ export class PluginManager {
             if (fs.existsSync(pluginDir)) {
                 // AWS CLI (Linux) uses ./bin
                 paths.push(path.join(pluginDir, 'bin'));
-                // Python venv installs use ./venv/bin
-                paths.push(path.join(pluginDir, 'venv', 'bin'));
+                // Python venv installs (Azure CLI; AWS CLI on a Mac): their command, not the venv.
+                const venv = this.venvCommands(p, pluginDir);
+                if (venv) paths.push(venv);
                 // Root for some others?
                 paths.push(pluginDir);
             }
         });
 
         return paths;
+    }
+
+    /**
+     * A folder holding only a venv plugin's own command (az, aws), linked to the venv.
+     *
+     * The venv's bin folder itself also holds python3, python and pip, and first on PATH
+     * they took the place of the system's for every step: a step's `pip install` went into
+     * Azure CLI's venv, node-gyp built with its Python, and reinstalling Azure CLI ran
+     * `python3 -m venv` with the python3 it was deleting. The link is relative, so it still
+     * works after the data folder moves; the command finds its venv by its real path.
+     */
+    private venvCommands(p: Plugin, pluginDir: string): string | null {
+        const venvBin = path.join(pluginDir, 'venv', 'bin');
+        const command = (p.checkCommand ?? p.id).split(/\s+/)[0];
+        if (!fs.existsSync(path.join(venvBin, command))) return null;
+        const dir = path.join(pluginDir, 'commands');
+        const link = path.join(dir, command);
+        try {
+            fs.mkdirSync(dir, { recursive: true });
+            let there = false;
+            try { fs.lstatSync(link); there = true; } catch { /* not made yet */ }
+            if (!there) fs.symlinkSync(path.join('..', 'venv', 'bin', command), link);
+            return dir;
+        } catch (e) {
+            // The whole venv on PATH, as before, rather than a plugin no step can find.
+            Logger.getInstance().warn(`${p.name}: could not link ${command} (${e}); its whole venv is on PATH`);
+            return venvBin;
+        }
     }
 
     private detectOS(): 'darwin' | 'linux' | 'win32' | 'unknown' {

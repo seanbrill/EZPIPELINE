@@ -10,20 +10,30 @@ const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8"
 const release = read("../../../Dockerfile");
 const dev = read("../Dockerfile");
 
-/** The packages of every `apt-get install` in a Dockerfile, minus the compilers used to build native modules. */
+/**
+ * The packages of every `apt-get install` in a Dockerfile's last stage: what the running
+ * container has. The release image's builder stage has a compiler too, and that one is gone
+ * by the time a pipeline runs.
+ */
 function aptPackages(src: string): Set<string> {
   const out = new Set<string>();
-  const joined = src.replace(/\\\n/g, " ");
+  const last = src.slice(Math.max(0, ...[...src.matchAll(/^FROM /gm)].map((m) => m.index ?? 0)));
+  const joined = last.replace(/\\\n/g, " ");
   for (const m of joined.matchAll(/apt-get install[^\n&]*?--no-install-recommends([^\n&]*)/g)) {
     for (const p of m[1].trim().split(/\s+/)) if (p && !p.startsWith("-")) out.add(p);
   }
-  for (const builder of ["make", "g++"]) out.delete(builder);
   return out;
 }
 
 test("the release image installs every tool the development image does", () => {
   const missing = [...aptPackages(dev)].filter((p) => !aptPackages(release).has(p));
   assert.deepEqual(missing, [], `Dockerfile lacks ${missing.join(", ")}, which apps/server/Dockerfile installs`);
+});
+
+test("a pipeline in the release image can compile a native module", () => {
+  // 2.2.0's release, run in This computer's container: better-sqlite3 had no prebuilt
+  // binary for its Node on Arm, and npm ci stopped at "not found: make".
+  for (const p of ["make", "g++", "python3"]) assert.ok(aptPackages(release).has(p), `the release image's last stage lacks ${p}`);
 });
 
 test("the release image trusts github.com by its published keys and uses the data folder's key", () => {

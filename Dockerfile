@@ -95,10 +95,13 @@ WORKDIR /app
 # the aws and azure plugins need python3-venv; psql lets a pipeline create its
 # app's database role; Bicep (az bicep) is .NET and will not start without ICU.
 # 2.0.0 and 2.0.1 shipped without the last three, so a deploy that worked on
-# the development image failed on the release one.
+# the development image failed on the release one. make and g++ too (2.2.0): since
+# 2.1.0 this image is where This computer's pipelines run, and a step's `npm ci` that
+# meets a native module with no prebuilt binary for this Node and CPU (better-sqlite3
+# on Arm) compiles it, or fails with "not found: make".
 RUN apt-get update && apt-get install -y --no-install-recommends \
       tini bash git unzip python3 python3-venv postgresql-client libicu72 \
-      openssh-client curl ca-certificates \
+      openssh-client curl ca-certificates make g++ \
     && rm -rf /var/lib/apt/lists/*
 
 # GitHub's host keys, checked against the fingerprints GitHub publishes, so a

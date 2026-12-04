@@ -54,6 +54,16 @@ steps:
       set -euo pipefail
       # Packages from npm run here, so no key is in their reach.
       unset FILEFREAK_KEY FILEFREAK_SITE_KEY FILEFREAK_IMAGE_KEY
+      # npm compiles better-sqlite3 when it has no prebuilt binary for this Node and CPU.
+      # The image has a compiler since 2.2.0; an older container gets one here (it is root).
+      if ! command -v make >/dev/null || ! command -v g++ >/dev/null; then
+        if [ "$(id -u)" = 0 ] && command -v apt-get >/dev/null; then
+          echo "Installing make and g++ for native modules"
+          apt-get update -qq && apt-get install -y -qq --no-install-recommends make g++ >/dev/null
+        else
+          echo "No make or g++ here: npm may fail to compile a native module. Install a C/C++ toolchain on this host."
+        fi
+      fi
       npm ci
       NODE_ENV=development npm test
       (cd apps/client && npx tsc --noEmit -p tsconfig.app.json)
