@@ -21,6 +21,20 @@ export interface Substep {
     source: 'yaml' | 'marker';
 }
 
+/**
+ * What a gate asks, as the server reads it from the pipeline (services/gates.ts gateInfo):
+ * confirm: the phrase; choice: its question and options; switch: its value and paths.
+ */
+export interface GateInfo {
+    phrase?: string;
+    id?: string;
+    question?: string;
+    options?: Array<{ label: string; stop: boolean }>;
+    value?: string;
+    paths?: Array<{ when: string; steps: string[] }>;
+    otherwise?: 'stop' | 'continue' | { steps: string[] };
+}
+
 /** A step as a pipeline file declares it: `steps:` nest with no depth limit. */
 export interface DeclaredStep {
     name: string;
@@ -147,6 +161,10 @@ export interface BuildHistoryEntry {
         estimatedDuration?: number;
         /** Epoch ms this run started the step. */
         startedAt?: number;
+        /** What a gate asks (confirm, choice) or a switch's paths (2.2.0). */
+        gate?: GateInfo;
+        /** A switch: the path this run took ("otherwise" when none matched). */
+        path?: string;
     }>;
     triggeredBy: string;
     /** How a person started it (2.1.0): in the app, an API token, an agent over MCP, or the assistant's Run it. */
@@ -193,6 +211,13 @@ export interface PipelineInfo {
     group?: string;
     environment?: string;
     requireConfirmation?: boolean;
+    /** Its repository (2.2.0): Watch a branch starts from it; steps get EZP_REPO_URL and EZP_REPO_BRANCH. */
+    repository?: { url: string; branch?: string };
+    /**
+     * Its safety (2.2.0, f190): only a person starts it, and what they do first. Any rule
+     * means only a person; the server refuses a run without the proofs it asks for.
+     */
+    safety?: { startedBy?: 'person'; verify?: Array<'authenticator' | 'passkey'>; typeToConfirm?: string };
     /** Where the YAML is, for the editor (relative to the pipelines folder, or absolute). */
     filePath?: string;
     /** The steps as the file declares them, substeps and all. Only sent to people who can edit the YAML. */

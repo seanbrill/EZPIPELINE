@@ -1,6 +1,7 @@
 import cron from 'node-cron';
 import { DatabaseService } from './Database.js';
 import Logger from '../controllers/Logger.js';
+import { heldBecause, needsPerson } from "./safety.js";
 import EZPipelineController from '../controllers/EZPipelineController.js';
 
 interface Schedule {
@@ -111,6 +112,12 @@ export class SchedulerService {
             // re-enters run() mid-build and must keep the definition it began
             // with.
             controller.refreshTargets();
+            // Its safety settings say only a person starts it (2.2.0, f190): the schedule holds.
+            const target = controller.targets.find((t) => t.id === schedule.pipeline_target || t.appName === schedule.pipeline_target);
+            if (needsPerson(target)) {
+                this.logger.warn(`Schedule ${schedule.id}: ${heldBecause(target!)}`);
+                return;
+            }
             // The run's own log says why it failed; this is for the server's log, and so the promise is never left unhandled.
             controller.run(schedule.pipeline_target, undefined, { triggeredBy: 'schedule' }) // so the run says why it started
                 .catch((e) => this.logger.error(`Scheduled run of ${schedule.pipeline_target} failed`, e));

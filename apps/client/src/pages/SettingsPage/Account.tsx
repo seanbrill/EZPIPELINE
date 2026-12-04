@@ -8,15 +8,13 @@ import { useConfirm } from '../../contexts/ConfirmationContext';
 import { Blk, PageHead } from '../../components/settings/kit';
 import { Button } from '../../components/ui/Button';
 import { Field, Input } from '../../components/ui/Field';
-import { Switch } from '../../components/ui/Toggle';
 import { ProfilePicture } from '../../components/settings/ProfilePicture';
-import { Badge } from '../../components/ui/Badge';
+import { SignInBlock } from '../../components/settings/SignInBlock';
 import { Banner, Skeleton } from '../../components/ui/Feedback';
 
 interface Me { id: number; username: string; email: string | null; displayName: string | null; isAdmin: boolean; mfaEnabled: boolean; mfaEnforced: boolean }
 interface Device { id: number; device_name: string | null; created_at: string; last_used_at: string | null }
 
-const mask = (e: string) => e.replace(/^(.).*?(@.*)$/, '$1•••$2');
 
 export default function Account() {
   const toast = useToast();
@@ -80,7 +78,7 @@ export default function Account() {
 
   return (
     <>
-      <PageHead title="Account" lede="Your profile and picture, password, sign-in codes, and the browsers you’ve trusted."
+      <PageHead title="Account" lede="Your profile and picture, password, how you sign in, and the browsers you’ve trusted."
         action={<Button variant="primary" disabled={!dirty} loading={saving} onClick={() => void save()}>Save changes</Button>} />
 
       <Blk title="Profile" desc="Shown on runs you start, approvals you give and in the audit log.">
@@ -102,13 +100,8 @@ export default function Account() {
         </form>
       </Blk>
 
-      <Blk title="Two-step sign-in" desc="A code by email after your password.">
-        <div className="flex max-w-[520px] flex-col gap-3">
-          <Switch checked={me.mfaEnabled} disabled={!me.email || (me.mfaEnabled && me.mfaEnforced && !me.isAdmin)} onChange={(on) => void setCodes(on)}
-            label={<span className="flex items-center gap-2">Email code {me.mfaEnabled ? <Badge tone="ok">On</Badge> : <Badge>Off</Badge>}</span>}
-            description={me.email ? `Codes go to ${mask(me.email)}.` : 'Add an email above first.'} />
-          {me.mfaEnforced && <p className="text-[13px] text-fg-3">This instance requires codes for everyone{me.isAdmin ? '.' : '. An admin can turn yours off.'}</p>}
-        </div>
+      <Blk title="Sign-in" desc="Passkeys, an authenticator app, and email codes. A code gate, a passkey gate and a pipeline’s Safety ask for the same.">
+        <SignInBlock me={me} onEmailCodes={(on) => void setCodes(on)} />
       </Blk>
 
       <Blk title="Trusted browsers" desc="These skip the code for 30 days. Forget any you don’t recognise, then change your password.">

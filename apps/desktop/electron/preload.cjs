@@ -67,4 +67,8 @@ contextBridge.exposeInMainWorld("ezpDesktop", {
   showDataFolder: () => ipcRenderer.invoke("ezp:show-data"),
   showLog: () => ipcRenderer.invoke("ezp:show-log"),
   openExternal: (url) => ipcRenderer.invoke("ezp:open-external", url),
+
+  /** Touch ID on this Mac, for the EZPipeline on this computer: { ok, message? }. The app vouches to the server. */
+  touchId: (reason, challengeId) => ipcRenderer.invoke("ezp:touchid", reason, challengeId),
+  canTouchId: () => ipcRenderer.invoke("ezp:can-touchid"),
 });

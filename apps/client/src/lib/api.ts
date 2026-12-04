@@ -3,9 +3,12 @@ import API_URL from '../config/api';
 /** An API call that failed, with the server's own words when it sent some. */
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  /** The server's whole answer, for the fields beside the message (a refused run's `needs`). */
+  body: Record<string, unknown>;
+  constructor(status: number, message: string, body: Record<string, unknown> = {}) {
     super(message);
     this.status = status;
+    this.body = body;
   }
 }
 
@@ -51,7 +54,7 @@ export async function api<T = unknown>(path: string, init: { method?: string; bo
     const msg = typeof d.message === 'string' && d.message ? d.message
       : typeof d.error === 'string' ? d.error
       : res.status === 401 || res.status === 403 ? 'You are not allowed to do that.' : `The server answered ${res.status}.`;
-    throw new ApiError(res.status, msg);
+    throw new ApiError(res.status, msg, d as Record<string, unknown>);
   }
   return data as T;
 }

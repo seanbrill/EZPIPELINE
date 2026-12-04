@@ -1,6 +1,7 @@
 /** A pipeline's last run in a few words (2.1.0, f178, f179): for its row and the Run a pipeline modal. */
 import type { BuildHistoryEntry } from '../../types/build';
 import { runState, stepState } from './status';
+import { waitingText } from './gates';
 import type { RunState, StepState } from './status';
 import { stepStates } from './model';
 
@@ -17,7 +18,7 @@ export function lastRunLine(r: BuildHistoryEntry | undefined): { state: RunState
     }
     case 'starting': return { state, text: 'Starting…', tone: 'text-run' };
     case 'queued': return { state, text: 'Queued', tone: 'text-fg-3' };
-    case 'approval': return { state, text: `Waiting at ${r.activeStep ?? 'a gate'}`, tone: 'text-warn', progress: `${done}/${steps.length}` };
+    case 'approval': return { state, text: waitingText(r).replace(/^Waiting for (approval|you) at/, 'Waiting at'), tone: 'text-warn', progress: `${done}/${steps.length}` };
     case 'failed': {
       const f = steps.find((s) => stepState(s, r) === 'failed' && !s.continueOnError);
       return { state, text: f ? `Failed at ${f.name}` : 'Failed', tone: 'text-fail', title: r.error ?? undefined };

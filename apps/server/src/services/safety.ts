@@ -1,0 +1,52 @@
+/**
+ * What it takes to start a run (2.2.0, design f190 E3): a pipeline's `safety:`.
+ *
+ *   startedBy: person                 only a person pressing Run, in the app
+ *   verify: [authenticator, passkey]  checked just before it starts
+ *   typeToConfirm: reset staging      typed just before it starts
+ *
+ * Any of them means only a person starts it: an API token, an agent (MCP) and the assistant are
+ * refused, and its watches and schedules hold (they say why, and cannot be turned on). The checks
+ * are proofs from POST /pipelines/:id/proof, carried in the run request: this person, this
+ * pipeline, 2 minutes, one run. Retry and Run again ask again.
+ */
+import type { Request } from "express";
+import type { EZPIPELINEYAML } from "../controllers/EZPipelineController.js";
+import { useProofs, type Method } from "./signin.js";
+
+type WithSafety = Pick<EZPIPELINEYAML, "safety" | "appName">;
+
+/** Only a person may start it: any safety rule says so. */
+export const needsPerson = (p: WithSafety | undefined | null): boolean =>
+  !!p?.safety && (p.safety.startedBy === "person" || !!p.safety.verify?.length || !!p.safety.typeToConfirm);
+
+/** The checks a run of it needs, in the order the Run dialog asks them. */
+export function checksFor(p: WithSafety): Method[] {
+  const s = p.safety;
+  if (!s) return [];
+  return [...(s.verify ?? []).map((v) => (v === "authenticator" ? "mfa" : "passkey") as Method), ...(s.typeToConfirm ? ["phrase" as Method] : [])];
+}
+
+/** Why automation may not start it, for a watch's or a schedule's own line. */
+export const heldBecause = (p: WithSafety) => `Held: ${p.appName} only starts from its Run button, by a person (its safety settings).`;
+
+/** Who sent this request: a person in the app, a token, an agent, or the assistant's Run it. */
+export function viaOf(req: Request): "app" | "api" | "mcp" | "assistant" {
+  const u = (req as Request & { user?: { viaToken?: unknown } }).user;
+  if (u?.viaToken) return String(req.headers["x-ezp-via"] ?? "").toLowerCase() === "mcp" ? "mcp" : "api";
+  return req.body?.via === "assistant" ? "assistant" : "app";
+}
+
+/** Why this request may not start a run of it, or null. Proofs it carries are used up when it may. */
+export function refuseRun(req: Request, p: WithSafety & { id: string }): { status: number; body: Record<string, unknown> } | null {
+  if (!needsPerson(p)) return null;
+  const via = viaOf(req);
+  if (via !== "app") {
+    const who = via === "mcp" ? "An agent" : via === "api" ? "An API token" : "The assistant";
+    return { status: 403, body: { error: "person_only", message: `${who} cannot start ${p.appName}: only a person can, from its Run button.` } };
+  }
+  const u = (req as Request & { user?: { id: number } }).user!;
+  const missing = useProofs(u.id, p.id, req.body?.proofs, checksFor(p));
+  if (missing.length) return { status: 403, body: { error: "verify_first", needs: missing, message: `${p.appName} asks you to verify it is you before it starts.` } };
+  return null;
+}

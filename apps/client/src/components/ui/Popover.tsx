@@ -23,9 +23,11 @@ interface PopoverProps {
   align?: 'start' | 'end';
   /** False: a click opens it, hovering does not (a dropdown). */
   hover?: boolean;
+  /** A click does this in place of pinning it open, and closes it (a note pinned in place, f192). */
+  onClick?: () => void;
 }
 
-export function Popover({ trigger, triggerLabel, triggerClassName, children, width = 360, align = 'start', hover = true }: PopoverProps) {
+export function Popover({ trigger, triggerLabel, triggerClassName, children, width = 360, align = 'start', hover = true, onClick }: PopoverProps) {
   const [open, setOpen] = useState(false);
   const [pinned, setPinned] = useState(false);
   const [pos, setPos] = useState<{ top: number; left: number; up: boolean } | null>(null);
@@ -74,7 +76,7 @@ export function Popover({ trigger, triggerLabel, triggerClassName, children, wid
       <button ref={btn} type="button" aria-label={triggerLabel} aria-expanded={open} aria-haspopup="dialog"
         className={triggerClassName}
         onMouseEnter={hover ? () => show(250) : undefined} onMouseLeave={hover ? () => { if (!pinned) hide(); } : undefined}
-        onClick={(e) => { e.stopPropagation(); e.preventDefault(); clear(); if (open && pinned) close(); else { setOpen(true); setPinned(true); } }}>
+        onClick={(e) => { e.stopPropagation(); e.preventDefault(); clear(); if (onClick) { close(); onClick(); } else if (open && pinned) close(); else { setOpen(true); setPinned(true); } }}>
         {trigger}
       </button>
       {open && createPortal(

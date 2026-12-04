@@ -18,7 +18,7 @@ import { Banner, Skeleton } from '../../components/ui/Feedback';
 import { Modal } from '../../components/ui/Modal';
 import { cx } from '../../components/ui/cx';
 
-interface Plugin { id: string; name: string; description: string; isInstalled: boolean; version?: string; builtin?: boolean; category?: string; command?: string; managed?: boolean; calledBy?: string[] }
+interface Plugin { id: string; name: string; description: string; isInstalled: boolean; version?: string; builtin?: boolean; category?: string; command?: string; managed?: boolean; calledBy?: string[]; requires?: string[] }
 
 const CATS: [string, string][] = [['cloud', 'Cloud'], ['containers', 'Containers'], ['infrastructure', 'Infrastructure'], ['data', 'Data'], ['image', 'Images']];
 const TILE: Record<string, string> = { filefreak: 'FF', 'aws-cli': 'AWS', 'azure-cli': 'Az', gcloud: 'GCP', bicep: 'Bcp', azcopy: 'Az→', kubectl: 'k8s', helm: 'Helm', terraform: 'TF', jq: 'jq', yq: 'yq' };
@@ -67,7 +67,7 @@ export default function Plugins() {
   const builtins = list.filter((p) => p.builtin);
 
   const row = (p: Plugin, big = false) => (
-    <PluginRow key={p.id} p={p} big={big} job={job(p.id)} admin={isAdmin}
+    <PluginRow key={p.id} p={p} big={big} job={job(p.id)} admin={isAdmin} needs={(p.requires ?? []).map((r) => list?.find((x) => x.id === r)).filter((x): x is Plugin => !!x && !x.isInstalled).map((x) => x.name)}
       onInstall={() => queueInstalls([p.id])} onRemove={() => void remove(p)} onLog={(j) => setLog(j)} />
   );
 
@@ -109,7 +109,7 @@ export default function Plugins() {
   );
 }
 
-function PluginRow({ p, big, job, admin, onInstall, onRemove, onLog }: { p: Plugin; big?: boolean; job?: Install; admin: boolean; onInstall: () => void; onRemove: () => void; onLog: (j: Install) => void }) {
+function PluginRow({ p, big, job, admin, needs = [], onInstall, onRemove, onLog }: { p: Plugin; big?: boolean; job?: Install; admin: boolean; needs?: string[]; onInstall: () => void; onRemove: () => void; onLog: (j: Install) => void }) {
   const busy = job && (job.state === 'queued' || job.state === 'installing');
   const failed = job?.state === 'failed' && !p.isInstalled;
   const users = p.calledBy ?? [];
@@ -128,7 +128,7 @@ function PluginRow({ p, big, job, admin, onInstall, onRemove, onLog }: { p: Plug
           {busy ? <span className="inline-flex items-center gap-1.5 text-run"><Spinner size={12} />{job!.state === 'queued' ? 'Waiting its turn' : 'Installing'}</span>
             : failed ? <span className="min-w-0 text-fail">Failed{lastLine ? `: ${lastLine}` : ''}</span>
             : p.isInstalled ? <span className="text-primary-hi">Installed{semver(p.version) ? ` v${semver(p.version)}` : ''}</span>
-            : <span className="text-fg-3">Not installed</span>}
+            : <span className="text-fg-3">Not installed{needs.length ? ` · installs ${needs.join(' and ')} first` : ''}</span>}
           {p.isInstalled && users.length > 0 && <span className="text-fg-3">Called by {users.length} pipeline{users.length === 1 ? '' : 's'}</span>}
           {big && <span className="text-fg-3">Signs in with <code className="font-mono text-fg-2">FILEFREAK_KEY</code>, set in Environment</span>}
           {job && (busy || failed) && <button type="button" onClick={() => onLog(job)} className="inline-flex items-center gap-1 text-fg-2 underline-offset-2 hover:text-fg hover:underline"><ScrollText className="size-3.5" />Log</button>}

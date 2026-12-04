@@ -6,6 +6,7 @@
  *   POST   /selfhost                    a new draft
  *   GET    /selfhost/:id                one draft, its estimate, and its deploy's run
  *   PUT    /selfhost/:id                save a step's answers
+ *   POST   /selfhost/:id/estimate       what answers not saved yet would cost (the Size and cost step, live)
  *   DELETE /selfhost/:id                discard a draft (not one with things in the cloud)
  *   GET    /selfhost/:id/profiles       the AWS CLI profiles on this host
  *   POST   /selfhost/:id/check          sign in, and ask IAM what it may do
@@ -33,7 +34,7 @@ import { APP_VERSION } from "../services/bundle.js";
 import { PIPELINES_DIR, PORT } from "../config/index.js";
 import EZPipelineController from "../controllers/EZPipelineController.js";
 import Logger from "../controllers/Logger.js";
-import { awsEstimate, SIZES, fargateMonthly, PRICES_AS_OF } from "../services/selfhost/prices.js";
+import { awsEstimate, awsFrom, FARGATE, SIZES, fargateMonthly, hoursPerMonth, PRICES_AS_OF } from "../services/selfhost/prices.js";
 import * as store from "../services/selfhost/store.js";
 import { imagePublic } from "../services/selfhost/image.js";
 import { DEPLOY_STEPS, IMAGE_SOURCE, deployYaml, permissionGroups, pipelineVars, policyStatement, removeYaml, resourceList, terraform } from "../services/selfhost/aws.js";
@@ -169,9 +170,11 @@ router.post("/selfhost/:id/move", async (req, res) => {
 router.get("/selfhost", authenticateToken, admin, (_req, res) => {
   try {
     res.json({
-      deploys: store.list().map((d) => ({ ...view(d), run: d.deploy ? runOf(d.deploy.buildId) : null })),
+      deploys: store.list().map((d) => ({ ...view(d), run: d.deploy ? runOf(d.deploy.buildId) : null, monthly: awsEstimate(d.config).total })),
       regions: store.REGIONS.map(([id, label]) => ({ id, label })),
-      sizes: SIZES.map((s) => ({ ...s, monthly: fargateMonthly(s.id) })),
+      sizes: SIZES.map((s) => ({ ...s, monthly: fargateMonthly(s.vcpu, s.gb) })),
+      fargate: FARGATE.map((f) => ({ vcpu: f.vcpu, memory: f.memory })),
+      from: awsFrom(),
       pricesAsOf: PRICES_AS_OF,
       dataBytes: null,
     });
@@ -195,6 +198,16 @@ router.put("/selfhost/:id", authenticateToken, admin, (req, res) => {
     const d = store.patch(store.load(String(req.params.id)), req.body ?? {}, encryptCredential);
     store.save(d);
     res.json(full(d));
+  } catch (e) { fail(res, e); }
+});
+
+// The estimate for answers as they stand on the page, before they are saved: the same checks
+// as saving, on a copy. A choice that is not allowed says why, and nothing is kept.
+router.post("/selfhost/:id/estimate", authenticateToken, admin, (req, res) => {
+  try {
+    const d = store.patch(structuredClone(store.load(String(req.params.id))), { config: req.body?.config ?? {} }, (x) => x);
+    const presets = SIZES.map((s) => ({ id: s.id, monthly: fargateMonthly(s.vcpu, s.gb, d.config.arch, hoursPerMonth(d.config.hours)) }));
+    res.json({ estimate: awsEstimate(d.config), presets, config: d.config });
   } catch (e) { fail(res, e); }
 });
 

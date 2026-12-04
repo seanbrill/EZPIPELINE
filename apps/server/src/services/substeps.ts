@@ -18,6 +18,7 @@
  * progress; its children are.
  */
 import { fieldWarnings } from "./pipelineFile.js";
+import { casesOf, deadCases, gateProblems, SPECIAL_TYPES } from "./gates.js";
 
 export type SubstepStatus = "pending" | "running" | "success" | "failed";
 
@@ -42,6 +43,8 @@ export interface StepLike {
   cwd?: unknown;
   env?: unknown;
   continueOnError?: unknown;
+  cases?: unknown;
+  otherwise?: unknown;
 }
 
 /**
@@ -65,11 +68,18 @@ export function validateSteps(steps: unknown, where = "steps", depth = 1, inside
     const label = typeof s.name === "string" && s.name.trim() ? `${at} ("${s.name}")` : at;
     if (inside.has(raw)) { out.push(`${label} ${LOOP}`); return; }
     if (typeof s.name !== "string" || !s.name.trim()) out.push(`${at} needs a name`);
-    const special = s.type === "approval" || s.type === "action";
+    const special = typeof s.type === "string" && SPECIAL_TYPES.has(s.type);
     const hasRun = typeof s.run === "string" && s.run.trim() !== "";
     const hasSteps = s.steps !== undefined;
     if (special && depth > 1) out.push(`${label}: a ${s.type} step can only be at the top level`);
-    if (special && hasSteps) out.push(`${label}: a ${s.type} step cannot have substeps`);
+    if (special && hasSteps) out.push(`${label}: a ${s.type} step cannot have substeps${s.type === "switch" ? "; its paths go under cases" : ""}`);
+    if (special && hasRun) out.push(`${label}: a ${s.type} step runs no command of its own`);
+    if (special) out.push(...gateProblems(s as Parameters<typeof gateProblems>[0], label));
+    if (s.type === "switch") {
+      const inner = new Set([...inside, raw]);
+      for (const [when, list] of Object.entries(casesOf(s as Parameters<typeof casesOf>[0]))) out.push(...validateSteps(list, `${at}.cases[${JSON.stringify(when)}]`, depth + 1, inner));
+      if (Array.isArray(s.otherwise)) out.push(...validateSteps(s.otherwise, `${at}.otherwise`, depth + 1, inner));
+    }
     if (!special && hasRun && hasSteps) out.push(`${label} has both run and steps; use one`);
     if (!special && !hasRun && !hasSteps) out.push(`${label} needs run or steps`);
     if (s.run !== undefined && typeof s.run !== "string") out.push(`${label}: run must be text`);
@@ -77,7 +87,16 @@ export function validateSteps(steps: unknown, where = "steps", depth = 1, inside
     if (s.env !== undefined && (typeof s.env !== "object" || s.env === null || Array.isArray(s.env))) out.push(`${label}: env must be a mapping`);
     if (hasSteps) out.push(...validateSteps(s.steps, `${at}.steps`, depth + 1, new Set([...inside, raw])));
   });
+  if (depth === 1) {
+    for (const d of deadCases(steps)) out.push(`${where}[${d.at}].cases[${JSON.stringify(d.when)}]: "${d.when}" is not one of ${d.choice}'s options, so this path never runs`);
+  }
   return out;
+}
+
+/** The children a step runs: its substeps, or a switch's paths. */
+export function childrenOf(s: StepLike): unknown[][] {
+  if (s.type === "switch") return [...Object.values(casesOf(s as Parameters<typeof casesOf>[0])), ...(Array.isArray(s.otherwise) ? [s.otherwise] : [])];
+  return Array.isArray(s.steps) ? [s.steps] : [];
 }
 
 const LOOP = "is a YAML alias to a step it is inside, so it would contain itself for ever; alias a step outside it, or copy the steps";
@@ -88,7 +107,7 @@ export function hasStepLoop(steps: unknown, inside: ReadonlySet<object> = new Se
   return steps.some((s) => {
     if (!s || typeof s !== "object" || Array.isArray(s)) return false;
     if (inside.has(s)) return true;
-    return hasStepLoop((s as StepLike).steps, new Set([...inside, s]));
+    return childrenOf(s as StepLike).some((list) => hasStepLoop(list, new Set([...inside, s])));
   });
 }
 
@@ -262,10 +281,10 @@ export function checkPipelineYaml(content: string, parseDocument: (src: string) 
   if (!js.id) out.push({ line: 1, message: "id is missing" });
   if (!js.appName) out.push({ line: 1, message: "appName is missing" });
   for (const p of validateSteps(js.steps)) {
-    // "steps[2].steps[0] (…)" → ["steps", 2, "steps", 0]
-    const where = p.split(/[ :]/)[0];
+    // "steps[2].steps[0] (…)" → ["steps", 2, "steps", 0]; "steps[5].cases[\"Drop only\"][0]" → […, "cases", "Drop only", 0]
+    const where = /^steps(?:\[\d+\]|\[(?:"(?:[^"\\]|\\.)*")\]|\.[A-Za-z_]+)*/.exec(p)?.[0] ?? "steps";
     const parts: (string | number)[] = [];
-    for (const m of where.matchAll(/([A-Za-z_]+)|\[(\d+)\]/g)) parts.push(m[1] ?? Number(m[2]));
+    for (const m of where.matchAll(/([A-Za-z_]+)|\[(\d+)\]|\[("(?:[^"\\]|\\.)*")\]/g)) parts.push(m[1] ?? (m[2] !== undefined ? Number(m[2]) : JSON.parse(m[3])));
     let node: any = null;
     for (let n = parts.length; n > 0 && !node; n--) node = doc.getIn(parts.slice(0, n), true);
     out.push({ line: lineAt(node?.range?.[0]), message: p });

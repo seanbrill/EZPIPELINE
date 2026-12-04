@@ -8,6 +8,7 @@
  */
 import { Check, Minus, ShieldAlert, X } from 'lucide-react';
 import type { BuildHistoryEntry, RunStep } from '../../types/build';
+import { isGate } from './gates';
 import { Badge } from '../ui/Badge';
 import type { Tone } from '../ui/Badge';
 import { cx } from '../ui/cx';
@@ -38,7 +39,7 @@ export function runState(b: Pick<BuildHistoryEntry, 'status' | 'steps'>): RunSta
 export function stepState(s: RunStep, run?: Pick<BuildHistoryEntry, 'status' | 'activeStep'>): StepState {
   // A gate the run is parked on is not "waiting" or "running": it is waiting on you.
   // The server marks it running while it waits, so this comes before the status.
-  if (run?.status === 'paused' && s.type === 'approval' && s.status !== 'success' && (run.activeStep === s.name || !run.activeStep)) return 'approval';
+  if (run?.status === 'paused' && isGate(s.type) && s.status !== 'success' && (run.activeStep === s.name || !run.activeStep)) return 'approval';
   // A step still marked running in a run that has ended is where it stopped (the
   // server went down under it, or it was cancelled): it is not running any more.
   if (s.status === 'running' && run && ['success', 'failed', 'error', 'aborted'].includes(run.status)) return run.status === 'aborted' ? 'aborted' : 'failed';
@@ -56,7 +57,7 @@ export function stepState(s: RunStep, run?: Pick<BuildHistoryEntry, 'status' | '
       return 'skipped';
     default:
       // A gate the run is parked on is not "waiting", it is waiting on you.
-      if (run?.status === 'paused' && s.type === 'approval' && (run.activeStep === s.name || !run.activeStep)) return 'approval';
+      if (run?.status === 'paused' && isGate(s.type) && (run.activeStep === s.name || !run.activeStep)) return 'approval';
       return 'waiting';
   }
 }

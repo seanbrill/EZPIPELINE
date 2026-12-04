@@ -24,6 +24,9 @@ export interface RunOptions {
   triggerLabel?: string | null,
   /** The commit this run is expected to build, when the trigger knows it (a git watch). */
   commitSha?: string,
+  /** The repository and branch a watch saw move, over the pipeline's own `repository:`. */
+  repoUrl?: string,
+  branch?: string,
   /**
    * Variables for THIS RUN ONLY, above every file-based layer.
    *
@@ -41,7 +44,7 @@ export interface RunOptions {
 }
 
 export class ApprovalError extends Error {
-  constructor(public code: "not_found" | "not_paused", message: string) {
+  constructor(public code: "not_found" | "not_paused" | "wrong_answer", message: string) {
     super(message);
   }
 }
@@ -61,6 +64,19 @@ export interface EZPIPELINEYAML {
   filePath?: string; // Added for frontend management
   /** A run needs confirming: the run route refuses one that is not confirmed. */
   requireConfirmation?: boolean;
+  /** Its repository (2.2.0): steps get EZP_REPO_URL and EZP_REPO_BRANCH; a watch starts from it. */
+  repository?: { url: string; branch?: string };
+  /** What it takes to start a run (2.2.0, f190 E3; services/pipelineFile.ts safetyOf). */
+  safety?: Safety;
+}
+
+export interface Safety {
+  /** person: only someone pressing Run in the app; never a token, an agent, the assistant, a watch or a schedule. */
+  startedBy?: "anyone" | "person";
+  /** Checked just before it starts, in this order. */
+  verify?: Array<"authenticator" | "passkey">;
+  /** A phrase to type before it starts. */
+  typeToConfirm?: string;
 }
 
 export interface KubernetesConfig {
@@ -283,8 +299,18 @@ import { SubstepTracker, hasStepLoop, validateSteps } from "../services/substeps
 import { readEnv } from "../services/EnvLayers.js";
 import { inheritedEnv } from "../services/serverEnv.js";
 import { CommandFailed, exitMeaning, failureLines, failureSummary, startMeaning, variablesInTrouble } from "../services/stepFailure.js";
+import { answerEnv, answersOf, choiceOptions, confirmPhrase, fill, gateInfo, isPersonGate, phraseMatches, pickPath, stepId } from "../services/gates.js";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+/** EZP_REPO_URL and EZP_REPO_BRANCH (2.2.0): what a watch saw move, else the pipeline's `repository:`. */
+export function repoEnv(pipeline: Pick<EZPIPELINEYAML, "repository">, options: Pick<RunOptions, "repoUrl" | "branch">): Record<string, string> {
+  const url = options.repoUrl || pipeline.repository?.url;
+  if (!url) return {};
+  const fromWatch = !!options.repoUrl && options.repoUrl !== pipeline.repository?.url;
+  const branch = options.branch || (fromWatch ? undefined : pipeline.repository?.branch);
+  return branch ? { EZP_REPO_URL: url, EZP_REPO_BRANCH: branch } : { EZP_REPO_URL: url };
+}
 const PROJECT_ROOT = path.resolve(__dirname, "../../"); // apps/server root
 
 export default class EZPipelineController extends EventEmitter {
@@ -361,7 +387,7 @@ export default class EZPipelineController extends EventEmitter {
 
       if (pipeline) {
         pipeline.steps.forEach(step => {
-          if (step.type === 'approval') return;
+          if (isPersonGate(step.type)) return;
           const stepTime = timings[step.name];
           if (stepTime && typeof stepTime.duration === 'number') {
             totalDuration += stepTime.duration;
@@ -485,13 +511,16 @@ export default class EZPipelineController extends EventEmitter {
             // gate that takes exactly as long as somebody is away from their
             // desk. Dropped here rather than on the client so there is one
             // place that decides it.
-            estimatedDuration: s.type === 'approval'
+            estimatedDuration: isPersonGate(s.type)
               ? undefined
               : estimates.get(b.target)?.get(s.name),
             startedAt: typeof timings[s.name]?.start === "number" ? timings[s.name].start : undefined,
             // A failed step's exit code, what it means, its last lines and any unset variables.
             failure: timings[s.name]?.failure,
             continueOnError: s.continueOnError || undefined,
+            // What a gate asks, and a switch's paths with the one this run took (2.2.0, f189).
+            gate: gateInfo(s as any, pipeline.appName),
+            path: typeof timings[s.name]?.path === 'string' ? timings[s.name].path : undefined,
           };
         }) : Object.entries(timings).map(([name, t]: [string, any]) => ({
           // ITS PIPELINE IS GONE (deleted, or a one-off target), but the run
@@ -1497,6 +1526,11 @@ export default class EZPipelineController extends EventEmitter {
       }
     };
 
+    // Choices answered so far (a resumed run reads them back): for a switch, and as EZP_ANSWER_*.
+    const answers = (() => {
+      try { const raw = this.buildService.getBuild(build.id)?.approvals; return answersOf(raw ? JSON.parse(raw) : []); } catch { return {}; }
+    })();
+
     // Main Pipeline Magic
     for (let i = 0; i < pipeline.steps.length; i++) {
       const currentStep = pipeline.steps[i];
@@ -1599,6 +1633,9 @@ export default class EZPipelineController extends EventEmitter {
           TARGET_NAME: pipeline.id, // Legacy support, aliased to ID
           BUILD_ID: build.id.toString(),
           ...(expectedSha ? { EZP_COMMIT_SHA: expectedSha } : {}),
+          ...repoEnv(pipeline, options),
+          // A choice's answer, for the steps after it (services/gates.ts).
+          ...answerEnv(answers),
           // Force headless/non-interactive mode for all commands
           GIT_TERMINAL_PROMPT: '0',           // Disable Git interactive prompts
           GIT_ASKPASS: 'echo',                // Prevent Git credential helper dialogs
@@ -1625,6 +1662,58 @@ export default class EZPipelineController extends EventEmitter {
             this.buildService.updateBuild(build.id, { stepTimings: build.stepTimings });
           }
           continue;
+        }
+
+        // A SWITCH runs one of its paths (2.2.0, f188 ④): the case its value equals, else otherwise.
+        // The path's steps run as this step's substeps, so the block and the log show them like any.
+        if (currentStep.type === 'switch') {
+          const value = fill(String((currentStep as any).value ?? ''), answers, envVars);
+          const path = pickPath(currentStep as any, value);
+          const said = value.trim() ? `"${value.trim()}"` : 'nothing';
+          if (path.stop) {
+            build.stepTimings[currentStep.name] = { ...build.stepTimings[currentStep.name], path: 'otherwise' } as any;
+            this.buildService.updateBuild(build.id, { stepTimings: build.stepTimings });
+            throw new Error(`${currentStep.name}: no path for ${said}, and otherwise stops the run.`);
+          }
+          buildLogger.info(`\n🔀 ${currentStep.name}: the value is ${said}, so it takes ${path.taken === 'otherwise' ? 'otherwise' : `the path "${path.taken}"`}${path.steps.length ? '' : ', which has no steps'}.`);
+          build.stepTimings[currentStep.name] = { ...build.stepTimings[currentStep.name], path: path.taken } as any;
+          this.buildService.updateBuild(build.id, { stepTimings: build.stepTimings });
+          const taken = { ...currentStep, steps: path.steps as Step[] } as Step;
+          if (taken.steps!.length) {
+            substeps.beginStep(i, taken);
+            try {
+              await runTree(taken, String(i + 1), currentCwd, envVars, currentStep.shell);
+              substeps.endStep(true);
+            } catch (e) {
+              substeps.endStep(false);
+              throw e;
+            }
+          }
+          if (build.stepTimings && build.stepTimings[currentStep.name]) {
+            const end = new Date().getTime();
+            Object.assign(build.stepTimings[currentStep.name], { end, duration: end - build.stepTimings[currentStep.name].start, status: 'success' });
+            this.buildService.updateBuild(build.id, { stepTimings: build.stepTimings });
+          }
+          continue;
+        }
+
+        // A PERSON ANSWERS: the run pauses here, as at an approval, until they do (passGate).
+        if (isPersonGate(currentStep.type) && currentStep.type !== 'approval') {
+          const asks: Record<string, string> = {
+            confirm: `someone to type "${confirmPhrase(currentStep as any, pipeline.appName)}"`,
+            choice: `someone to choose: ${choiceOptions(currentStep as any).map((o) => o.label).join(' | ')}`,
+            mfa: 'a code from the authenticator app of the person answering',
+            passkey: 'the passkey of the person answering',
+          };
+          buildLogger.info(`\n🔔 '${currentStep.name}' waits for ${asks[currentStep.type as string]}.`);
+          if (build.stepTimings && build.stepTimings[currentStep.name]) {
+            build.stepTimings[currentStep.name].status = 'pending';
+            this.buildService.updateBuild(build.id, { stepTimings: build.stepTimings, status: 'paused' });
+          }
+          fs.writeFileSync(metaFilePath, JSON.stringify(build, null, 2));
+          this.emit("build_paused", build);
+          // Never passed by itself: a watch's "gates approve themselves" is for approvals alone.
+          return;
         }
 
         // Check for special step types
@@ -1974,7 +2063,65 @@ export default class EZPipelineController extends EventEmitter {
     }
     const approval = { step: gate.name, by: by.username, userId: by.userId, at: new Date().toISOString(), auto: !!by.auto };
     this.buildService.addApproval(buildId, approval);
+    this.resumeAfterGate(buildData, pipeline, approval);
+  }
 
+  /**
+   * Answer the gate a paused build waits at (2.2.0, services/gates.ts): a phrase typed, an option
+   * chosen, or a code or passkey the route has already checked for this person. Refuses an answer
+   * to a gate the run is not at, so a page left open on an older gate cannot answer this one.
+   */
+  public async answerGate(buildId: string, by: { username: string; userId: number }, input: { step: string; answer?: string; verified?: "mfa" | "passkey" }): Promise<{ stopped: boolean }> {
+    const buildData = this.buildService.getBuild(buildId);
+    if (!buildData) throw new ApprovalError("not_found", "No such build.");
+    const pipeline = this.targets.find(t => t.id === buildData.target);
+    if (!pipeline) throw new ApprovalError("not_found", "That build's pipeline no longer exists.");
+    const gate = pipeline.steps.find(s => s.name === buildData.active_step);
+    if (buildData.status !== 'paused' || !gate || !isPersonGate(gate.type) || gate.type === 'approval' || gate.name !== input.step) {
+      throw new ApprovalError("not_paused", `This run is not waiting at ${input.step}.`);
+    }
+    const record: Record<string, unknown> & { step: string; by: string; userId: number; at: string; auto: boolean } =
+      { step: gate.name, by: by.username, userId: by.userId, at: new Date().toISOString(), auto: false, kind: gate.type };
+    let stop = false;
+    if (gate.type === 'confirm') {
+      if (!phraseMatches(input.answer, confirmPhrase(gate as any, pipeline.appName))) throw new ApprovalError("wrong_answer", "That is not the phrase. Type it as it is shown.");
+    } else if (gate.type === 'choice') {
+      const option = choiceOptions(gate as any).find((o) => o.label === String(input.answer ?? '').trim());
+      if (!option) throw new ApprovalError("wrong_answer", "That is not one of its options.");
+      Object.assign(record, { id: stepId(gate as any), answer: option.label });
+      stop = option.stop;
+    } else if (input.verified !== gate.type) {
+      throw new ApprovalError("wrong_answer", gate.type === 'mfa' ? "That code is not right." : "The passkey did not check out.");
+    }
+    if (!this.buildService.claimPaused(buildId)) throw new ApprovalError("not_paused", "Someone answered it already.");
+    this.buildService.addApproval(buildId, record);
+    const said = gate.type === 'choice' ? `chose "${record.answer}"` : gate.type === 'confirm' ? 'typed the phrase' : gate.type === 'mfa' ? 'gave their authenticator code' : 'verified with their passkey';
+    this.gateLine(buildData, pipeline, gate.name, `✅ ${by.username} ${said} at '${gate.name}'.`, 'info');
+
+    if (stop) {
+      // Stopped by that person, not failed: the run ends here, said so (f189 ②).
+      this.gateLine(buildData, pipeline, gate.name, `⏹️ The run stops here: ${by.username} chose "${record.answer}".`, 'warn');
+      const timings = buildData.step_timings ? JSON.parse(buildData.step_timings) : {};
+      if (timings[gate.name]) Object.assign(timings[gate.name], { status: 'aborted', end: Date.now() });
+      this.buildService.updateBuild(buildId, { stepTimings: timings } as any);
+      const live = this.builds.find((b) => b.id === buildId);
+      if (live) live.stepTimings = timings;
+      await this.abort(buildId);
+      return { stopped: true };
+    }
+    this.resumeAfterGate(buildData, pipeline, record);
+    return { stopped: false };
+  }
+
+  /** A line in a paused run's log, from outside the run (it is not running to log it). */
+  private gateLine(buildData: any, pipeline: EZPIPELINEYAML, stepName: string, text: string, level: 'info' | 'warn') {
+    const stepIndex = pipeline.steps.findIndex((s) => s.name === stepName);
+    this.buildService.log(buildData.id, text, stepIndex, "system", null, level);
+    this.logger.buildLine({ buildId: buildData.id, pipelineId: buildData.target, stepIndex, substep: null, stream: "system", level, text });
+  }
+
+  /** The gate is passed: mark it, and run on from the next step (or finish). */
+  private resumeAfterGate(buildData: any, pipeline: EZPIPELINEYAML, approval: Record<string, unknown>) {
     // Construct Build Object
     const build: Build = {
       id: buildData.id,

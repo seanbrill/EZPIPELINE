@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  ArrowLeft, ArrowRight, Box, Check, CircleAlert, Copy, Database, Download, ExternalLink, FileArchive, Globe, Info, Lock,
+  ArrowDown, ArrowLeft, ArrowRight, Bell, Box, Check, CircleAlert, Clock, Copy, Cpu, Database, Download, ExternalLink, FileArchive, Globe, Info, Lock,
   RefreshCw, Server, Square, Trash2, TriangleAlert, Upload, X,
 } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
@@ -35,7 +35,14 @@ interface Group { id: string; label: string; actions: string[]; denied: string[]
 interface Draft {
   id: string; cloud: 'aws'; step: number; by: { id: number; username: string };
   connect: { mode: 'profile' | 'keys'; profile: string; accessKeyId: string; hasSecret: boolean; identity: { arn: string; account: string; name: string } | null; checked: { at: string; groups: Group[]; note: string | null; error: string | null } | null };
-  config: { name: string; region: string; adminEmail: string; size: Size; storageGb: number; address: 'lb' | 'domain'; domain: string; staticIp: boolean };
+  config: {
+    name: string; region: string; adminEmail: string;
+    /** A preset, or custom: vcpu and memoryGb are what is deployed. */
+    size: Size | 'custom'; vcpu: number; memoryGb: number; arch: 'x86' | 'arm';
+    hours: { mode: 'always' | 'weekdays' | 'custom'; days: number[]; from: number; to: number; tz: string };
+    storageGb: number; logDays: 7 | 30 | 90; budget: { on: boolean; usd: number | null };
+    address: 'lb' | 'domain'; domain: string; staticIp: boolean;
+  };
   data: { mode: 'fresh' | 'move' | 'bundle'; bundleFile: string; hasPass: boolean; history: 'none' | 'last50' | 'all'; pauseHere: boolean };
   deploy: null | {
     pipelineId: string; removePipelineId: string; buildId: string | null; startedAt: string; lbDns: string | null;
@@ -45,14 +52,23 @@ interface Draft {
 }
 interface RunStep { name: string; status: string; durationMs: number | null; startedAt: string | null; failure: { exitCode: number | null; meaning: string | null; lastLines: string[] } | null }
 interface Run { id: string; number: number; status: string; startedAt: string; endedAt: string | null; error: string | null; steps: RunStep[] }
+interface Saving { id: string; label: string; saving: number; applied: boolean; patch: Record<string, unknown> }
+interface Estimate { lines: { label: string; monthly: number }[]; total: number; yearly: number; note: string; savings: Saving[]; budgetSuggested: number }
 interface Full {
-  draft: Draft; estimate: { lines: { label: string; monthly: number }[]; total: number; note: string }; missing: string[];
+  draft: Draft; estimate: Estimate; missing: string[];
   run: Run | null; removeRun: { id: string; status: string; started_at: string; ended_at: string | null; error: string | null } | null; steps: string[];
 }
-interface Meta { regions: { id: string; label: string }[]; sizes: { id: Size; vcpu: number; gb: number; fits: string; monthly: number }[] }
+interface Meta {
+  regions: { id: string; label: string }[];
+  sizes: { id: Size; name: string; vcpu: number; gb: number; fits: string; monthly: number }[];
+  /** What Fargate runs together: memory in GB for each vCPU. */
+  fargate: { vcpu: number; memory: number[] }[];
+  /** The cheapest a deploy can be, a month. */
+  from: number;
+}
 interface Review extends Full { resources: { label: string; value: string }[]; terraform: string; lines: number; blockers: string[]; image: { ref: string; ok: boolean; reason: string | null } }
 
-const STEPS = [['Choose a cloud', 'Where it runs'], ['Connect', 'Sign in and check permissions'], ['Configure', 'Size, storage and address'], ['Your data', 'Start empty or bring data'], ['Review', 'What gets made, and the cost'], ['Deploy', 'Runs on this server'], ['Done', 'Where it lives']] as const;
+const STEPS = [['Choose a cloud', 'Where it runs'], ['Connect', 'Sign in and check permissions'], ['Size and cost', 'Size, hours, storage, address'], ['Your data', 'Start empty or bring data'], ['Review', 'What gets made, and the cost'], ['Deploy', 'Runs on this server'], ['Done', 'Where it lives']] as const;
 const errText = (e: unknown) => (e instanceof ApiError ? e.message : 'Could not reach the server.');
 const money = (n: number) => `$${n.toFixed(2)}`;
 const dur = (ms: number | null) => (ms == null ? '' : ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))}s` : `${Math.floor(ms / 60_000)}m ${String(Math.round((ms % 60_000) / 1000)).padStart(2, '0')}s`);
@@ -96,15 +112,21 @@ function Wizard() {
     return () => { live = false; };
   }, [id, nav]);
 
-  const load = useCallback(async (first = false) => {
+  const load = useCallback(async () => {
     if (!id) return;
-    try {
-      const f = await api<Full>(`/selfhost/${id}`);
-      setFull(f);
-      if (first) setStep(f.draft.deploy?.finished ? 7 : f.draft.deploy ? (f.run?.status === 'success' && f.draft.deploy.moved ? 7 : 6) : Math.min(5, f.draft.step));
-    } catch (e) { setErr(errText(e)); }
+    try { setFull(await api<Full>(`/selfhost/${id}`)); } catch (e) { setErr(errText(e)); }
   }, [id]);
-  useEffect(() => { void load(true); }, [load]);
+  // First open: the draft, and the step it got to.
+  useEffect(() => {
+    if (!id) return;
+    let live = true;
+    api<Full>(`/selfhost/${id}`).then((f) => {
+      if (!live) return;
+      setFull(f);
+      setStep(f.draft.deploy?.finished ? 7 : f.draft.deploy ? (f.run?.status === 'success' && f.draft.deploy.moved ? 7 : 6) : Math.min(5, f.draft.step));
+    }).catch((e) => { if (live) setErr(errText(e)); });
+    return () => { live = false; };
+  }, [id]);
 
   // While the deploy runs, its steps are read every few seconds.
   const live = running(full?.run ?? null);
@@ -125,11 +147,10 @@ function Wizard() {
   if (!full || !meta) return <BootSplash label="Opening the wizard…" />;
 
   const d = full.draft;
-  const size = meta.sizes.find((s) => s.id === d.config.size);
   const summaries = [
     d.step > 1 ? 'AWS · Fargate + EFS' : null,
     d.connect.identity ? `${d.connect.identity.name} · ${d.connect.identity.account}` : null,
-    d.step > 3 && size ? `${size.vcpu} vCPU · ${size.gb} GB · ${d.config.region}` : null,
+    d.step > 3 ? `${d.config.vcpu} vCPU · ${d.config.memoryGb} GB · ≈ $${Math.round(full.estimate.total)}/mo` : null,
     d.step > 4 ? (d.data.mode === 'move' ? 'Move this instance' : d.data.mode === 'bundle' ? 'From a bundle' : 'Start fresh') : null,
     d.step > 5 ? `≈ $${Math.round(full.estimate.total)}/month estimate` : null,
     full.run ? (live ? `${full.run.steps.find((s) => s.status === 'running')?.name ?? 'Starting'}` : full.run.status === 'success' ? 'Deployed' : full.run.status === 'aborted' ? 'Cancelled' : 'Stopped') : null,
@@ -138,7 +159,7 @@ function Wizard() {
   const at = d.deploy ? 7 : Math.max(d.step, step);
 
   let body: ReactNode;
-  if (step === 1) body = <Choose onNext={() => void save({ step: 2 }).then(() => go(2))} onCancel={() => nav('/settings/self-hosting')} />;
+  if (step === 1) body = <Choose from={meta.from} onNext={() => void save({ step: 2 }).then(() => go(2))} onCancel={() => nav('/settings/self-hosting')} />;
   else if (step === 2) body = <Connect full={full} setFull={setFull} save={save} onBack={() => go(1)} onNext={() => void save({ step: 3 }).then(() => go(3))} />;
   else if (step === 3) body = <Configure full={full} meta={meta} save={save} onBack={() => go(2)} onNext={() => go(4)} />;
   else if (step === 4) body = <YourData full={full} setFull={setFull} save={save} onBack={() => go(3)} onNext={() => go(5)} />;
@@ -243,7 +264,7 @@ function Pick({ on, onPick, disabled, children, className }: { on: boolean; onPi
 /* ---------------------------------------------------------------- 1 · choose */
 
 interface Plugin { id: string; isInstalled: boolean; version?: string }
-function Choose({ onNext, onCancel }: { onNext: () => void; onCancel: () => void }) {
+function Choose({ from, onNext, onCancel }: { from: number; onNext: () => void; onCancel: () => void }) {
   const [plugins, setPlugins] = useState<Plugin[] | null>(null);
   useEffect(() => { api<{ plugins: Plugin[] }>('/plugins').then((r) => setPlugins(r.plugins)).catch(() => setPlugins([])); }, []);
   const p = (id: string) => plugins?.find((x) => x.id === id);
@@ -254,11 +275,12 @@ function Choose({ onNext, onCancel }: { onNext: () => void; onCancel: () => void
       ? <span className="inline-flex items-center gap-1 rounded-full border border-primary-line px-2 py-0.5 text-[11.5px] text-primary-hi"><Check className="size-3" />{name}{x.version ? ` ${x.version}` : ''}</span>
       : <Link to="/settings/plugins" className="inline-flex items-center gap-1 rounded-full border border-warn-line bg-warn-soft px-2 py-0.5 text-[11.5px] text-warn">{name} not installed · install</Link>;
   };
-  const cloud = (tag: string, name: string, stack: string, points: string[], foot: ReactNode, on: boolean, soon?: boolean) => (
+  const cloud = (tag: string, name: string, stack: string, points: string[], foot: ReactNode, on: boolean, soon?: boolean, cost?: ReactNode) => (
     <Pick on={on} onPick={() => {}} disabled={soon}>
       <span className={cx('inline-grid h-9 min-w-9 place-items-center rounded-box border border-line-2 px-2 font-mono text-[12px] font-semibold', tag === 'AWS' ? 'text-warn' : tag === 'Azure' ? 'text-info' : 'text-primary-hi')}>{tag}</span>
       <div className="mt-4 text-[16px] font-semibold">{name}</div>
       <div className="font-mono text-[12px] text-fg-3">{stack}</div>
+      {cost}
       <ul className="mt-4 flex flex-col gap-1.5 border-t border-line pt-4 text-[13px] text-fg-2">{points.map((x) => <li key={x}>· {x}</li>)}</ul>
       <div className="mt-4 flex flex-wrap gap-1.5">{foot}</div>
     </Pick>
@@ -268,8 +290,9 @@ function Choose({ onNext, onCancel }: { onNext: () => void; onCancel: () => void
       lede="Pick a cloud you already have an account with. Everything is created in that account, under your name, where you can see and remove it."
       footer={<><Button variant="ghost" onClick={onCancel}>Cancel</Button><Hint>Next: sign in to AWS</Hint><NextBtn onClick={onNext}>Continue with AWS</NextBtn></>}>
       <div className="grid gap-4 md:grid-cols-3" role="radiogroup" aria-label="Cloud">
-        {cloud('AWS', 'Amazon Web Services', 'ECS Fargate + EFS', ['1 Fargate task, always on', 'EFS volume, encrypted at rest', 'HTTPS with an ACM certificate', 'Built with Terraform'],
-          <>{tool('aws-cli', 'AWS CLI plugin')}{tool('terraform', 'Terraform')}{tool('docker', 'Docker')}</>, true)}
+        {cloud('AWS', 'Amazon Web Services', 'ECS Fargate + EFS', ['1 Fargate task, always on or on your hours', 'EFS volume, encrypted at rest', 'HTTPS with an ACM certificate', 'Built with Terraform'],
+          <>{tool('aws-cli', 'AWS CLI plugin')}{tool('terraform', 'Terraform')}{tool('docker', 'Docker')}</>, true, false,
+          <div className="mt-2 text-[13px]"><span className="font-mono text-fg">from ≈ ${Math.round(from)}</span> <span className="text-fg-3">a month · you size it next</span></div>)}
         {cloud('Azure', 'Microsoft Azure', 'Container Apps + Azure Files', ['1 replica, minimum and maximum', 'Azure Files share over NFS', 'Managed HTTPS certificate', 'Built with Bicep'],
           <span className="text-[12px] text-fg-3">Comes after AWS, in the same wizard.</span>, false, true)}
         {cloud('GCP', 'Google Cloud', 'Cloud Run + mounted volume', ['1 instance, max instances 1', 'Filestore volume over NFS', 'Managed HTTPS certificate', 'Built with Terraform'],
@@ -414,67 +437,236 @@ function Who({ d, hours }: { d: Draft; hours: number | null }) {
   );
 }
 
-/* ---------------------------------------------------------------- 3 · configure */
+/* ---------------------------------------------------------------- 3 · size and cost */
+
+type Config = Draft['config'];
+const DAYS = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [0, 'Sun']] as const;
+const browserTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; } };
+const ZONES: string[] = (() => { try { return (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.('timeZone') ?? []; } catch { return []; } })();
+/** What the estimate is worked out from: the answers that cost something. */
+const costed = (c: Config) => ({ region: c.region, size: c.size, vcpu: c.vcpu, memoryGb: c.memoryGb, arch: c.arch, hours: c.hours, storageGb: c.storageGb, logDays: c.logDays, address: c.address, budget: c.budget });
 
 function Configure({ full, meta, save, onBack, onNext }: { full: Full; meta: Meta; save: (p: Record<string, unknown>) => Promise<Full>; onBack: () => void; onNext: () => void }) {
   const d = full.draft;
-  const [c, setC] = useState(d.config);
+  const [c, setC] = useState<Config>(d.config);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [est, setEst] = useState<{ estimate: Estimate; presets: { id: Size; monthly: number }[] }>({ estimate: full.estimate, presets: meta.sizes.map((s) => ({ id: s.id, monthly: s.monthly })) });
+  const [estErr, setEstErr] = useState<string | null>(null);
   const fixed = !!d.deploy;
+
+  // The estimate follows every choice: the server works it out from the answers on the page.
+  const ask = JSON.stringify(costed(c));
+  useEffect(() => {
+    let live = true;
+    const t = window.setTimeout(() => {
+      api<{ estimate: Estimate; presets: { id: Size; monthly: number }[] }>(`/selfhost/${d.id}/estimate`, { body: { config: JSON.parse(ask) } })
+        .then((r) => { if (live) { setEst(r); setEstErr(null); } })
+        .catch((e) => { if (live) setEstErr(errText(e)); });
+    }, 150);
+    return () => { live = false; clearTimeout(t); };
+  }, [ask, d.id]);
+
+  const set = (p: Partial<Config>) => setC((x) => ({ ...x, ...p }));
+  const sizeOf = (vcpu: number, gb: number): Config['size'] => meta.sizes.find((s) => s.vcpu === vcpu && s.gb === gb)?.id ?? 'custom';
+  const memFor = (vcpu: number) => meta.fargate.find((f) => f.vcpu === vcpu)?.memory ?? [];
+  const pickVcpu = (vcpu: number) => {
+    const m = memFor(vcpu);
+    // The memory kept if it is allowed with the new vCPU; else the nearest it allows.
+    const gb = m.includes(c.memoryGb) ? c.memoryGb : m.reduce((a, b) => (Math.abs(b - c.memoryGb) < Math.abs(a - c.memoryGb) ? b : a), m[0]);
+    set({ vcpu, memoryGb: gb, size: sizeOf(vcpu, gb) });
+  };
+  const setHours = (p: Partial<Config['hours']>) => set({ hours: { ...c.hours, ...(c.hours.mode === 'always' && c.hours.tz === 'UTC' ? { tz: browserTz() } : {}), ...p } });
+  const apply = (s: Saving) => {
+    const p = s.patch as Partial<Config> & { hours?: Partial<Config['hours']> };
+    if (p.hours) setHours({ ...p.hours, ...(p.hours.mode === 'weekdays' ? { days: [1, 2, 3, 4, 5], from: 7, to: 19 } : {}) });
+    else if (p.vcpu !== undefined && p.memoryGb !== undefined) set({ vcpu: p.vcpu, memoryGb: p.memoryGb, size: sizeOf(p.vcpu, p.memoryGb) });
+    else set(p as Partial<Config>);
+  };
   const next = async () => {
     setBusy(true); setErr(null);
     try { await save({ config: c, step: 4 }); onNext(); } catch (e) { setErr(errText(e)); } finally { setBusy(false); }
   };
+
+  const e = est.estimate;
+  const presetPrice = (id: Size) => est.presets.find((p) => p.id === id)?.monthly;
+  const memory = memFor(c.vcpu);
+  const hoursSaving = e.savings.find((s) => s.id === 'hours' && !s.applied);
+  const custom = c.hours.mode === 'custom';
+  const budgetUsd = c.budget.usd ?? e.budgetSuggested;
+
   return (
-    <StepPage step={3} kicker="AWS" title="Configure the new instance" lede={fixed ? 'Size, storage and address change on the next deploy. Name and region are fixed now it is deployed.' : 'Size and storage can change later in Self-hosting. Name and region are fixed once it is deployed.'}
-      footer={<><Back onClick={onBack} /><Hint>Next: what the new instance starts with</Hint><NextBtn loading={busy} onClick={() => void next()}>Continue</NextBtn></>}>
+    <StepPage step={3} kicker="AWS" title="Size and cost" wide
+      lede={fixed ? 'Size, hours, storage and address change on the next deploy. Name and region are fixed now it is deployed.' : 'Pipeline steps run inside this container, so size it for your biggest build. The estimate follows every choice.'}
+      footer={<><Back onClick={onBack} /><Hint>≈ {money(e.total)} a month · next: what the new instance starts with</Hint><NextBtn loading={busy} onClick={() => void next()}>Continue</NextBtn></>}>
       {err && <Banner tone="fail" className="mb-4">{err}</Banner>}
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Name" hint={`Prefix for every resource: ${c.name}-svc, ${c.name}-data`}><Input mono disabled={fixed} value={c.name} onChange={(e) => setC({ ...c, name: e.target.value.toLowerCase() })} /></Field>
-        <Field label="Region" hint="Everything goes in this one region">
-          <Select disabled={fixed} value={c.region} onChange={(e) => setC({ ...c, region: e.target.value })}>{meta.regions.map((r) => <option key={r.id} value={r.id}>{r.id} · {r.label}</option>)}</Select>
-        </Field>
-        <Field label="Admin email" hint="Where certificate notices go, and the admin's email when it starts fresh" className="sm:col-span-2"><Input type="email" value={c.adminEmail} onChange={(e) => setC({ ...c, adminEmail: e.target.value })} /></Field>
-      </div>
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
+        <div className="flex min-w-0 flex-col gap-4">
+          <Section icon={<Server className="size-4" />} title="Name and region">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Name" hint={`Prefix for every resource: ${c.name}-svc, ${c.name}-data`}><Input mono disabled={fixed} value={c.name} onChange={(ev) => set({ name: ev.target.value.toLowerCase() })} /></Field>
+              <Field label="Region" hint="Everything goes in this one region">
+                <Select disabled={fixed} value={c.region} onChange={(ev) => set({ region: ev.target.value })}>{meta.regions.map((r) => <option key={r.id} value={r.id}>{r.id} · {r.label}</option>)}</Select>
+              </Field>
+              <Field label="Admin email" hint="Certificate notices and the budget alert go here, and it is the admin's email when it starts fresh" className="sm:col-span-2"><Input type="email" value={c.adminEmail} onChange={(ev) => set({ adminEmail: ev.target.value })} /></Field>
+            </div>
+          </Section>
 
-      <h2 className="mt-7 text-[15px] font-semibold">Size</h2>
-      <p className="text-[13px] text-fg-3">Pipeline steps run inside this container, so size it for your biggest build. Prices are Fargate only.</p>
-      <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4" role="radiogroup" aria-label="Size">
-        {meta.sizes.map((s) => (
-          <Pick key={s.id} on={c.size === s.id} onPick={() => setC({ ...c, size: s.id })}>
-            <div className="pr-6 text-[14px] font-medium">{s.vcpu} vCPU · {s.gb} GB</div>
-            <div className="text-[12.5px] text-fg-3">{s.fits}</div>
-            <div className="mt-2 font-mono text-[13px]">{money(s.monthly)}<span className="text-fg-3">/mo</span></div>
-          </Pick>
-        ))}
-      </div>
+          <Section icon={<Cpu className="size-4" />} title="How big">
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-5" role="radiogroup" aria-label="Size">
+              {meta.sizes.map((s) => (
+                <Tile key={s.id} on={c.size === s.id} onPick={() => set({ size: s.id, vcpu: s.vcpu, memoryGb: s.gb })} name={s.name} sub={`${s.vcpu} vCPU · ${s.gb} GB`} price={presetPrice(s.id)} title={s.fits} />
+              ))}
+              <Tile on={c.size === 'custom'} onPick={() => set({ size: 'custom' })} name="Custom" sub={`${c.vcpu} vCPU · ${c.memoryGb} GB`} price={c.size === 'custom' ? e.lines[0]?.monthly : undefined} title="Any vCPU and memory Fargate runs together" />
+            </div>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <Field label="vCPU">
+                <Select value={String(c.vcpu)} onChange={(ev) => pickVcpu(Number(ev.target.value))}>{meta.fargate.map((f) => <option key={f.vcpu} value={f.vcpu}>{f.vcpu}</option>)}</Select>
+              </Field>
+              <Field label="Memory" hint={`With ${c.vcpu} vCPU, AWS allows ${memory[0]} to ${memory[memory.length - 1]} GB.`}>
+                <Select value={String(c.memoryGb)} onChange={(ev) => { const gb = Number(ev.target.value); set({ memoryGb: gb, size: sizeOf(c.vcpu, gb) }); }}>{memory.map((g) => <option key={g} value={g}>{g} GB</option>)}</Select>
+              </Field>
+            </div>
+            <div className="mt-4">
+              <div className="mb-1.5 text-[13px] font-medium">Processor</div>
+              <Segmented label="Processor" value={c.arch} onChange={(arch) => set({ arch })}
+                items={[{ id: 'x86', label: 'x86' }, { id: 'arm', label: <>Arm (Graviton) <span className="font-mono text-[11.5px] text-primary-hi">20% less</span></> }]} />
+              <p className="mt-2 text-[12.5px] text-fg-3">The EZPipeline image is built for both. A step that downloads an x86-only tool needs x86.</p>
+            </div>
+          </Section>
 
-      <h2 className="mt-7 text-[15px] font-semibold">Storage</h2>
-      <div className="mt-2 flex flex-wrap items-center gap-3">
-        <span className="inline-flex items-center gap-2"><span className="w-[96px]"><Input aria-label="Storage in GB" type="number" min={1} max={2000} value={String(c.storageGb)} onChange={(e) => setC({ ...c, storageGb: Number(e.target.value) || 0 })} /></span><span className="text-[13px] text-fg-2">GB</span></span>
-        <span className="inline-flex items-center gap-1.5 text-[13px] text-fg-2"><Lock className="size-3.5" />Encrypted at rest</span>
-      </div>
-      <p className="mt-2 text-[12.5px] text-fg-3">EFS grows by itself and bills only what is stored. The estimate assumes {c.storageGb} GB.</p>
+          <Section icon={<Clock className="size-4" />} title="When it runs">
+            <Segmented label="When it runs" value={c.hours.mode} onChange={(mode) => setHours(mode === 'weekdays' ? { mode, days: [1, 2, 3, 4, 5], from: 7, to: 19 } : { mode })}
+              items={[
+                { id: 'always', label: 'Always on' },
+                { id: 'weekdays', label: <>Weekdays 7:00–19:00{hoursSaving && <span className="font-mono text-[11.5px] text-primary-hi">−{money(hoursSaving.saving)}</span>}</> },
+                { id: 'custom', label: 'Your hours…' },
+              ]} />
+            {custom && (
+              <div className="mt-4 flex flex-col gap-3">
+                <div className="flex flex-wrap gap-1.5" role="group" aria-label="Days">
+                  {DAYS.map(([n, name]) => {
+                    const on = c.hours.days.includes(n);
+                    return <button key={n} type="button" aria-pressed={on} onClick={() => setHours({ days: on ? c.hours.days.filter((x) => x !== n) : [...c.hours.days, n] })}
+                      className={cx('h-8 w-12 rounded-ctl border text-[13px]', on ? 'border-primary bg-primary-soft text-fg' : 'border-line-2 text-fg-3 hover:text-fg')}>{name}</button>;
+                  })}
+                </div>
+                <div className="flex flex-wrap items-end gap-3">
+                  <Field label="On at"><Select value={String(c.hours.from)} onChange={(ev) => setHours({ from: Number(ev.target.value) })}>{Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{h}:00</option>)}</Select></Field>
+                  <Field label="Off at"><Select value={String(c.hours.to)} onChange={(ev) => setHours({ to: Number(ev.target.value) })}>{Array.from({ length: 24 }, (_, h) => h + 1).filter((h) => h > c.hours.from).map((h) => <option key={h} value={h}>{h === 24 ? 'midnight' : `${h}:00`}</option>)}</Select></Field>
+                  <Field label="Time zone" className="min-w-[220px] flex-1">
+                    <Input mono list="ezp-zones" value={c.hours.tz} onChange={(ev) => setHours({ tz: ev.target.value })} />
+                  </Field>
+                  <datalist id="ezp-zones">{ZONES.map((z) => <option key={z} value={z} />)}</datalist>
+                </div>
+              </div>
+            )}
+            {c.hours.mode === 'weekdays' && <p className="mt-2 text-[12.5px] text-fg-3">Monday to Friday, in {c.hours.tz}. <button type="button" className="text-primary-hi hover:underline" onClick={() => setHours({ mode: 'custom', days: [1, 2, 3, 4, 5], from: 7, to: 19 })}>Change the hours or the time zone</button></p>}
+            <p className="mt-3 text-[12.5px] leading-relaxed text-fg-3">
+              {c.hours.mode === 'always' ? 'On all the time: schedules run when they are due, and pushes deploy at once.'
+                : 'Outside its hours it is off: nothing answers, a schedule due then does not run, and watched branches are checked again when it is back. A run still going at the off hour is stopped. The load balancer and the volume stay, and are billed.'}
+            </p>
+          </Section>
 
-      <h2 className="mt-7 text-[15px] font-semibold">Public address</h2>
-      <div className="mt-3 flex flex-col gap-3" role="radiogroup" aria-label="Public address">
-        <Pick on={c.address === 'lb'} onPick={() => setC({ ...c, address: 'lb' })}>
-          <div className="pr-8 text-[14px] font-medium">The load balancer's own address</div>
-          <div className="font-mono text-[12px] text-fg-3">{c.name}-….elb.{c.region}.amazonaws.com</div>
-          {c.address === 'lb' && <p className="mt-2 flex gap-1.5 text-[12.5px] text-warn"><TriangleAlert className="mt-0.5 size-3.5 shrink-0" />No certificate can be issued for it, so it answers over plain HTTP: passwords cross the internet unencrypted. Fine to try it out; add a domain before your team signs in.</p>}
-        </Pick>
-        <Pick on={c.address === 'domain'} onPick={() => setC({ ...c, address: 'domain' })}>
-          <div className="pr-8 text-[14px] font-medium">Custom domain <span className="ml-1 rounded-full border border-primary-line px-2 py-0.5 text-[11.5px] text-primary-hi">HTTPS</span></div>
-          <div className="text-[12.5px] text-fg-3">Certificate from AWS Certificate Manager, checked with one DNS record</div>
-          {c.address === 'domain' && <div className="mt-3 max-w-[380px]" onClick={(e) => e.stopPropagation()}><Input mono aria-label="Domain" placeholder="ci.example.com" value={c.domain} onChange={(e) => setC({ ...c, domain: e.target.value })} /></div>}
-        </Pick>
-      </div>
-      <div className="mt-4 rounded-card border border-line p-4">
-        <Switch checked={c.staticIp} onChange={(v) => setC({ ...c, staticIp: v })} label="Static IP addresses"
-          description="2 Elastic IPs, one per zone, for firewalls that allow by IP, or a zone apex A record. AWS allows 5 per region unless you ask for more. Costs the same: AWS bills every public IPv4 address." />
+          <div className="grid gap-4 md:grid-cols-2">
+            <Section icon={<Database className="size-4" />} title="Storage">
+              <div className="flex items-center gap-3">
+                <input type="range" aria-label="Storage in GB" min={1} max={500} value={Math.min(500, c.storageGb || 1)} onChange={(ev) => set({ storageGb: Number(ev.target.value) })} className="flex-1 accent-[var(--primary)]" />
+                <span className="inline-flex items-center gap-1.5"><span className="w-[78px]"><Input aria-label="Storage, GB" type="number" min={1} max={2000} value={String(c.storageGb)} onChange={(ev) => set({ storageGb: Number(ev.target.value) || 0 })} /></span><span className="text-[13px] text-fg-2">GB</span></span>
+              </div>
+              <p className="mt-2 flex items-center gap-1.5 text-[12.5px] text-fg-3"><Lock className="size-3.5" />Encrypted at rest. EFS grows by itself and bills only what is stored.</p>
+              <div className="mt-4 mb-1.5 text-[13px] font-medium">Logs kept</div>
+              <Segmented label="Logs kept" value={String(c.logDays) as '7' | '30' | '90'} onChange={(v) => set({ logDays: Number(v) as Config['logDays'] })} items={[{ id: '7', label: '7 days' }, { id: '30', label: '30 days' }, { id: '90', label: '90 days' }]} />
+              <p className="mt-2 text-[12.5px] text-fg-3">The server's own log in CloudWatch. Pipeline run logs stay on the volume.</p>
+            </Section>
+
+            <Section icon={<Globe className="size-4" />} title="Address">
+              <div className="flex flex-col gap-2.5" role="radiogroup" aria-label="Public address">
+                <Pick on={c.address === 'domain'} onPick={() => set({ address: 'domain' })} className="p-3">
+                  <div className="pr-7 text-[13.5px] font-medium">Your domain, over https</div>
+                  <div className="text-[12px] text-fg-3">A free certificate from AWS, checked with one DNS record</div>
+                  {c.address === 'domain' && <div className="mt-2.5" onClick={(ev) => ev.stopPropagation()}><Input mono aria-label="Domain" placeholder="ci.example.com" value={c.domain} onChange={(ev) => set({ domain: ev.target.value })} /></div>}
+                </Pick>
+                <Pick on={c.address === 'lb'} onPick={() => set({ address: 'lb' })} className="p-3">
+                  <div className="pr-7 text-[13.5px] font-medium">The load balancer's own name</div>
+                  <div className="text-[12px] text-fg-3">http only: fine to try it out</div>
+                  {c.address === 'lb' && <p className="mt-2 flex gap-1.5 text-[12px] text-warn"><TriangleAlert className="mt-0.5 size-3.5 shrink-0" />Passwords cross the internet unencrypted. Add a domain before your team signs in.</p>}
+                </Pick>
+              </div>
+              <div className="mt-3">
+                <Switch checked={c.staticIp} onChange={(v) => set({ staticIp: v })} label="Static IP addresses"
+                  description="2 Elastic IPs, for firewalls that allow by IP or a zone apex A record. Costs the same: AWS bills every public IPv4 address." />
+              </div>
+            </Section>
+          </div>
+
+          <Section icon={<Bell className="size-4" />} title="Budget alert" end={<Switch checked={c.budget.on} onChange={(on) => set({ budget: { ...c.budget, on } })} label={<span className="sr-only">Budget alert</span>} />}>
+            <div className={cx('flex flex-wrap items-center gap-3 text-[13.5px]', !c.budget.on && 'opacity-55')}>
+              <span>Email the admin when this month's AWS charges pass</span>
+              <span className="w-[120px]"><Input aria-label="Budget in dollars" mono type="number" min={1} disabled={!c.budget.on} leading={<span className="font-mono text-fg-3">$</span>}
+                value={c.budget.usd == null ? '' : String(c.budget.usd)} placeholder={String(e.budgetSuggested)}
+                onChange={(ev) => set({ budget: { ...c.budget, usd: ev.target.value === '' ? null : Math.max(1, Math.round(Number(ev.target.value)) || 1) } })} /></span>
+            </div>
+            <p className="mt-2 text-[12.5px] leading-relaxed text-fg-3">
+              An AWS Budget the deploy makes, free. It counts everything in the account, not only EZPipeline{c.budget.usd == null ? `; left empty, it is ${money(budgetUsd).replace('.00', '')}, a little above the estimate` : ''}.
+            </p>
+            {c.budget.on && !c.adminEmail.trim() && <p className="mt-2 flex gap-1.5 text-[12.5px] text-warn"><TriangleAlert className="mt-0.5 size-3.5 shrink-0" />Add the admin email above: that is where the alert goes.</p>}
+          </Section>
+        </div>
+
+        <aside className="min-w-0 lg:sticky lg:top-4 lg:self-start">
+          <Card className="border-primary-line">
+            <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.12em] text-fg-3">Estimated cost{estErr && <span className="normal-case tracking-normal text-warn">· not updated</span>}</div>
+            <div className="mt-2 flex items-baseline gap-2"><span className="font-mono text-[34px] font-semibold tracking-[-0.02em]">{money(e.total)}</span><span className="text-[13px] text-fg-3">a month</span></div>
+            <div className="text-[12.5px] text-fg-3">≈ {money(e.yearly).replace(/\.\d\d$/, '')} a year · {c.region}</div>
+            {estErr && <p className="mt-2 text-[12.5px] text-warn">{estErr}</p>}
+            <ul className="mt-4 flex flex-col text-[13px]">
+              {e.lines.map((l) => <li key={l.label} className="flex justify-between gap-3 border-t border-line py-2"><span className="min-w-0 text-fg-2">{l.label}</span><span className="font-mono">{money(l.monthly)}</span></li>)}
+              <li className="flex justify-between gap-3 border-t border-line-2 py-2 font-semibold"><span>Total</span><span className="font-mono">{money(e.total)}</span></li>
+            </ul>
+            {e.savings.length > 0 && (
+              <>
+                <div className="mt-4 font-mono text-[11px] uppercase tracking-[0.12em] text-fg-3">Ways to spend less</div>
+                <ul className="mt-2 flex flex-col gap-1.5">
+                  {e.savings.map((s) => (
+                    <li key={s.id}>
+                      {s.applied ? (
+                        <div className="flex items-center gap-2 rounded-box border border-line px-3 py-2 text-[12.5px] text-fg-2"><Check className="size-3.5 text-primary-hi" /><span className="flex-1">{s.label}</span><span className="font-mono text-fg-3">saving {money(s.saving)}</span></div>
+                      ) : (
+                        <button type="button" onClick={() => apply(s)} className="flex w-full items-center gap-2 rounded-box border border-dashed border-primary-line px-3 py-2 text-left text-[12.5px] hover:bg-primary-soft/40">
+                          <ArrowDown className="size-3.5 text-primary-hi" /><span className="flex-1">{s.label}</span><span className="font-mono text-primary-hi">−{money(s.saving)}</span>
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            <p className="mt-4 text-[11.5px] leading-relaxed text-fg-3">{e.note}</p>
+          </Card>
+        </aside>
       </div>
     </StepPage>
+  );
+}
+
+function Section({ icon, title, end, children }: { icon: ReactNode; title: string; end?: ReactNode; children: ReactNode }) {
+  return (
+    <Card>
+      <div className="mb-3.5 flex items-center gap-2"><span className="text-fg-3">{icon}</span><h2 className="flex-1 text-[14.5px] font-semibold">{title}</h2>{end}</div>
+      {children}
+    </Card>
+  );
+}
+
+function Tile({ on, onPick, name, sub, price, title }: { on: boolean; onPick: () => void; name: string; sub: string; price?: number; title?: string }) {
+  return (
+    <button type="button" role="radio" aria-checked={on} title={title} onClick={onPick}
+      className={cx('rounded-card border p-3 text-left transition-colors', on ? 'border-primary bg-primary-soft/30' : 'border-line-2 hover:border-line-3')}>
+      <div className="text-[13.5px] font-medium">{name}</div>
+      <div className="text-[12px] text-fg-3">{sub}</div>
+      <div className="mt-1.5 font-mono text-[12.5px]">{price != null ? money(price) : <span className="text-fg-3">—</span>}</div>
+    </button>
   );
 }
 
@@ -607,7 +799,7 @@ function ReviewStep({ id, onEdit, onBack, onDeployed }: { id: string; onEdit: (n
         <div className="flex min-w-0 flex-col gap-4">
           <Card>
             <div className="text-[13px] text-fg-3">Monthly cost</div>
-            <div className="mt-1 text-[28px] font-semibold">≈ ${Math.round(r.estimate.total)} <span className="text-[14px] font-normal text-fg-3">/ month</span></div>
+            <div className="mt-1 text-[28px] font-semibold">≈ ${Math.round(r.estimate.total)} <span className="text-[14px] font-normal text-fg-3">/ month · ≈ ${Math.round(r.estimate.yearly)} a year</span></div>
             <p className="mt-1 text-[12px] text-fg-3">{r.estimate.note}</p>
             <ul className="mt-3 flex flex-col text-[13px]">
               {r.estimate.lines.map((l) => <li key={l.label} className="flex justify-between gap-3 border-t border-line py-1.5"><span className="text-fg-2">{l.label}</span><b className="font-mono font-medium">{money(l.monthly)}</b></li>)}
@@ -618,7 +810,10 @@ function ReviewStep({ id, onEdit, onBack, onDeployed }: { id: string; onEdit: (n
             <dl className="grid grid-cols-[80px_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 text-[13px]">
               <dt className="text-fg-3">Address</dt><dd className="truncate font-mono">{address}</dd><button type="button" className="text-[12px] text-fg-2 hover:text-fg" onClick={() => onEdit(3)}>Edit</button>
               <dt className="text-fg-3">Admin</dt><dd className="truncate">{d.config.adminEmail || d.by.username}</dd><button type="button" className="text-[12px] text-fg-2 hover:text-fg" onClick={() => onEdit(3)}>Edit</button>
-              <dt className="text-fg-3">Storage</dt><dd>{d.config.storageGb} GB · encrypted</dd><button type="button" className="text-[12px] text-fg-2 hover:text-fg" onClick={() => onEdit(3)}>Edit</button>
+              <dt className="text-fg-3">Size</dt><dd>{d.config.vcpu} vCPU · {d.config.memoryGb} GB · {d.config.arch === 'arm' ? 'Arm' : 'x86'}</dd><button type="button" className="text-[12px] text-fg-2 hover:text-fg" onClick={() => onEdit(3)}>Edit</button>
+              <dt className="text-fg-3">Runs</dt><dd>{d.config.hours.mode === 'always' ? 'Always on' : d.config.hours.mode === 'weekdays' ? `Weekdays 7:00–19:00 · ${d.config.hours.tz}` : `Your hours · ${d.config.hours.tz}`}</dd><button type="button" className="text-[12px] text-fg-2 hover:text-fg" onClick={() => onEdit(3)}>Edit</button>
+              <dt className="text-fg-3">Storage</dt><dd>{d.config.storageGb} GB · encrypted · logs {d.config.logDays} days</dd><button type="button" className="text-[12px] text-fg-2 hover:text-fg" onClick={() => onEdit(3)}>Edit</button>
+              <dt className="text-fg-3">Budget</dt><dd>{d.config.budget.on ? `Alert past $${d.config.budget.usd ?? r.estimate.budgetSuggested} a month` : 'No alert'}</dd><button type="button" className="text-[12px] text-fg-2 hover:text-fg" onClick={() => onEdit(3)}>Edit</button>
               <dt className="text-fg-3">Data</dt><dd>{d.data.mode === 'move' ? 'Move this instance' : d.data.mode === 'bundle' ? d.data.bundleFile : 'Start fresh'}</dd><button type="button" className="text-[12px] text-fg-2 hover:text-fg" onClick={() => onEdit(4)}>Edit</button>
             </dl>
           </Card>

@@ -170,12 +170,12 @@ export default function DashboardPage() {
         {waiting.length > 0 && (
           <div className="flex flex-col gap-2">
             {waiting.slice(0, 3).map((r) => <WaitingBanner key={r.id} r={r} />)}
-            {waiting.length > 3 && <button type="button" onClick={() => setParam('status', 'approval')} className="self-start px-1 text-[13px] text-warn hover:underline">{waiting.length - 3} more waiting for approval ↓</button>}
+            {waiting.length > 3 && <button type="button" onClick={() => setParam('status', 'approval')} className="self-start px-1 text-[13px] text-warn hover:underline">{waiting.length - 3} more waiting for you ↓</button>}
           </div>
         )}
         <GettingStarted />
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Stat label="Running now" value={String(live)} tone={live ? 'text-run' : undefined} sub={waiting.length ? `${waiting.length} waiting for approval` : undefined} />
+          <Stat label="Running now" value={String(live)} tone={live ? 'text-run' : undefined} sub={waiting.length ? `${waiting.length} waiting for you` : undefined} />
           <Stat label="Runs, last 24h" value={String(stats.today)} sub={stats.failedToday ? `${stats.failedToday} failed` : 'none failed'} />
           <Stat label="Success rate, 7 days" value={stats.rate == null ? '—' : `${stats.rate}%`} tone={stats.rate != null && stats.rate < 80 ? 'text-warn' : undefined} />
           <Stat label="Median successful run" value={stats.median == null ? '—' : formatDurationCompact(stats.median)} sub="last 7 days" />

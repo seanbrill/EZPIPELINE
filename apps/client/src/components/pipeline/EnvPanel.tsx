@@ -19,13 +19,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ClipboardEvent, KeyboardEvent, ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { AlignLeft, Check, ChevronDown, ClipboardPaste, Copy, Eye, EyeOff, KeyRound, Lock, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { AlignLeft, Check, ChevronDown, ClipboardPaste, Copy, Eye, EyeOff, Info, KeyRound, Lock, Pencil, Pin, Plus, Search, Trash2, X } from 'lucide-react';
 import { api } from '../../lib/api';
 import { groupUrl } from '../../lib/urls';
 import { useToast } from '../../contexts/ToastContext';
 import { useConfirm } from '../../contexts/ConfirmationContext';
 import { Button, IconButton } from '../ui/Button';
 import { Switch } from '../ui/Toggle';
+import { Popover } from '../ui/Popover';
 import { ErrorState, Skeleton } from '../ui/Feedback';
 import { cx } from '../ui/cx';
 
@@ -346,9 +347,13 @@ function VarRow({ v, value, editable, note, onReveal, onHide, onCopy, onEdit, on
   onReveal: () => void; onHide: () => void; onCopy: () => void; onEdit: () => void; onDelete: () => void;
 }) {
   const masked = v.secret && value === undefined;
+  const [pinned, setPinned] = useState(false);
   return (
     <div className={cx(ROW, 'group/row min-h-[42px] border-t border-line px-3.5 py-[9px] first:border-t-0 hover:bg-surface-2')} onDoubleClick={editable ? onEdit : undefined}>
-      <span className="truncate font-mono text-[13px] font-medium text-primary-hi" title={v.key}>{v.key}</span>
+      <span className="flex min-w-0 items-center gap-1">
+        <span className="truncate font-mono text-[13px] font-medium text-primary-hi" title={v.key}>{v.key}</span>
+        {v.description && <Note name={v.key} text={v.description} pinned={pinned} onPin={() => setPinned(!pinned)} />}
+      </span>
       <span className="text-center font-mono text-[13px] font-semibold text-line-3 max-sm:hidden">=</span>
       <span className={cx('flex min-w-0 items-center gap-1.5 font-mono text-[13px] max-sm:order-3 max-sm:col-span-2', masked ? 'tracking-[.06em] text-fg-3' : 'text-fg')}>
         {masked ? <><Lock className="size-3.5 shrink-0" />••••••••••••••••</> : <span className="truncate" title={value ?? v.value ?? ''}>{value ?? v.value}</span>}
@@ -364,8 +369,32 @@ function VarRow({ v, value, editable, note, onReveal, onHide, onCopy, onEdit, on
           {editable && <IconButton size="sm" label="Delete" onClick={onDelete} className="text-fail hover:!text-fail"><Trash2 className="size-3.5" /></IconButton>}
         </span>
       </span>
-      {v.description && <span className="col-span-3 truncate text-[12.5px] leading-[1.4] text-fg-3 max-sm:order-4 max-sm:col-span-2" title={v.description}>{v.description}</span>}
+      {pinned && v.description && <Pinned text={v.description} onClose={() => setPinned(false)} />}
     </div>
+  );
+}
+
+/**
+ * What a variable is for (2.2.0, f192): a mark after its name. Hovering shows the note; a click
+ * keeps it under the row until closed, so rows stay one line and a long list reads as a list.
+ */
+function Note({ name, text, pinned = false, onPin }: { name: string; text: string; pinned?: boolean; onPin?: () => void }) {
+  return (
+    <Popover width={300} triggerLabel={`What ${name} is for`} trigger={<Info className="size-3.5" />} onClick={onPin}
+      triggerClassName={cx('grid size-5 shrink-0 place-items-center rounded-[5px] hover:bg-surface-3 focus-visible:outline-2 focus-visible:outline-primary', pinned ? 'text-primary-hi' : 'text-fg-3 hover:text-fg-2')}>
+      <p className="whitespace-pre-wrap break-words px-3 pt-2.5 text-[13px] leading-[1.45] text-fg">{text}</p>
+      <p className="flex items-center gap-1.5 px-3 pb-2.5 pt-1.5 text-[11.5px] text-fg-3"><Pin className="size-3" />{pinned ? 'Click to close it' : 'Click to keep it open'}</p>
+    </Popover>
+  );
+}
+
+function Pinned({ text, onClose }: { text: string; onClose: () => void }) {
+  return (
+    <span className="col-span-full -mx-3.5 -mb-[9px] mt-1.5 flex items-start gap-2 border-t border-line bg-bg/40 px-3.5 py-2 text-[12.5px] leading-[1.45] text-fg-2 max-sm:order-5">
+      <Pin className="mt-[3px] size-3 shrink-0 text-fg-3" />
+      <span className="min-w-0 flex-1 whitespace-pre-wrap break-words">{text}</span>
+      <IconButton size="sm" label="Close the note" className="-my-1" onClick={onClose}><X className="size-3.5" /></IconButton>
+    </span>
   );
 }
 
@@ -428,6 +457,8 @@ function Inherited({ layer, vars, nearer, revealed, onReveal, onHide }: {
   onReveal: (key: string) => void; onHide: (key: string) => void;
 }) {
   const [open, setOpen] = useState(true);
+  const [pins, setPins] = useState<ReadonlySet<string>>(() => new Set());
+  const pin = (key: string) => setPins((p) => { const n = new Set(p); if (n.has(key)) n.delete(key); else n.add(key); return n; });
   const label = layer.kind === 'global' ? 'App-wide' : layer.label;
   const from: ReactNode = layer.kind === 'global' ? <Link to="/settings/environment" className="hover:text-fg">from Settings › Environment</Link>
     : <Link to={groupUrl(layer.label, 'environment')} className="hover:text-fg">from the {layer.label} group</Link>;
@@ -449,7 +480,10 @@ function Inherited({ layer, vars, nearer, revealed, onReveal, onHide }: {
         const masked = v.secret && value === undefined;
         return (
           <div key={v.key} className={cx(ROW, 'group/row min-h-[42px] border-t border-line px-3.5 py-[9px]')}>
-            <span className={cx('truncate font-mono text-[13px] text-fg-2', over && 'line-through decoration-line-3')}>{v.key}</span>
+            <span className="flex min-w-0 items-center gap-1">
+              <span className={cx('truncate font-mono text-[13px] text-fg-2', over && 'line-through decoration-line-3')}>{v.key}</span>
+              {v.description && <Note name={v.key} text={v.description} pinned={pins.has(v.key)} onPin={() => pin(v.key)} />}
+            </span>
             <span className="text-center font-mono text-[13px] font-semibold text-line-3 max-sm:hidden">=</span>
             <span className={cx('flex min-w-0 items-center gap-1.5 font-mono text-[13px] text-fg-3 max-sm:order-3 max-sm:col-span-2', over && 'line-through decoration-line-3', masked && 'tracking-[.06em]')}>
               {masked ? <><Lock className="size-3.5 shrink-0" />••••••••••••••••</> : <span className="truncate">{value ?? v.value}</span>}
@@ -460,7 +494,7 @@ function Inherited({ layer, vars, nearer, revealed, onReveal, onHide }: {
                 ? <IconButton size="sm" label="Show the value" className="opacity-0 group-hover/row:opacity-100 focus:opacity-100" onClick={() => onReveal(v.key)}><Eye className="size-3.5" /></IconButton>
                 : <IconButton size="sm" label="Hide the value" onClick={() => onHide(v.key)}><EyeOff className="size-3.5" /></IconButton>)}
             </span>
-            {v.description && <span className="col-span-3 truncate text-[12.5px] leading-[1.4] text-fg-3 max-sm:order-4 max-sm:col-span-2">{v.description}</span>}
+            {pins.has(v.key) && v.description && <Pinned text={v.description} onClose={() => pin(v.key)} />}
           </div>
         );
       }))}
@@ -481,9 +515,8 @@ function PasteReview({ rows, taken, onAdd, onCancel }: { rows: Parsed[]; taken: 
         {rows.map((r) => (
           <li key={r.key} className="flex items-center gap-2.5 border-b border-line px-3 py-1.5 text-[12.5px] last:border-0">
             <input type="checkbox" checked={keep.has(r.key)} onChange={(e) => setKeep((s) => { const n = new Set(s); if (e.target.checked) n.add(r.key); else n.delete(r.key); return n; })} aria-label={`Add ${r.key}`} className="accent-[var(--primary)]" />
-            <span className="w-[38%] truncate font-mono text-primary-hi">{r.key}</span>
+            <span className="flex w-[38%] min-w-0 items-center gap-1"><span className="truncate font-mono text-primary-hi">{r.key}</span>{r.description && <Note name={r.key} text={r.description} />}</span>
             <span className="min-w-0 flex-1 truncate font-mono text-fg-3">{r.secret ? '•••••• secret' : r.value}</span>
-            {r.description && <span className="hidden max-w-[30%] truncate text-fg-3 md:inline" title={r.description}>{r.description}</span>}
             {taken.has(r.key) && <span className="text-[11px] text-warn">replaces</span>}
           </li>
         ))}

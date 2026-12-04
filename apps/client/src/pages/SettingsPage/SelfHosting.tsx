@@ -14,7 +14,9 @@ import { Banner, Card, EmptyState, Skeleton } from '../../components/ui/Feedback
 
 interface Deploy {
   id: string; step: number; updatedAt: string;
-  config: { name: string; region: string; address: 'lb' | 'domain'; domain: string; size: string };
+  config: { name: string; region: string; address: 'lb' | 'domain'; domain: string; size: string; vcpu?: number; memoryGb?: number; hours?: { mode: string } };
+  /** The wizard's estimate a month, for what it deploys now. */
+  monthly?: number;
   deploy: null | { finished: { at: string } | null; lbDns: string | null; moved: unknown };
   run: null | { id: string; number: number; status: string; steps: { name: string; status: string }[] };
 }
@@ -53,7 +55,8 @@ export default function SelfHosting() {
                   <div className="text-[14.5px] font-medium">{d.config.name} <span className="font-mono text-[12px] text-fg-3">{d.config.region}</span></div>
                   <div className="truncate text-[12.5px] text-fg-3">
                     <span className={TONE[status]}>{status === 'draft' ? `Draft, at step ${d.step} of 7` : failed ? `Stopped at ${failed.name}` : status === 'success' ? 'Deployed' : status.charAt(0).toUpperCase() + status.slice(1)}</span>
-                    {address && <> · <span className="font-mono">{address}</span></>} · changed {ago(d.updatedAt)}
+                    {address && <> · <span className="font-mono">{address}</span></>}
+                    {d.monthly != null && <> · <span title="The wizard's estimate from AWS list prices. AWS's bill is the real number.">≈ ${Math.round(d.monthly)} a month{d.config.hours && d.config.hours.mode !== 'always' ? ', on its hours' : ''}</span></>} · changed {ago(d.updatedAt)}
                   </div>
                 </div>
                 {address && d.run?.status === 'success' && <a href={address} target="_blank" rel="noreferrer"><Button size="sm" iconRight={<ExternalLink className="size-3.5" />}>Open it</Button></a>}

@@ -6,6 +6,7 @@ import type { BuildHistoryEntry, DeclaredStep, RunStep, Substep, SubstepSummary 
 import { formatDurationCompact } from '../../helpers/formatDuration';
 import { api } from '../../lib/api';
 import { stepState } from './status';
+import { isGate } from './gates';
 import type { StepState } from './status';
 import type { TileModel } from './StepGrid';
 
@@ -66,7 +67,7 @@ export function tilesFor(r: BuildHistoryEntry, now: number): TileModel[] {
         number: String(n + 1).padStart(2, '0'),
         name: s.name,
         state,
-        time: state === 'approval' ? 'needs you' : el != null ? formatDurationCompact(el) : state === 'waiting' ? '—' : undefined,
+        time: state === 'approval' ? 'needs you' : s.type === 'switch' && s.path ? `→ ${s.path}` : el != null ? formatDurationCompact(el) : state === 'waiting' ? '—' : undefined,
         progress,
         detail: sum && sum.unit != null && state === 'running' ? `${sum.done}/${sum.total} ${sum.unit}` : undefined,
         substeps: counter ? summaryStates(counter) : undefined,
@@ -79,7 +80,7 @@ export function focusStep(r: BuildHistoryEntry): number | null {
   const by = (pred: (s: RunStep) => boolean) => r.steps.findIndex(pred);
   for (const i of [
     by((s) => s.status === 'running'),
-    by((s) => s.type === 'approval' && r.status === 'paused' && s.name === r.activeStep),
+    by((s) => isGate(s.type) && r.status === 'paused' && s.name === r.activeStep),
     by((s) => (s.status === 'failed' || s.status === 'error') && !s.continueOnError),
   ]) if (i >= 0) return i;
   return null;

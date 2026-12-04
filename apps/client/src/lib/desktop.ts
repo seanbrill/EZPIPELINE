@@ -90,6 +90,12 @@ interface Bridge {
     onChange(cb: (s: MoveState) => void): () => void;
   };
   showLog?(): Promise<void>;
+  /**
+   * Touch ID (2.2.0): the Mac asks, and on a pass the app vouches for the challenge to its own
+   * server. Only in the app that runs EZPipeline on this Mac; absent before 2.2.0.
+   */
+  touchId?(reason: string, challengeId: string): Promise<{ ok: boolean; message?: string }>;
+  canTouchId?(): Promise<boolean>;
   connections?: {
     list(): Promise<ConnectionsView>;
     switchTo(id: string): Promise<{ ok: boolean }>;

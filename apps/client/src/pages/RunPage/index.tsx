@@ -20,8 +20,11 @@ import { CommitCard } from '../../components/run/CommitCard';
 import { StepZoom, nameOfPath } from '../../components/run/StepZoom';
 import { LogView, useRunLog } from '../../components/run/LogView';
 import { FailureCard } from '../../components/run/FailureCard';
+import { GateCard } from '../../components/run/GateCard';
+import { SwitchLanes } from '../../components/run/SwitchLanes';
 import { PipelineBlock } from '../../components/run/PipelineBlock';
 import { runState, triggerOf } from '../../components/run/status';
+import { isGate, waitingAt } from '../../components/run/gates';
 import { useRunCommit } from '../../components/run/RunRow';
 import { branchOf, focusStep, runElapsed, tilesFor, useNow, useStepTree } from '../../components/run/model';
 import { useRunActions } from '../../components/run/useRunActions';
@@ -78,10 +81,14 @@ export default function RunPage() {
   const names = run.steps.map((s) => s.name);
   const scopeName = scope ? scope.split('.').map((_, i, a) => nameOfPath(names, subs, a.slice(0, i + 1).join('.'))).join(' › ') : undefined;
   const canRun = !!pipeline && pipeline.permissions?.canRun !== false;
-  const rerunFrom = !live && canRun && step !== null && run.steps[step] && run.steps[step].type !== 'approval' && run.steps[step].type !== 'action' ? run.steps[step].name : null;
+  const rerunFrom = !live && canRun && step !== null && run.steps[step] && !isGate(run.steps[step].type) && run.steps[step].type !== 'action' ? run.steps[step].name : null;
   const el = runElapsed(run, now);
   const failed = run.steps.find((s) => (s.status === 'failed' || s.status === 'error') && !s.continueOnError);
   const t = triggerOf(run.triggeredBy, run.triggerVia, run.triggerLabel);
+  // A gate that asks something (2.2.0, f189): answered here, under the block. An approval keeps its Approve.
+  const gate = waitingAt(run);
+  const asking = gate && gate.type !== 'approval' ? gate : undefined;
+  const sw = step !== null && run.steps[step]?.type === 'switch' ? run.steps[step] : undefined;
 
   return (
     <Page wide>
@@ -93,6 +100,9 @@ export default function RunPage() {
               onZoom={setZoom}
               onSelect={(k) => (zoom ? setLeaf(k) : setPicked(k === null ? null : Number(k)))} />
           } />
+
+        {asking && <GateCard run={run} step={asking} canAnswer={canRun} pipelineName={pipeline?.appName ?? run.pipelineName} />}
+        {sw && step !== null && <SwitchLanes run={run} step={sw} index={step} subs={subs} now={now} />}
 
         {failed && !live && (
           <FailureCard run={run} index={run.steps.indexOf(failed)} lines={lines} canRun={canRun}

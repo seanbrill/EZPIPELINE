@@ -6,12 +6,18 @@
  * configuration. Fields that older versions wrote and nothing ever read (`env`,
  * `author`, `group`) are dropped as the file is loaded.
  */
-import type { EZPIPELINEYAML, KubernetesConfig, Step } from "../controllers/EZPipelineController.js";
+import type { EZPIPELINEYAML, KubernetesConfig, Safety, Step } from "../controllers/EZPipelineController.js";
 
-export const ROOT_FIELDS = new Set(["id", "appName", "version", "description", "steps", "environment", "requireConfirmation", "kubernetes"]);
+export const ROOT_FIELDS = new Set(["id", "appName", "version", "description", "steps", "environment", "requireConfirmation", "kubernetes", "repository", "safety"]);
+/** `safety:` (2.2.0, f190 E3): what it takes to start a run. */
+export const SAFETY_FIELDS = new Set(["startedBy", "verify", "typeToConfirm"]);
+/** `repository:` (2.2.0, f192 ③): the pipeline's repository, for its watches and its steps. */
+export const REPOSITORY_FIELDS = new Set(["url", "branch"]);
 export const STEP_FIELDS = new Set([
   "name", "run", "steps", "cwd", "env", "shell", "continueOnError", "description", "type",
   "actions", "confirm", "requirePriorSteps", "requireLatestBuild", "requireLatestBuildUntilStep",
+  // Gates and the switch (2.2.0, services/gates.ts).
+  "id", "phrase", "question", "options", "value", "cases", "otherwise",
 ]);
 export const KUBERNETES_FIELDS = new Set(["enabled", "context", "namespace", "deploymentFile", "serviceFile", "rollout", "timeout"]);
 
@@ -71,11 +77,53 @@ export function normalizePipeline(parsed: EZPIPELINEYAML, where: { group?: strin
   delete p.author;
   p.group = where.group ?? "";
   if (where.filePath !== undefined) p.filePath = where.filePath;
+  const repo = repositoryOf(p.repository);
+  if (repo) p.repository = repo; else delete p.repository;
+  const safety = safetyOf(p.safety);
+  if (safety) p.safety = safety; else delete p.safety;
   if (Array.isArray(p.steps)) {
     const k8s = kubernetesStep(p.kubernetes, p.steps.map((s) => s?.name));
     if (k8s) p.steps = [...p.steps, k8s];
   }
   return parsed;
+}
+
+/**
+ * `repository: git@github.com:acme/web.git`, or with its branch:
+ *
+ *   repository:
+ *     url: git@github.com:acme/web.git
+ *     branch: main
+ *
+ * Steps get it as EZP_REPO_URL and EZP_REPO_BRANCH; Watch a branch starts from it.
+ */
+export function repositoryOf(v: unknown): { url: string; branch?: string } | null {
+  const o = typeof v === "string" ? { url: v } : v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : null;
+  const url = typeof o?.url === "string" ? o.url.trim() : "";
+  if (!url) return null;
+  const branch = typeof o?.branch === "string" && o.branch.trim() ? o.branch.trim() : undefined;
+  return branch ? { url, branch } : { url };
+}
+
+/**
+ *   safety:
+ *     startedBy: person                 only someone pressing Run, in the app
+ *     verify: [authenticator, passkey]  checked just before it starts
+ *     typeToConfirm: reset staging      a phrase to type
+ *
+ * Anything it does not know is dropped, so a typo never reads as a rule that holds.
+ */
+export function safetyOf(v: unknown): Safety | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const o = v as Record<string, unknown>;
+  const out: Safety = {};
+  if (o.startedBy === "person") out.startedBy = "person";
+  const verify = (Array.isArray(o.verify) ? o.verify : typeof o.verify === "string" ? [o.verify] : [])
+    .map((x) => (x === "mfa" ? "authenticator" : x))
+    .filter((x): x is "authenticator" | "passkey" => x === "authenticator" || x === "passkey");
+  if (verify.length) out.verify = [...new Set(verify)];
+  if (typeof o.typeToConfirm === "string" && o.typeToConfirm.trim()) out.typeToConfirm = o.typeToConfirm.trim();
+  return Object.keys(out).length ? out : null;
 }
 
 export interface FieldWarning { path: (string | number)[]; message: string }
@@ -92,6 +140,22 @@ export function fieldWarnings(js: Record<string, unknown>): FieldWarning[] {
       if (!KUBERNETES_FIELDS.has(k)) out.push({ path: ["kubernetes", k], message: K8S_WHY[k] ?? `kubernetes.${k} is not supported, so it does nothing.` });
     }
   }
+  const safety = js.safety;
+  if (safety && typeof safety === "object" && !Array.isArray(safety)) {
+    const o = safety as Record<string, unknown>;
+    for (const k of Object.keys(o)) {
+      if (!SAFETY_FIELDS.has(k)) out.push({ path: ["safety", k], message: `safety.${k} is not a safety rule, so it holds nothing back. They are startedBy, verify and typeToConfirm.` });
+    }
+    if (o.startedBy !== undefined && o.startedBy !== "person" && o.startedBy !== "anyone") out.push({ path: ["safety", "startedBy"], message: "safety.startedBy is person or anyone; anything else is anyone." });
+    const vs = Array.isArray(o.verify) ? o.verify : o.verify !== undefined ? [o.verify] : [];
+    for (const x of vs) if (x !== "authenticator" && x !== "passkey" && x !== "mfa") out.push({ path: ["safety", "verify"], message: `safety.verify: ${JSON.stringify(x)} is not a check; they are authenticator and passkey.` });
+  }
+  const repo = js.repository;
+  if (repo && typeof repo === "object" && !Array.isArray(repo)) {
+    for (const k of Object.keys(repo)) {
+      if (!REPOSITORY_FIELDS.has(k)) out.push({ path: ["repository", k], message: `repository.${k} is not used: a repository has a url and a branch.` });
+    }
+  }
   // `inside`: the steps above, so a YAML alias loop (refused by validateSteps) is not walked for ever.
   const walk = (steps: unknown, at: (string | number)[], inside: ReadonlySet<object> = new Set()) => {
     if (!Array.isArray(steps)) return;
@@ -103,6 +167,12 @@ export function fieldWarnings(js: Record<string, unknown>): FieldWarning[] {
       const st = s as Record<string, unknown>;
       if (st.cwd === "root") out.push({ path: [...at, i, "cwd"], message: "cwd: root is the server's own folder, which moves with every install. Use a path in the workspace." });
       walk(st.steps, [...at, i, "steps"], new Set([...inside, s]));
+      if (st.type === "switch") {
+        if (st.cases && typeof st.cases === "object" && !Array.isArray(st.cases)) {
+          for (const [when, list] of Object.entries(st.cases as Record<string, unknown>)) walk(list, [...at, i, "cases", when], new Set([...inside, s]));
+        }
+        walk(st.otherwise, [...at, i, "otherwise"], new Set([...inside, s]));
+      }
     });
   };
   walk(js.steps, ["steps"]);

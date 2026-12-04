@@ -16,7 +16,7 @@ import { Button } from '../ui/Button';
 import { cx } from '../ui/cx';
 
 const KIND = {
-  approval: { icon: <ShieldAlert />, cls: 'text-warn', text: 'is waiting for approval' },
+  approval: { icon: <ShieldAlert />, cls: 'text-warn', text: 'is waiting for you' },
   failed: { icon: <XCircle />, cls: 'text-fail', text: 'failed' },
   succeeded: { icon: <CheckCircle2 />, cls: 'text-primary-hi', text: 'succeeded' },
   aborted: { icon: <CircleStop />, cls: 'text-fg-3', text: 'was cancelled' },

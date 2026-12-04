@@ -1,8 +1,10 @@
 /** Settings › General (design sheet f145). Admins only; it changes things for everyone. */
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Mail, RotateCcw, Send } from 'lucide-react';
+import { Check, Laptop, Mail, RotateCcw, Send, Smartphone } from 'lucide-react';
 import { api } from '../../lib/api';
+import API_URL from '../../config/api';
+import { cx } from '../../components/ui/cx';
 import { VERSION } from '../../lib/instance';
 import { useToast } from '../../contexts/ToastContext';
 import { useConfirm } from '../../contexts/ConfirmationContext';
@@ -64,7 +66,7 @@ export default function General() {
       <Blk title="Instance" desc="Shown in the browser tab, on the sign-in page and in every link to a run.">
         <div className="flex max-w-[520px] flex-col gap-4">
           <Field label="Name"><Input value={inst.name} maxLength={60} onChange={(e) => setInst({ ...inst, name: e.target.value })} /></Field>
-          <Field label="Public URL" hint="Links in emails and notifications start with this."><Input value={inst.url} placeholder="https://pipelines.example.com" mono onChange={(e) => setInst({ ...inst, url: e.target.value })} /></Field>
+          <PublicUrl value={inst.url} onChange={(url) => setInst({ ...inst, url })} />
           <div>
             <div className="mb-1.5 text-[13px] font-medium">Default theme</div>
             <Segmented label="Default theme" items={[{ id: 'classic', label: 'Classic' }, { id: 'midnight', label: 'Midnight' }, { id: 'light', label: 'Light' }]} value={inst.theme} onChange={(t) => setInst({ ...inst, theme: t as Instance['theme'] })} />
@@ -186,5 +188,90 @@ function MailModal({ open, onClose, onSaved }: { open: boolean; onClose: () => v
         </div>
       )}
     </Modal>
+  );
+}
+
+interface Address { url: string; where: 'computer' | 'wifi' | 'page' }
+interface AddressesResp { addresses: Address[]; probe: string; computer: string }
+type Reach = 'checking' | 'here' | 'other' | 'none';
+
+const LOOPBACK = /^https?:\/\/(localhost|127\.\d+\.\d+\.\d+|\[::1\])(:\d+)?$/i;
+const bare = (u: string) => u.trim().replace(/\/+$/, '');
+
+/**
+ * The Public URL (2.2.0, design f192 ②): where this instance answers, each with Use, and a
+ * warning when the saved address reaches nothing, or something else. The browser checks it:
+ * the server gives out a probe only it knows, and the page asks the address for it.
+ */
+function PublicUrl({ value, onChange }: { value: string; onChange: (url: string) => void }) {
+  const [known, setKnown] = useState<AddressesResp | null>(null);
+  const [reach, setReach] = useState<{ url: string; is: Reach } | null>(null);
+  const url = bare(value);
+
+  const valid = /^https?:\/\/[^\s/]+/i.test(url);
+  useEffect(() => {
+    if (!valid) return;
+    let live = true;
+    const t = window.setTimeout(async () => {
+      // A probe each time: it lasts minutes, and the list may have changed (phones turned on).
+      const k = await api<AddressesResp>('/settings/addresses').catch(() => null);
+      if (!live) return;
+      if (k) setKnown(k);
+      let is: Reach = 'none';
+      try {
+        const r = await fetch(`${url}/api/instance/probe?n=${encodeURIComponent(k?.probe ?? '')}`, { cache: 'no-store', signal: AbortSignal.timeout(4000) });
+        const j = await r.json().catch(() => null) as { mine?: boolean } | null;
+        is = j?.mine ? 'here' : 'other';
+      } catch { /* nothing answers there, from this browser */ }
+      if (live) setReach({ url, is });
+    }, 500);
+    return () => { live = false; window.clearTimeout(t); };
+  }, [url, valid]);
+
+  const computer = known?.computer ?? 'computer';
+  // A hosted instance: the server knows no address of its own, and the page's is one that works.
+  const page = API_URL ? new URL(API_URL).origin : window.location.origin;
+  const list: Address[] = [...(known?.addresses ?? [])];
+  if (known && !list.some((a) => a.url === page)) list.push({ url: page, where: 'page' });
+  const host = url.replace(/^https?:\/\//i, '');
+  const is: Reach | null = !valid ? null : reach?.url === url ? reach.is : 'checking';
+
+  return (
+    <div className="flex flex-col gap-2">
+      <Field label="Public URL">
+        <Input value={value} placeholder="https://pipelines.example.com" mono onChange={(e) => onChange(e.target.value)} />
+      </Field>
+      {is === 'none' && (
+        <Banner tone="warn">Nothing answers at <span className="font-mono">{host}</span>: links to it would lead nowhere.{LOOPBACK.test(url) && ' It is likely left from where this instance ran before.'}</Banner>
+      )}
+      {is === 'other' && (
+        <Banner tone="warn">Something answers at <span className="font-mono">{host}</span>, but not this EZPipeline: links to it would open another one.</Banner>
+      )}
+      {is === 'here' && <p className="flex items-center gap-1.5 text-[12.5px] text-primary-hi"><Check className="size-3.5" />This EZPipeline answers there.</p>}
+      {list.length > 0 && (
+        <>
+          <span className="mt-1 font-mono text-[10.5px] uppercase tracking-[0.08em] text-fg-3">Where this instance answers</span>
+          <ul className="flex flex-col gap-2">
+            {list.map((a) => {
+              const chosen = bare(a.url) === url;
+              return (
+                <li key={a.url} className={cx('flex items-center gap-3 rounded-box border bg-surface px-3 py-2.5', chosen ? 'border-primary-line' : 'border-line')}>
+                  <span className="shrink-0 text-fg-3 [&>svg]:size-4">{a.where === 'wifi' ? <Smartphone /> : <Laptop />}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-mono text-[13px]">{a.url}</span>
+                    <span className="block text-[12px] text-fg-3">{a.where === 'computer' ? `This ${computer} only` : a.where === 'wifi' ? `This ${computer} and your phones on the Wi-Fi, with EZPipeline’s certificate` : 'Where you opened this page'}</span>
+                  </span>
+                  {chosen ? <span className="flex items-center gap-1 text-[12.5px] text-primary-hi"><Check className="size-3.5" />In use</span>
+                    : <Button size="sm" variant={a.where === 'wifi' ? 'primary' : 'secondary'} onClick={() => onChange(a.url)}>Use</Button>}
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+      <p className="text-[12.5px] leading-[1.5] text-fg-3">
+        Links to this instance start with this, such as a phone’s sign-in on a hosted one. Use https when people open them from other devices: your domain on a hosted instance{known?.addresses.length ? ', or the phone address here' : ''}. http is fine for links opened on this {computer} only.
+      </p>
+    </div>
   );
 }

@@ -12,7 +12,7 @@
  * gateway; only the load balancer may reach it.
  */
 import type { Draft } from "./store.js";
-import { SIZES } from "./prices.js";
+import { awsEstimate, FARGATE, hoursText, onHours } from "./prices.js";
 
 /**
  * Where the release pipeline publishes the image: FileFreak's container registry, which
@@ -70,6 +70,14 @@ export function permissionGroups(d: Pick<Draft, "config">) {
     { id: "logs", label: "Can write logs", needed: true, actions: [
       "logs:CreateLogGroup", "logs:DescribeLogGroups", "logs:DeleteLogGroup", "logs:PutRetentionPolicy", "logs:ListTagsForResource", "logs:TagResource",
     ] },
+    { id: "hours", label: "Can turn it on and off on a schedule", needed: d.config.hours.mode !== "always", actions: [
+      "application-autoscaling:RegisterScalableTarget", "application-autoscaling:DeregisterScalableTarget", "application-autoscaling:DescribeScalableTargets",
+      "application-autoscaling:PutScheduledAction", "application-autoscaling:DeleteScheduledAction", "application-autoscaling:DescribeScheduledActions",
+      "application-autoscaling:TagResource", "application-autoscaling:ListTagsForResource", "iam:CreateServiceLinkedRole",
+    ] },
+    { id: "budget", label: "Can set a budget alert", needed: d.config.budget.on, actions: [
+      "budgets:ModifyBudget", "budgets:ViewBudget", "budgets:TagResource", "budgets:ListTagsForResource",
+    ] },
   ];
 }
 
@@ -80,8 +88,12 @@ export function policyStatement(denied: string[]) {
 
 // ── What gets made ────────────────────────────────────────────────────────
 
+/** The budget the deploy sets: the amount chosen, or the one suggested from the estimate. */
+export const budgetUsd = (d: Draft) => d.config.budget.usd ?? awsEstimate(d.config).budgetSuggested;
+const fargateCpu = (vcpu: number) => FARGATE.find((f) => f.vcpu === vcpu)?.cpu ?? 1024;
+
 export function resourceList(d: Draft) {
-  const s = SIZES.find((x) => x.id === d.config.size) ?? SIZES[1];
+  const c = d.config;
   const n = d.config.name;
   const https = d.config.address === "domain";
   return [
@@ -89,13 +101,15 @@ export function resourceList(d: Draft) {
     { label: "EFS file system", value: `${d.config.storageGb} GB estimate · encrypted` },
     { label: "ECS cluster", value: n },
     { label: "EFS mount targets", value: "2 zones" },
-    { label: "Task definition", value: `${s.vcpu} vCPU · ${s.gb} GB` },
+    { label: "Task definition", value: `${c.vcpu} vCPU · ${c.memoryGb} GB · ${c.arch === "arm" ? "Arm" : "x86"}` },
     { label: "Network load balancer", value: https ? "TLS on 443" : "TCP on 80" },
-    { label: "ECS service", value: "1 task, never 2" },
+    { label: "ECS service", value: c.hours.mode === "always" ? "1 task, never 2" : `1 task, ${hoursText(c.hours)}` },
+    ...(c.hours.mode !== "always" ? [{ label: "Scheduled on and off", value: c.hours.tz }] : []),
     ...(d.config.staticIp ? [{ label: "Elastic IPs", value: "2" }] : []),
     { label: "IAM task role", value: `${n}-task` },
     ...(https ? [{ label: "ACM certificate", value: d.config.domain }] : []),
-    { label: "Log group", value: "kept 30 days" },
+    { label: "Log group", value: `kept ${c.logDays} days` },
+    ...(c.budget.on ? [{ label: "Budget alert", value: `$${budgetUsd(d)} a month · ${c.adminEmail || "no email yet"}` }] : []),
     { label: "Security groups", value: https ? "443 in only" : "80 in only" },
   ];
 }
@@ -108,9 +122,21 @@ export function imageUri(d: Draft, account: string, version: string) {
   return `${account}.dkr.ecr.${d.config.region}.amazonaws.com/${d.config.name}:${version}`;
 }
 
+/** Application Auto Scaling's cron: on at `from`, off at `to` (midnight is the next day's 0:00), on the days chosen. */
+export function scheduleCrons(h: Draft["config"]["hours"]): { on: string; off: string } | null {
+  if (h.mode === "always") return null;
+  const o = onHours(h);
+  const NAMES = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
+  const days = (shift: number) => o.days.map((x) => NAMES[(x + shift) % 7]).join(",");
+  return {
+    on: `cron(0 ${o.from} ? * ${days(0)} *)`,
+    off: o.to === 24 ? `cron(0 0 ? * ${days(1)} *)` : `cron(0 ${o.to} ? * ${days(0)} *)`,
+  };
+}
+
 export function terraform({ draft: d, account, version, statePath }: TfInput): string {
-  const s = SIZES.find((x) => x.id === d.config.size) ?? SIZES[1];
   const c = d.config;
+  const cron = scheduleCrons(c.hours);
   const domain = c.address === "domain" ? c.domain : "";
   return `# Made by EZPipeline's self-host wizard for "${c.name}" in ${c.region}.
 # Change it in Settings > Self-hosting: this file is written again on every deploy.
@@ -187,7 +213,7 @@ resource "aws_ecr_repository" "ezpipeline" {
 
 resource "aws_cloudwatch_log_group" "ezpipeline" {
   name              = "/ezpipeline/\${local.name}"
-  retention_in_days = 30
+  retention_in_days = ${c.logDays}
 }
 
 resource "aws_ecs_cluster" "ezpipeline" {
@@ -343,12 +369,12 @@ resource "aws_ecs_task_definition" "ezpipeline" {
   family                   = local.name
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = ${s.cpu}
-  memory                   = ${s.memory}
+  cpu                      = ${fargateCpu(c.vcpu)}
+  memory                   = ${c.memoryGb * 1024}
   execution_role_arn       = aws_iam_role.task.arn
   runtime_platform {
     operating_system_family = "LINUX"
-    cpu_architecture        = "X86_64"
+    cpu_architecture        = "${c.arch === "arm" ? "ARM64" : "X86_64"}"
   }
   volume {
     name = "data"
@@ -402,8 +428,66 @@ resource "aws_ecs_service" "ezpipeline" {
     container_port   = local.port
   }
   depends_on = [aws_lb_listener.http, aws_lb_listener.https, aws_efs_mount_target.data]
+  # On a schedule, AWS sets how many run (0 or 1); a deploy turns it on itself (Create service).
+  lifecycle {
+    ignore_changes = [desired_count]
+  }
+}
+${cron ? `
+# When it runs: ${hoursText(c.hours)}, ${c.hours.tz}. Off is 0 tasks: nothing answers, and a run
+# still going is stopped. The load balancer and the volume stay.
+resource "aws_appautoscaling_target" "ezpipeline" {
+  service_namespace  = "ecs"
+  resource_id        = "service/\${aws_ecs_cluster.ezpipeline.name}/\${aws_ecs_service.ezpipeline.name}"
+  scalable_dimension = "ecs:service:DesiredCount"
+  min_capacity       = 0
+  max_capacity       = 1
 }
 
+resource "aws_appautoscaling_scheduled_action" "on" {
+  name               = "\${local.name}-on"
+  service_namespace  = aws_appautoscaling_target.ezpipeline.service_namespace
+  resource_id        = aws_appautoscaling_target.ezpipeline.resource_id
+  scalable_dimension = aws_appautoscaling_target.ezpipeline.scalable_dimension
+  schedule           = ${hcl(cron.on)}
+  timezone           = ${hcl(c.hours.tz)}
+  scalable_target_action {
+    min_capacity = 1
+    max_capacity = 1
+  }
+}
+
+resource "aws_appautoscaling_scheduled_action" "off" {
+  name               = "\${local.name}-off"
+  service_namespace  = aws_appautoscaling_target.ezpipeline.service_namespace
+  resource_id        = aws_appautoscaling_target.ezpipeline.resource_id
+  scalable_dimension = aws_appautoscaling_target.ezpipeline.scalable_dimension
+  schedule           = ${hcl(cron.off)}
+  timezone           = ${hcl(c.hours.tz)}
+  scalable_target_action {
+    min_capacity = 0
+    max_capacity = 0
+  }
+  # Two changes to one target at once are refused: one after the other.
+  depends_on = [aws_appautoscaling_scheduled_action.on]
+}
+` : ""}${c.budget.on && c.adminEmail ? `
+# An email to the admin when this month's charges for the whole account pass the amount.
+resource "aws_budgets_budget" "ezpipeline" {
+  name         = "\${local.name}-monthly"
+  budget_type  = "COST"
+  limit_amount = "${budgetUsd(d)}"
+  limit_unit   = "USD"
+  time_unit    = "MONTHLY"
+  notification {
+    comparison_operator        = "GREATER_THAN"
+    threshold                  = 100
+    threshold_type             = "PERCENTAGE"
+    notification_type          = "ACTUAL"
+    subscriber_email_addresses = [${hcl(c.adminEmail)}]
+  }
+}
+` : ""}
 output "lb_dns" {
   value = aws_lb.ezpipeline.dns_name
 }
@@ -433,6 +517,7 @@ export function pipelineVars(d: Draft, o: { dir: string; local: string; version:
     EZP_SH_IMAGE_SOURCE: IMAGE_SOURCE(o.version),
     EZP_SH_IMAGE: imageUri(d, o.account, o.version),
     EZP_SH_MOVE: d.data.mode,
+    EZP_SH_PLATFORM: d.config.arch === "arm" ? "linux/arm64" : "linux/amd64",
     AWS_REGION: d.config.region,
     AWS_DEFAULT_REGION: d.config.region,
     AWS_PAGER: "",
@@ -481,8 +566,8 @@ tf apply -auto-approve -input=false -target=aws_ecr_repository.ezpipeline
 `)}
 ${step(DEPLOY_STEPS[2], "The published EZPipeline image, copied into the registry", `
 set -euo pipefail
-echo "Pulling $EZP_SH_IMAGE_SOURCE (linux/amd64)"
-if ! docker pull --quiet --platform linux/amd64 "$EZP_SH_IMAGE_SOURCE"; then
+echo "Pulling $EZP_SH_IMAGE_SOURCE ($EZP_SH_PLATFORM)"
+if ! docker pull --quiet --platform "$EZP_SH_PLATFORM" "$EZP_SH_IMAGE_SOURCE"; then
   echo "Could not pull $EZP_SH_IMAGE_SOURCE. Its owner makes it public on FileFreak (Developers, Container images, Who can pull it),"
   echo "or this host signs in to FileFreak's registry once: filefreak docker setup. Then retry this step."
   exit 1
@@ -502,6 +587,8 @@ set -euo pipefail
 ${TF}
 tf apply -auto-approve -input=false
 echo "Load balancer: $(tf output -raw lb_dns)"
+# On a schedule it may be off now: on, so the deploy can check it. It goes off at its next off hour.
+aws ecs update-service --cluster "$EZP_SH_NAME" --service "$EZP_SH_NAME-svc" --desired-count 1 --query service.desiredCount --output text >/dev/null
 `)}
 ${step(DEPLOY_STEPS[5], "The container must answer 3 times in a row", `
 set -euo pipefail

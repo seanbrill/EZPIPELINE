@@ -73,7 +73,8 @@ export function WatchesPanel({ group, pipelineId, onCredentials, onChange }: Wat
   const [err, setErr] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState({ repoUrl: '', branch: 'main', pipeline: pipelineId ?? '', autoApprove: false });
-  const [probe, setProbe] = useState<{ ok: boolean; sha?: string; error?: string } | 'checking' | null>(null);
+  // The repository's branches, read once per address (2.2.0, f192 ③): the list to pick from, and the check.
+  const [heads, setHeads] = useState<{ url: string; ok: boolean; branches?: { name: string; sha: string }[]; error?: string } | 'checking' | null>(null);
   const [busy, setBusy] = useState(false);
 
   const mine = useMemo(() => pipelines.filter((p) => (pipelineId ? p.id === pipelineId : group && ((p.group ?? '') === group || (p.group ?? '').startsWith(`${group}/`)))), [pipelines, group, pipelineId]);
@@ -102,14 +103,25 @@ export function WatchesPanel({ group, pipelineId, onCredentials, onChange }: Wat
     try { await api(`/git-watches/${w.id}`, { method: 'DELETE' }); load(); onChange?.(); } catch (e) { toast.error('Could not remove it', { description: (e as Error).message }); }
   };
 
-  const check = async () => {
-    if (!form.repoUrl.trim() || !form.branch.trim()) return;
-    setProbe('checking');
-    const p = mine.find((x) => x.id === form.pipeline);
-    try { setProbe(await api('/git-watches/probe', { body: { repoUrl: form.repoUrl.trim(), branch: form.branch.trim(), groupPath: p?.group ?? group ?? mine[0]?.group ?? null } })); }
-    catch (e) { setProbe({ ok: false, error: (e as Error).message }); }
+  const readGroup = (id: string) => mine.find((x) => x.id === id)?.group ?? group ?? mine[0]?.group ?? null;
+  const listBranches = async (repoUrl: string, pipeline: string) => {
+    const url = repoUrl.trim();
+    if (!url) { setHeads(null); return; }
+    if (heads !== 'checking' && heads?.url === url) return;
+    setHeads('checking');
+    try { setHeads({ url, ...await api<{ ok: boolean; branches?: { name: string; sha: string }[]; error?: string }>('/git-watches/branches', { body: { repoUrl: url, groupPath: readGroup(pipeline) } }) }); }
+    catch (e) { setHeads({ url, ok: false, error: (e as Error).message }); }
   };
-  const close = () => { setAdding(false); setProbe(null); };
+  /** Its pipeline's repository, unless someone typed another for this watch. */
+  const choose = (pipeline: string, prev = form) => {
+    const was = mine.find((x) => x.id === prev.pipeline)?.repository;
+    const repo = mine.find((x) => x.id === pipeline)?.repository;
+    const typed = prev.repoUrl.trim() && prev.repoUrl.trim() !== was?.url;
+    const next = typed ? { ...prev, pipeline } : { ...prev, pipeline, repoUrl: repo?.url ?? '', branch: repo?.branch ?? (prev.branch || 'main') };
+    setForm(next);
+    if (next.repoUrl) void listBranches(next.repoUrl, pipeline);
+  };
+  const close = () => { setAdding(false); setHeads(null); };
   const add = async () => {
     const p = mine.find((x) => x.id === form.pipeline);
     if (!p) return;
@@ -128,6 +140,12 @@ export function WatchesPanel({ group, pipelineId, onCredentials, onChange }: Wat
   if (err) return <ErrorState title="Could not load the watches" detail={err} action={<Button onClick={load}>Try again</Button>} />;
   if (!list) return <Skeleton className="h-40 w-full" rounded="rounded-card" />;
   const choices = mine.filter((p) => p.permissions?.canEditYaml !== false);
+  const repo = mine.find((x) => x.id === form.pipeline)?.repository;
+  const fromPipeline = !!repo && form.repoUrl.trim() === repo.url;
+  // A list read for an address since changed says nothing about this one.
+  const read = heads === 'checking' || heads?.url === form.repoUrl.trim() ? heads : null;
+  const branches = read && read !== 'checking' && read.ok ? read.branches ?? [] : [];
+  const head = branches.find((b) => b.name === form.branch.trim());
 
   return (
     <div className="flex flex-col gap-4">
@@ -138,7 +156,7 @@ export function WatchesPanel({ group, pipelineId, onCredentials, onChange }: Wat
           <span className="flex-1" />
           {choices.length > 0 && !adding && (
             <Button size="sm" variant="primary" icon={<Plus className="size-4" />}
-              onClick={() => { setAdding(true); setForm((f) => ({ ...f, pipeline: f.pipeline || choices[0]?.id || '' })); }}>
+              onClick={() => { setAdding(true); choose(form.pipeline || choices[0]?.id || ''); }}>
               Watch a branch
             </Button>
           )}
@@ -213,15 +231,19 @@ export function WatchesPanel({ group, pipelineId, onCredentials, onChange }: Wat
           <div className="flex flex-col gap-3 border-t border-line bg-bg-2/40 px-3.5 pb-3.5 pt-3">
             <div className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-fg-3">Watch a branch</div>
             <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_180px]">
-              <Field label="Repository">
-                <Input mono autoFocus value={form.repoUrl} placeholder="git@github.com:you/app.git"
-                  onChange={(e) => { setForm({ ...form, repoUrl: e.target.value }); setProbe(null); }} onBlur={() => void check()} />
+              <Field label="Repository" hint={fromPipeline ? 'Set in its pipeline settings. Change it there, or type another for this watch.' : repo ? undefined : 'Set it in the pipeline settings to have it here next time.'}>
+                <Input mono autoFocus={!form.repoUrl} value={form.repoUrl} placeholder="git@github.com:you/app.git"
+                  leading={<GitBranch />}
+                  trailing={fromPipeline ? <span className="rounded-full border border-primary-line bg-primary-soft px-2 py-0.5 font-sans text-[11px] text-primary-hi">from the pipeline</span> : undefined}
+                  onChange={(e) => { setForm({ ...form, repoUrl: e.target.value }); if (heads !== 'checking' && heads?.url !== e.target.value.trim()) setHeads(null); }}
+                  onBlur={() => void listBranches(form.repoUrl, form.pipeline)} />
               </Field>
               <Field label="Branch">
-                <Input mono value={form.branch} onChange={(e) => { setForm({ ...form, branch: e.target.value }); setProbe(null); }} onBlur={() => void check()} />
+                <Input mono value={form.branch} list="watch-branches" onChange={(e) => setForm({ ...form, branch: e.target.value })} />
               </Field>
+              <datalist id="watch-branches">{branches.map((b) => <option key={b.name} value={b.name} />)}</datalist>
               <Field label="Runs">
-                <Select value={form.pipeline} disabled={!!pipelineId} onChange={(e) => { setForm({ ...form, pipeline: e.target.value }); setProbe(null); }}>
+                <Select value={form.pipeline} disabled={!!pipelineId} onChange={(e) => choose(e.target.value)}>
                   {choices.map((p) => <option key={p.id} value={p.id}>{p.appName}</option>)}
                 </Select>
               </Field>
@@ -235,19 +257,20 @@ export function WatchesPanel({ group, pipelineId, onCredentials, onChange }: Wat
             {form.autoApprove && (
               <p className="flex items-start gap-1.5 text-[12.5px] text-warn"><ShieldCheck className="mt-px size-3.5 shrink-0" />Runs this watch starts pass every approval gate without anyone looking. A run started by hand still waits.</p>
             )}
-            {probe && (
-              <p className={cx('flex items-center gap-1.5 text-[12.5px]', probe === 'checking' ? 'text-fg-3' : probe.ok ? 'text-primary-hi' : 'text-fail')}>
-                {probe === 'checking' ? 'Checking the repository…'
-                  : probe.ok ? <><Check className="size-3.5" />Reachable · <span className="font-mono">{form.branch}</span> is at <span className="font-mono">{probe.sha?.slice(0, 7)}</span></>
-                    : <><TriangleAlert className="size-3.5 shrink-0" /><span className="min-w-0 break-words">{probe.error}</span></>}
+            {read && (
+              <p className={cx('flex items-center gap-1.5 text-[12.5px]', read === 'checking' ? 'text-fg-3' : !read.ok || !head ? 'text-fail' : 'text-primary-hi')}>
+                {read === 'checking' ? 'Reading its branches…'
+                  : !read.ok ? <><TriangleAlert className="size-3.5 shrink-0" /><span className="min-w-0 break-words">{read.error}</span></>
+                    : head ? <><Check className="size-3.5 shrink-0" /><span className="min-w-0">Reachable · <span className="font-mono">{head.name}</span> is at <span className="font-mono">{head.sha.slice(0, 7)}</span> · {branches.length} branch{branches.length === 1 ? '' : 'es'}</span></>
+                      : <><TriangleAlert className="size-3.5 shrink-0" /><span className="min-w-0 break-words">It has no branch <span className="font-mono">{form.branch.trim() || '(none)'}</span>. Its branches: <span className="font-mono">{branches.slice(0, 6).map((b) => b.name).join(', ') || 'none'}</span>{branches.length > 6 ? ' …' : ''}</span></>}
               </p>
             )}
             <div className="flex justify-end gap-2">
               <Button size="sm" variant="ghost" onClick={close}>Cancel</Button>
               <Button size="sm" variant="primary" loading={busy}
-                disabled={!form.repoUrl.trim() || !form.branch.trim() || !form.pipeline || (probe !== null && probe !== 'checking' && !probe.ok)}
+                disabled={!form.repoUrl.trim() || !form.branch.trim() || !form.pipeline || (read !== null && read !== 'checking' && (!read.ok || !head))}
                 onClick={() => void add()}>
-                Start watching
+                Watch {form.branch.trim() || 'a branch'}
               </Button>
             </div>
           </div>

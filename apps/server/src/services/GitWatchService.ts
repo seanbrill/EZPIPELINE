@@ -2,6 +2,7 @@ import { execFile } from "child_process";
 import { promisify } from "util";
 import { DatabaseService } from "../services/Database.js";
 import Logger from "../controllers/Logger.js";
+import { heldBecause, needsPerson } from "./safety.js";
 import EZPipelineController from "../controllers/EZPipelineController.js";
 import { readAccessForGroup } from "./gitCredentials.js";
 import { CommitService } from "./CommitService.js";
@@ -144,7 +145,9 @@ export class GitWatchService {
         // convenience of string interpolation.
         const { stdout } = await execFileAsync(
             "git",
-            ["ls-remote", "--heads", repoUrl, branch],
+            // `--`: an address that starts with a dash is a repository, never an option
+            // (--upload-pack=<command> would run that command).
+            ["ls-remote", "--heads", "--", repoUrl, branch],
             {
                 timeout: LS_REMOTE_TIMEOUT_MS,
                 // Never let git stop and ask for a password on a private repo:
@@ -286,6 +289,15 @@ export class GitWatchService {
             return;
         }
 
+        // Its safety settings say only a person starts it (2.2.0, f190): the watch holds, and says so.
+        // The commit is taken as seen, so the watch does not ask again at every tick.
+        const held = EZPipelineController.instance.targets.find((t) => t.id === w.pipeline_target || t.appName === w.pipeline_target);
+        if (needsPerson(held)) {
+            db.prepare(`UPDATE git_watches SET last_sha = ?, last_checked_at = ?, last_error = ? WHERE id = ?`).run(sha, now, heldBecause(held!), w.id);
+            this.logger.info(`Git watch ${w.id}: ${w.branch} moved to ${sha.slice(0, 12)}; ${heldBecause(held!)}`);
+            return;
+        }
+
         // The sha is recorded BEFORE the run is started. If starting throws, or
         // the process dies mid-start, the alternative is a watch that retries
         // the same commit every tick forever.
@@ -329,6 +341,8 @@ export class GitWatchService {
                 // deploy nobody started is which push caused it.
                 triggeredBy: `git watch ${w.branch}@${sha.slice(0, 7)}`,
                 commitSha: sha,
+                repoUrl: w.repo_url,
+                branch: w.branch,
             }).catch((e) => {
                 // Not awaited, so the catch below never saw a run that failed to start.
                 db.prepare(`UPDATE git_watches SET last_error = ? WHERE id = ?`).run(`triggered but failed to start: ${String(e).slice(0, 500)}`, w.id);
@@ -440,6 +454,24 @@ export class GitWatchService {
      * repository only the group's own key can read was reported unreachable,
      * and the watch that would have worked was never saved.
      */
+    /**
+     * A repository's branches, newest-named first is not knowable from ls-remote, so the
+     * default branch (HEAD) first, then by name (2.2.0, f192 ③: Watch a branch lists them).
+     */
+    async branches(repoUrl: string, group?: string | null): Promise<{ ok: boolean; branches?: { name: string; sha: string }[]; error?: string }> {
+        const read = readAccessForGroup(group);
+        try {
+            const { stdout } = await execFileAsync("git", ["ls-remote", "--symref", "--", repoUrl, "HEAD", "refs/heads/*"], {
+                timeout: LS_REMOTE_TIMEOUT_MS,
+                maxBuffer: 4 * 1024 * 1024,
+                env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "echo", ...(read.command ? { GIT_SSH_COMMAND: read.command } : {}) },
+            });
+            return { ok: true, branches: parseBranches(stdout) };
+        } catch (e: any) {
+            return { ok: false, error: gitError(e) };
+        }
+    }
+
     async probe(repoUrl: string, branch: string, group?: string | null): Promise<{ ok: boolean; sha?: string; error?: string }> {
         try {
             const sha = await this.headSha(repoUrl, branch, group);
@@ -448,4 +480,25 @@ export class GitWatchService {
             return { ok: false, error: String(e?.message ?? e).slice(0, 500) };
         }
     }
+}
+
+/** `git ls-remote --symref <url> HEAD refs/heads/*`: the default branch first, then the rest by name, at most 200. */
+export function parseBranches(out: string): { name: string; sha: string }[] {
+    let head: string | null = null;
+    const all: { name: string; sha: string }[] = [];
+    for (const line of out.split("\n")) {
+        const sym = /^ref:\s+refs\/heads\/(\S+)\s+HEAD$/.exec(line.trim());
+        if (sym) { head = sym[1]; continue; }
+        const m = /^([0-9a-f]{40})\s+refs\/heads\/(\S+)$/i.exec(line.trim());
+        if (m) all.push({ name: m[2], sha: m[1] });
+    }
+    all.sort((a, b) => (a.name === head ? -1 : b.name === head ? 1 : a.name.localeCompare(b.name)));
+    return all.slice(0, 200);
+}
+
+/** What git said, without the command line around it. */
+function gitError(e: any): string {
+    const text = String(e?.stderr || e?.message || e);
+    const lines = text.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("Command failed:"));
+    return (lines.join(" ") || "git could not read the repository").replace(/^fatal:\s*/i, "").slice(0, 500);
 }

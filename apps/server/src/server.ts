@@ -40,6 +40,7 @@ import { migrateTokenScopes } from "./migrations/018_token_scopes.js";
 import { migrateEnvironments } from "./migrations/019_environments.js";
 import { migrateTriggerVia } from "./migrations/020_trigger_via.js";
 import { migratePhones } from "./migrations/021_phones.js";
+import { migrateSignIn } from "./migrations/022_sign_in.js";
 import { SchedulerService } from "./services/SchedulerService.js";
 import { BuildService } from "./services/BuildService.js";
 import { GitWatchService } from "./services/GitWatchService.js";
@@ -116,6 +117,7 @@ try {
     migrateEnvironments();
     migrateTriggerVia();
     migratePhones();
+    migrateSignIn();
 } catch (e) {
     Logger.getInstance().warn(`Build triggered_by migration skipped or already applied: ${e}`);
 }

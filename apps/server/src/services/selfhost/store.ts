@@ -13,7 +13,7 @@ import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { DATA_DIR } from "../../config/index.js";
-import { SIZES, type SizeId } from "./prices.js";
+import { ALWAYS, FARGATE, SIZES, WEEKDAYS, fargateFits, type Arch, type Hours, type SizeId } from "./prices.js";
 
 export type Cloud = "aws";
 export interface Draft {
@@ -35,8 +35,19 @@ export interface Draft {
     name: string;
     region: string;
     adminEmail: string;
-    size: SizeId;
+    /** A preset, or "custom": vcpu and memoryGb are what is deployed either way. */
+    size: SizeId | "custom";
+    vcpu: number;
+    memoryGb: number;
+    /** x86, or Arm (Graviton): the image is built for both. */
+    arch: Arch;
+    /** When it runs: off outside these hours (ECS scales the service to 0, and back). */
+    hours: Hours;
     storageGb: number;
+    /** How long CloudWatch keeps its log: 7, 30 or 90 days. */
+    logDays: 7 | 30 | 90;
+    /** An AWS Budget that emails the admin when the account's month passes usd (null: the suggested amount). */
+    budget: { on: boolean; usd: number | null };
     address: "lb" | "domain";
     domain: string;
     staticIp: boolean;
@@ -79,7 +90,10 @@ export function newDraft(by: { id: number; username: string }, email: string | n
     id: crypto.randomBytes(6).toString("hex"),
     cloud: "aws", step: 1, by,
     connect: { mode: "profile", profile: "default", accessKeyId: "", secretAccessKey: "", identity: null, checked: null },
-    config: { name: "ezpipeline", region: "us-east-1", adminEmail: email ?? "", size: "1", storageGb: 20, address: "lb", domain: "", staticIp: false },
+    config: {
+      name: "ezpipeline", region: "us-east-1", adminEmail: email ?? "", size: "1", vcpu: 1, memoryGb: 2, arch: "x86",
+      hours: { ...ALWAYS }, storageGb: 20, logDays: 30, budget: { on: true, usd: null }, address: "lb", domain: "", staticIp: false,
+    },
     data: { mode: "move", bundleFile: "", bundlePass: "", history: "last50", pauseHere: true },
     deploy: null, createdAt: now, updatedAt: now,
   };
@@ -98,7 +112,24 @@ export function save(d: Draft) {
 export function load(id: string): Draft {
   const f = path.join(dirOf(id), "draft.json");
   if (!fs.existsSync(f)) throw Object.assign(new Error("No such deploy."), { status: 404 });
-  return JSON.parse(fs.readFileSync(f, "utf8"));
+  return upgrade(JSON.parse(fs.readFileSync(f, "utf8")));
+}
+
+/**
+ * A draft from before 2.2.0 has a size only: what it means, and the rest as it was then
+ * (x86, always on, logs kept 30 days, no budget), so a deploy again changes nothing it did not ask for.
+ */
+export function upgrade(d: Draft): Draft {
+  const c = d.config as Partial<Draft["config"]> & Draft["config"];
+  if (typeof c.vcpu !== "number" || typeof c.memoryGb !== "number") {
+    const p = SIZES.find((x) => x.id === c.size) ?? SIZES[1];
+    c.size = p.id; c.vcpu = p.vcpu; c.memoryGb = p.gb;
+  }
+  c.arch ??= "x86";
+  c.hours ??= { ...ALWAYS };
+  c.logDays ??= 30;
+  c.budget ??= { on: false, usd: null };
+  return d;
 }
 
 export function list(): Draft[] {
@@ -164,7 +195,32 @@ export function patch(d: Draft, body: Record<string, any>, encrypt: (s: string) 
       if (e && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) throw bad("That email does not look right.");
       d.config.adminEmail = e;
     }
-    if (typeof g.size === "string" && SIZES.some((s) => s.id === g.size)) d.config.size = g.size as SizeId;
+    // A preset sets both; custom takes vcpu and memoryGb as given, if Fargate runs them together.
+    const preset = SIZES.find((s) => s.id === g.size);
+    if (preset) { d.config.size = preset.id; d.config.vcpu = preset.vcpu; d.config.memoryGb = preset.gb; }
+    else if (g.size === "custom" || g.vcpu !== undefined || g.memoryGb !== undefined) {
+      const vcpu = g.vcpu === undefined ? d.config.vcpu : Number(g.vcpu);
+      const gb = g.memoryGb === undefined ? d.config.memoryGb : Number(g.memoryGb);
+      const f = FARGATE.find((x) => x.vcpu === vcpu);
+      if (!f) throw bad(`Fargate runs ${FARGATE.map((x) => x.vcpu).join(", ")} vCPU.`);
+      if (!fargateFits(vcpu, gb)) throw bad(`With ${vcpu} vCPU, Fargate allows ${f.memory[0]} to ${f.memory[f.memory.length - 1]} GB${f.memory[1] - f.memory[0] > 1 ? `, in steps of ${f.memory[1] - f.memory[0]}` : ""}.`);
+      const same = SIZES.find((s) => s.vcpu === vcpu && s.gb === gb);
+      d.config.size = same ? same.id : "custom"; d.config.vcpu = vcpu; d.config.memoryGb = gb;
+    }
+    if (g.arch === "x86" || g.arch === "arm") d.config.arch = g.arch;
+    if (g.hours && typeof g.hours === "object") d.config.hours = hoursOf(g.hours, d.config.hours);
+    if (g.logDays !== undefined) {
+      if (![7, 30, 90].includes(Number(g.logDays))) throw bad("Logs are kept 7, 30 or 90 days.");
+      d.config.logDays = Number(g.logDays) as 7 | 30 | 90;
+    }
+    if (g.budget && typeof g.budget === "object") {
+      if (typeof g.budget.on === "boolean") d.config.budget.on = g.budget.on;
+      if (g.budget.usd !== undefined) {
+        const n = g.budget.usd === null || g.budget.usd === "" ? null : Number(g.budget.usd);
+        if (n !== null && (!Number.isInteger(n) || n < 1 || n > 1_000_000)) throw bad("The budget is a whole number of dollars.");
+        d.config.budget.usd = n;
+      }
+    }
     if (g.storageGb !== undefined) {
       const n = Number(g.storageGb);
       if (!Number.isInteger(n) || n < 1 || n > 2000) throw bad("Storage is a whole number of GB, 1 to 2000.");
@@ -188,12 +244,31 @@ export function patch(d: Draft, body: Record<string, any>, encrypt: (s: string) 
   return d;
 }
 
+/** When it runs: the mode, and for "custom" the days (0 is Sunday), the hours (from 0 to 23, to 1 to 24, later) and a time zone. */
+function hoursOf(h: Record<string, any>, was: Hours): Hours {
+  const mode = h.mode ?? was.mode;
+  if (!["always", "weekdays", "custom"].includes(mode)) throw bad("It runs always, on weekdays, or on your hours.");
+  let tz = typeof h.tz === "string" ? h.tz.trim() : was.tz;
+  try { new Intl.DateTimeFormat("en", { timeZone: tz }); } catch { throw bad(`${tz || "That"} is not a time zone. Use one like Europe/London or America/New_York.`); }
+  if (!/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+)*$/.test(tz)) throw bad("Use a time zone like Europe/London or America/New_York.");
+  if (mode === "always") return { ...ALWAYS, tz };
+  if (mode === "weekdays") return { mode, ...WEEKDAYS, tz };
+  const base = was.mode === "custom" ? was : { ...WEEKDAYS };
+  const days = Array.isArray(h.days) ? [...new Set(h.days.map(Number))].sort((a, b) => a - b) : base.days;
+  const from = h.from === undefined ? base.from : Number(h.from);
+  const to = h.to === undefined ? base.to : Number(h.to);
+  if (!days.length || days.some((x) => !Number.isInteger(x) || x < 0 || x > 6)) throw bad("Pick at least one day.");
+  if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to > 24 || to <= from) throw bad("It turns on at a whole hour and off at a later one, by midnight.");
+  return { mode, days, from, to, tz };
+}
+
 /** What still stops a deploy, in the words the review step shows. Empty when it can go. */
 export function missing(d: Draft): string[] {
   const out: string[] = [];
   if (!d.connect.identity) out.push("Connect an AWS account (step 2).");
   else if (d.connect.checked?.groups.some((g) => g.needed && g.denied.length)) out.push("The AWS account is missing permissions (step 2).");
   if (d.config.address === "domain" && !d.config.domain) out.push("Type the custom domain, or use the load balancer's own address (step 3).");
+  if (d.config.budget.on && !d.config.adminEmail) out.push("The budget alert emails the admin: add the admin email, or turn the alert off (step 3).");
   if (d.data.mode === "bundle" && !d.data.bundleFile) out.push("Choose the .ezp file to start from (step 4).");
   return out;
 }

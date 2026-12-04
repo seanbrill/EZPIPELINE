@@ -3,7 +3,9 @@
  */
 import { useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api } from '../../lib/api';
+import { api, ApiError } from '../../lib/api';
+import { checksOf, useSafety } from '../../contexts/safety';
+import type { Check } from '../../contexts/safety';
 import { useToast } from '../../contexts/ToastContext';
 import { useConfirm } from '../../contexts/ConfirmationContext';
 import { useLive } from '../../contexts/LiveContext';
@@ -12,19 +14,33 @@ import type { BuildHistoryEntry, PipelineInfo } from '../../types/build';
 export function useRunActions() {
   const toast = useToast();
   const { confirm } = useConfirm();
-  const { refresh } = useLive();
+  const { refresh, pipelines } = useLive();
+  const { check } = useSafety();
   const nav = useNavigate();
 
-  const run = useCallback(async (p: Pick<PipelineInfo, 'id' | 'appName' | 'requireConfirmation' | 'environment'>, opts: { open?: boolean; fromStep?: string; confirmed?: boolean } = {}) => {
+  const run = useCallback(async (p: Pick<PipelineInfo, 'id' | 'appName' | 'requireConfirmation' | 'environment' | 'safety'>, opts: { open?: boolean; fromStep?: string; confirmed?: boolean } = {}) => {
+    // Checks before it starts (2.2.0, f190): the stepper's Run is the confirmation too.
+    const checks = checksOf(p);
     // The server refuses an unconfirmed run of such a pipeline (POST /run-pipeline).
     // `confirmed`: the caller already asked (the Run a pipeline modal asks in its footer).
-    if (p.requireConfirmation && !opts.confirmed && !(await confirm({
+    if (p.requireConfirmation && !opts.confirmed && !checks.length && !(await confirm({
       title: opts.fromStep ? `Rerun ${p.appName} from “${opts.fromStep}”?` : `Run ${p.appName}?`,
       message: p.environment ? `This pipeline deploys to ${p.environment}.` : 'This pipeline asks to be confirmed before it runs.',
       confirmText: 'Run pipeline',
     }))) return null;
+    const what = opts.fromStep ? 'Rerun' : 'Run';
+    let proofs = checks.length ? await check(p, what) : [];
+    if (!proofs) return null;
+    const post = (pr: string[]) => api<{ buildId?: string }>('/run-pipeline', { body: { target: p.id, ...(opts.fromStep ? { fromStep: opts.fromStep } : {}), ...(p.requireConfirmation ? { confirmed: true } : {}), ...(pr.length ? { proofs: pr } : {}) } });
     try {
-      const r = await api<{ buildId?: string }>('/run-pipeline', { body: { target: p.id, ...(opts.fromStep ? { fromStep: opts.fromStep } : {}), ...(p.requireConfirmation ? { confirmed: true } : {}) } });
+      let r: { buildId?: string };
+      try { r = await post(proofs); } catch (e) {
+        // The file asks for more than the list said (it changed since): ask for that, once.
+        if (!(e instanceof ApiError) || e.body.error !== 'verify_first' || !Array.isArray(e.body.needs)) throw e;
+        proofs = await check(p, what, e.body.needs as Check[]);
+        if (!proofs) return null;
+        r = await post(proofs);
+      }
       toast.running(opts.fromStep ? `${p.appName} rerunning from ${opts.fromStep}` : `${p.appName} started`, r.buildId ? { action: { label: 'Open', onClick: () => nav(`/runs/${r.buildId}`) } } : undefined);
       void refresh();
       if (opts.open && r.buildId) nav(`/runs/${r.buildId}`);
@@ -33,7 +49,7 @@ export function useRunActions() {
       toast.error(`Could not start ${p.appName}`, { description: (e as Error).message });
       return null;
     }
-  }, [confirm, toast, refresh, nav]);
+  }, [confirm, toast, refresh, nav, check]);
 
   const abort = useCallback(async (b: BuildHistoryEntry) => {
     if (!(await confirm({
@@ -96,15 +112,19 @@ export function useRunActions() {
       message: 'A new run deploys the images this run built. Nothing is rebuilt.',
       confirmText: 'Roll back', isDangerous: true,
     }))) return;
+    // A rollback is a run: the pipeline's checks apply (f190).
+    const p = pipelines.find((x) => x.id === b.pipelineId);
+    const proofs = p && checksOf(p).length ? await check(p, 'Roll back') : [];
+    if (!proofs) return;
     try {
       // Asked just above, so it is confirmed (a pipeline that requires it is refused without).
-      const r = await api<{ buildId?: string }>(`/builds/${b.id}/rollback`, { method: 'POST', body: { confirmed: true } });
+      const r = await api<{ buildId?: string }>(`/builds/${b.id}/rollback`, { method: 'POST', body: { confirmed: true, ...(proofs.length ? { proofs } : {}) } });
       toast.running('Rollback started', r.buildId ? { action: { label: 'Open', onClick: () => nav(`/runs/${r.buildId}`) } } : undefined);
       void refresh();
     } catch (e) {
       toast.error('Could not roll back', { description: (e as Error).message });
     }
-  }, [confirm, toast, refresh, nav]);
+  }, [confirm, toast, refresh, nav, pipelines, check]);
 
   const removeRun = useCallback(async (b: BuildHistoryEntry) => {
     if (!(await confirm({

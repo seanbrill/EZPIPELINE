@@ -10,14 +10,15 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MutableRefObject } from 'react';
-import { Braces, CircleCheck, Plus, ShieldCheck, WandSparkles } from 'lucide-react';
+import { Braces, CircleCheck, WandSparkles } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useToast } from '../../contexts/ToastContext';
 import { Button } from '../ui/Button';
 import { Segmented } from '../ui/Tabs';
+import { cx } from '../ui/cx';
 import { ErrorState, Skeleton } from '../ui/Feedback';
 import type { Problem } from './editor/model';
-import { addStep, countChanges, format, parse } from './editor/model';
+import { countChanges, format, parse } from './editor/model';
 import { YamlPane } from './editor/YamlPane';
 import type { YamlHandle } from './editor/YamlPane';
 import { VisualPane } from './editor/VisualPane';
@@ -48,7 +49,7 @@ export function PipelineEditor({ pipelineId, filePath, canEdit, onSaved, onState
   const [checking, setChecking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [mode, setModeState] = useState<Mode>(() => (localStorage.getItem(MODE_KEY) === 'yaml' ? 'yaml' : 'visual'));
-  const [selected, setSelected] = useState<Selection>(0);
+  const [selected, setSelected] = useState<Selection>(null);
   const [picking, setPicking] = useState(false);
   const yaml = useRef<YamlHandle | null>(null);
   const setMode = (m: Mode) => { setModeState(m); localStorage.setItem(MODE_KEY, m); };
@@ -111,12 +112,6 @@ export function PipelineEditor({ pipelineId, filePath, canEdit, onSaved, onState
     setMode('yaml');
     if (line != null) requestAnimationFrame(() => requestAnimationFrame(() => yaml.current?.goTo(line)));
   };
-  const addAt = (step: Record<string, unknown>) => {
-    // After the selected step, or at the end.
-    const at = typeof selected === 'number' && parsed.steps[selected] ? selected + 1 : parsed.steps.length;
-    change(addStep(text, step, at));
-    setSelected(at);
-  };
   const runCheck = async () => {
     const r = await validate(text);
     if (!r) return;
@@ -136,32 +131,40 @@ export function PipelineEditor({ pipelineId, filePath, canEdit, onSaved, onState
 
   const shownPath = filePath.split(/[\\/]pipelines[\\/]/).pop();
 
+  const toolbar = (
+    <div className={cx('relative flex flex-wrap items-center gap-2', mode === 'yaml' && 'border-b border-line px-3 py-2.5')}>
+      <Segmented label="View" value={mode} onChange={setMode} items={[{ id: 'visual', label: 'Visual' }, { id: 'yaml', label: 'YAML' }]} />
+      {mode === 'yaml' && <span className="ml-2 min-w-0 truncate font-mono text-[12px] text-fg-3 max-md:hidden" title={shownPath}>pipelines/{shownPath}</span>}
+      {mode === 'visual' && <span className="ml-2 text-[12.5px] text-fg-3 max-md:hidden">Changes apply from the next run</span>}
+      <span className="flex-1" />
+      {mode === 'yaml' && <>
+        {canEdit && <Button size="sm" variant={picking ? 'secondary' : 'ghost'} icon={<Braces className="size-4" />} onClick={() => setPicking((x) => !x)}>Insert variable</Button>}
+        <Button size="sm" variant="ghost" icon={<CircleCheck className="size-4" />} loading={checking} onClick={() => void runCheck()}>Validate</Button>
+        {canEdit && <Button size="sm" variant="ghost" icon={<WandSparkles className="size-4" />} onClick={tidy}>Format</Button>}
+      </>}
+      {picking && mode === 'yaml' && (
+        <VariablePicker pipelineId={pipelineId} className="absolute right-3 top-[calc(100%+4px)]"
+          onClose={() => setPicking(false)}
+          onPick={(k) => { setPicking(false); yaml.current?.insert(`\${${k}}`); }} />
+      )}
+    </div>
+  );
+
+  // Visual reads as a page: the settings, then the steps and the one selected (f188).
+  // YAML is the file in its own box, as tall as the window allows.
+  if (mode === 'visual') {
+    return (
+      <div className="flex flex-col gap-3">
+        {toolbar}
+        <VisualPane text={text} parsed={parsed} problems={problems} readOnly={!canEdit} pipelineId={pipelineId}
+          selected={selected} onSelect={setSelected} onChange={change} onOpenYaml={openYaml} />
+      </div>
+    );
+  }
   return (
     <div className="flex h-[calc(100dvh-250px)] min-h-[560px] flex-col overflow-hidden rounded-card border border-line bg-surface max-md:h-auto">
-      <div className="relative flex flex-wrap items-center gap-2 border-b border-line px-3 py-2.5">
-        <Segmented label="View" value={mode} onChange={setMode} items={[{ id: 'visual', label: 'Visual' }, { id: 'yaml', label: 'YAML' }]} />
-        {mode === 'yaml' && <span className="ml-2 min-w-0 truncate font-mono text-[12px] text-fg-3 max-md:hidden" title={shownPath}>pipelines/{shownPath}</span>}
-        {mode === 'visual' && <span className="ml-2 text-[12.5px] text-fg-3 max-md:hidden">Changes apply from the next run</span>}
-        <span className="flex-1" />
-        {mode === 'yaml' ? <>
-          {canEdit && <Button size="sm" variant={picking ? 'secondary' : 'ghost'} icon={<Braces className="size-4" />} onClick={() => setPicking((x) => !x)}>Insert variable</Button>}
-          <Button size="sm" variant="ghost" icon={<CircleCheck className="size-4" />} loading={checking} onClick={() => void runCheck()}>Validate</Button>
-          {canEdit && <Button size="sm" variant="ghost" icon={<WandSparkles className="size-4" />} onClick={tidy}>Format</Button>}
-        </> : canEdit && parsed.ok && <>
-          <Button size="sm" variant="ghost" icon={<Plus className="size-4" />} onClick={() => addAt({ name: `Step ${parsed.steps.length + 1}`, run: 'echo "hello"' })}>Add a step</Button>
-          <Button size="sm" variant="ghost" icon={<ShieldCheck className="size-4" />} onClick={() => addAt({ name: 'Approve', type: 'approval' })}>Add an approval gate</Button>
-        </>}
-        {picking && mode === 'yaml' && (
-          <VariablePicker pipelineId={pipelineId} className="absolute right-3 top-[calc(100%+4px)]"
-            onClose={() => setPicking(false)}
-            onPick={(k) => { setPicking(false); yaml.current?.insert(`\${${k}}`); }} />
-        )}
-      </div>
-
-      {mode === 'yaml'
-        ? <YamlPane text={text} onChange={setText} readOnly={!canEdit} problems={problems} steps={parsed.steps} checking={checking} handle={yaml} />
-        : <VisualPane text={text} parsed={parsed} problems={problems} readOnly={!canEdit} pipelineId={pipelineId}
-          selected={selected} onSelect={setSelected} onChange={change} onOpenYaml={openYaml} />}
+      {toolbar}
+      <YamlPane text={text} onChange={setText} readOnly={!canEdit} problems={problems} steps={parsed.steps} checking={checking} handle={yaml} />
     </div>
   );
 }

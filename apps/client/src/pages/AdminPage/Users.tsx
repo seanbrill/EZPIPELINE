@@ -18,10 +18,21 @@ import { Modal } from '../../components/ui/Modal';
 import { RadioGroup } from '../../components/ui/Toggle';
 import { Banner, Skeleton } from '../../components/ui/Feedback';
 
-export interface Person { id: number; username: string; email: string | null; displayName: string; isAdmin: boolean; isPrimaryAdmin: boolean; canManageUsers: boolean; mfaEnabled: boolean; lastSignIn: string | null }
+export interface Person {
+  id: number; username: string; email: string | null; displayName: string; isAdmin: boolean; isPrimaryAdmin: boolean; canManageUsers: boolean;
+  /** Email codes. */
+  mfaEnabled: boolean;
+  /** An authenticator app (2.2.0), and how many passkeys. */
+  app?: boolean; passkeys?: number;
+  lastSignIn: string | null;
+}
 type Filter = 'all' | 'admins' | 'members';
 
 const role = (p: Person) => (p.isAdmin ? 'Admin' : p.canManageUsers ? 'Manager' : 'Member');
+/** A second step: the app or email codes. A passkey alone signs in as one step, so it is said apart. */
+const twoStep = (p: Person) => p.mfaEnabled || !!p.app;
+const stepsText = (p: Person) => [p.app && 'App', p.mfaEnabled && 'Email'].filter(Boolean).join(' · ') || 'Off';
+const keysText = (p: Person) => (p.passkeys ? `${p.passkeys} passkey${p.passkeys === 1 ? '' : 's'}` : '');
 
 export default function UsersSection({ onCount }: { onCount?: (n: number) => void }) {
   const { isAdmin, user } = useAuth();
@@ -53,10 +64,20 @@ export default function UsersSection({ onCount }: { onCount?: (n: number) => voi
 
   if (!people) return <div className="flex flex-col gap-3"><Skeleton className="h-8 w-48" /><Skeleton className="h-64 w-full" /></div>;
   const admins = people.filter((p) => p.isAdmin).length;
-  const noCodes = people.filter((p) => !p.mfaEnabled);
+  const noCodes = people.filter((p) => !twoStep(p));
 
   const patch = async (p: Person, body: Record<string, unknown>, done: string) => {
     try { await api(`/users/${p.id}`, { method: 'PATCH', body }); toast.success(done); await load(); }
+    catch (e) { toast.error((e as Error).message); }
+  };
+  // For someone who lost their phone and their recovery codes.
+  const appOff = async (p: Person) => {
+    if (!(await confirm({
+      title: `Turn ${p.displayName}’s authenticator app off?`,
+      message: 'Their password signs them in again without its code (and an email code, if those are on). They can add the app again in Account › Sign-in. Do this only when you know it is them asking.',
+      confirmText: 'Turn it off', isDangerous: true,
+    }))) return;
+    try { await api(`/users/${p.id}/totp`, { method: 'DELETE' }); toast.success(`The app is off for ${p.displayName}`); await load(); }
     catch (e) { toast.error((e as Error).message); }
   };
   const remove = async (p: Person) => {
@@ -72,7 +93,8 @@ export default function UsersSection({ onCount }: { onCount?: (n: number) => voi
       ? { label: 'Make a member', onSelect: () => void patch(p, { isAdmin: false }, `${p.displayName} is a member`) }
       : { label: 'Make an admin', onSelect: () => void patch(p, { isAdmin: true }, `${p.displayName} is an admin`) });
     if (isAdmin && !p.isAdmin) items.push({ label: p.canManageUsers ? 'Stop managing people' : 'Let them manage people', onSelect: () => void patch(p, { canManageUsers: !p.canManageUsers }, 'Saved') });
-    if (p.mfaEnabled && !self) items.push({ label: 'Turn codes off', onSelect: () => void patch(p, { mfaEnabled: false }, 'Codes are off for them. They can turn them on again in Account.') });
+    if (p.mfaEnabled && !self) items.push({ label: 'Turn email codes off', onSelect: () => void patch(p, { mfaEnabled: false }, 'Email codes are off for them. They can turn them on again in Account.') });
+    if (p.app && !self) items.push({ label: 'Turn the app off', onSelect: () => void appOff(p) });
     if (!p.isAdmin) items.push({ label: 'Permissions', onSelect: () => nav(`/admin/permissions?user=${p.id}`) });
     if (!p.isPrimaryAdmin && !self) items.push({ label: 'Remove', danger: true, onSelect: () => void remove(p) });
     return items;
@@ -97,7 +119,7 @@ export default function UsersSection({ onCount }: { onCount?: (n: number) => voi
             <Avatar name={p.displayName} size={36} />
             <div className="min-w-0 flex-1">
               <div className="truncate text-[15px] font-medium">{p.displayName}</div>
-              <div className="truncate text-[12.5px] text-fg-3">{p.isPrimaryAdmin ? 'Primary admin' : role(p)} · <span className={p.mfaEnabled ? 'text-primary-hi' : 'text-warn'}>Codes {p.mfaEnabled ? 'on' : 'off'}</span> · {ago(p.lastSignIn, 'never signed in')}</div>
+              <div className="truncate text-[12.5px] text-fg-3">{p.isPrimaryAdmin ? 'Primary admin' : role(p)} · <span className={twoStep(p) ? 'text-primary-hi' : 'text-warn'}>Second step {stepsText(p).toLowerCase()}</span>{keysText(p) && ` · ${keysText(p)}`} · {ago(p.lastSignIn, 'never signed in')}</div>
             </div>
             {actions(p).length > 0 && <Menu trigger={<IconButton label={`Actions for ${p.displayName}`} size="sm"><MoreHorizontal /></IconButton>} items={actions(p)} />}
           </li>
@@ -107,7 +129,7 @@ export default function UsersSection({ onCount }: { onCount?: (n: number) => voi
       <div className="hidden overflow-hidden rounded-card border border-line md:block">
         <table className="w-full text-left text-[13.5px]">
           <thead className="bg-surface-2 font-mono text-[11px] uppercase tracking-[0.08em] text-fg-3">
-            <tr><th className="px-4 py-2.5 font-normal">Name</th><th className="px-4 py-2.5 font-normal">Email</th><th className="px-4 py-2.5 font-normal">Role</th><th className="px-4 py-2.5 font-normal">Codes</th><th className="px-4 py-2.5 font-normal">Last sign-in</th><th className="w-12" /></tr>
+            <tr><th className="px-4 py-2.5 font-normal">Name</th><th className="px-4 py-2.5 font-normal">Email</th><th className="px-4 py-2.5 font-normal">Role</th><th className="px-4 py-2.5 font-normal">Second step</th><th className="px-4 py-2.5 font-normal">Last sign-in</th><th className="w-12" /></tr>
           </thead>
           <tbody>
             {shown.map((p) => (
@@ -115,7 +137,7 @@ export default function UsersSection({ onCount }: { onCount?: (n: number) => voi
                 <td className="px-4 py-3"><div className="flex items-center gap-3"><Avatar name={p.displayName} size={30} /><div className="min-w-0"><div className="truncate font-medium">{p.displayName}</div><div className="font-mono text-[12px] text-fg-3">{p.username}</div></div></div></td>
                 <td className="max-w-[220px] truncate px-4 py-3 text-fg-2">{p.email ?? <span className="text-fg-3">—</span>}</td>
                 <td className="px-4 py-3">{roleBadge(p)}</td>
-                <td className="px-4 py-3">{p.mfaEnabled ? <span className="text-primary-hi">On</span> : <span className="text-warn">Off</span>}</td>
+                <td className="px-4 py-3"><span className={twoStep(p) ? 'text-primary-hi' : 'text-warn'}>{stepsText(p)}</span>{keysText(p) && <div className="text-[12px] text-fg-3">{keysText(p)}</div>}</td>
                 <td className="px-4 py-3 text-fg-2">{ago(p.lastSignIn, 'Never')}</td>
                 <td className="px-2 py-3 text-right">{actions(p).length > 0 && <Menu trigger={<IconButton label={`Actions for ${p.displayName}`} size="sm"><MoreHorizontal /></IconButton>} items={actions(p)} />}</td>
               </tr>

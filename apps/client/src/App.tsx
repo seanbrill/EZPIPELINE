@@ -7,6 +7,7 @@ import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { PreferencesProvider } from './contexts/PreferencesContext';
 import { ConfirmationProvider } from './contexts/ConfirmationContext';
+import { SafetyProvider } from './components/run/RunChecks';
 import { ToastProvider } from './contexts/ToastContext';
 import { LiveProvider } from './contexts/LiveContext';
 import { ShellRoot } from './components/shell/AppShell';
@@ -131,6 +132,7 @@ function App() {
           <PreferencesProvider>
             <ToastProvider>
               <ConfirmationProvider>
+                <SafetyProvider>
                 {desktopMac && <DesktopTitleBar />}
                 {hasConnections && <DesktopConnections />}
                 <KeepPhone />
@@ -156,6 +158,7 @@ function App() {
                     <Route path="*" element={<NotFound />} />
                   </Route>
                 </Routes>
+                </SafetyProvider>
               </ConfirmationProvider>
             </ToastProvider>
           </PreferencesProvider>

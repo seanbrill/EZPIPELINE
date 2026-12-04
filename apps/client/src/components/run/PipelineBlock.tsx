@@ -23,7 +23,7 @@
 import { useCallback, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { CalendarDays, Check, ChevronRight, ChevronsDownUp, ChevronsUpDown, Clock, FileText, GitBranch, GitCommitHorizontal, KeyRound, MoreHorizontal, Play, Plug, RotateCcw, Settings, Sparkles, Square, Star, X, Zap } from 'lucide-react';
+import { ArrowRight, CalendarDays, Check, ChevronRight, ChevronsDownUp, ChevronsUpDown, Clock, FileText, GitBranch, GitCommitHorizontal, KeyRound, MoreHorizontal, Play, Plug, RotateCcw, Settings, Sparkles, Square, Star, X, Zap } from 'lucide-react';
 import { formatDistanceToNowStrict, format, isToday, isYesterday } from 'date-fns';
 import type { BuildHistoryEntry, Commit, PipelineInfo } from '../../types/build';
 import { formatDurationCompact } from '../../helpers/formatDuration';
@@ -40,6 +40,7 @@ import { ApprovalModal } from './ApprovalModal';
 import { useRunCommit } from './RunRow';
 import { StepZoom } from './StepZoom';
 import { StepIcon, STEP_FILL, runState, stepState, triggerOf } from './status';
+import { waitingAt, waitingText } from './gates';
 import type { RunState, StepState } from './status';
 import { branchOf, declaredTiles, runElapsed, stepElapsed, stepStates, tilesFor, useNow, useStepTree } from './model';
 import { useRunActions } from './useRunActions';
@@ -59,7 +60,7 @@ function statusLine(r: BuildHistoryEntry | undefined, state: RunState | null, pl
     }
     case 'starting': return { text: 'Starting…', tone: 'text-run' };
     case 'queued': return { text: 'Queued', tone: 'text-fg-3' };
-    case 'approval': return { text: `Waiting for approval at ${r.activeStep ?? 'a gate'}`, tone: 'text-warn' };
+    case 'approval': return { text: waitingText(r), tone: 'text-warn' };
     case 'failed': {
       // The step it stopped at, failed or cut off; the reason in full is on hover and on the run page.
       const f = steps.find((s) => stepState(s, r) === 'failed' && !s.continueOnError);
@@ -70,7 +71,11 @@ function statusLine(r: BuildHistoryEntry | undefined, state: RunState | null, pl
       return { text: `Succeeded · ${n} step${n === 1 ? '' : 's'} allowed to fail`, tone: 'text-warn' };
     }
     case 'aborted': return { text: 'Cancelled', tone: 'text-fg-3' };
-    default: return { text: 'Succeeded', tone: 'text-fg-3' };
+    default: {
+      // A run that went one way at a switch says which (f189 ④).
+      const took = r.steps.filter((s) => s.type === 'switch' && s.path).map((s) => (s.path === 'otherwise' ? 'otherwise' : `the path ${s.path}`));
+      return { text: took.length === 1 ? `Succeeded · took ${took[0]}` : 'Succeeded', tone: 'text-fg-3' };
+    }
   }
 }
 
@@ -121,7 +126,7 @@ function SegmentBar({ r, now, planned }: { r?: BuildHistoryEntry; now: number; p
         const pct = st === 'running' && s.estimatedDuration && el != null ? Math.min(0.97, el / s.estimatedDuration) : null;
         const when = st === 'running' && el != null
           ? `${formatDurationCompact(el)}${s.estimatedDuration ? ` of about ${formatDurationCompact(s.estimatedDuration)}` : ''}`
-          : st === 'approval' ? 'waiting for approval' : el != null ? formatDurationCompact(el) : st === 'skipped' ? 'skipped' : 'not run';
+          : st === 'approval' ? (s.type === 'approval' ? 'waiting for approval' : 'waiting for you') : el != null ? formatDurationCompact(el) : st === 'skipped' ? 'skipped' : 'not run';
         return (
           <span key={i} className="group/seg relative -my-1.5 flex flex-1 py-1.5">
             {st === 'running' ? (
@@ -254,6 +259,14 @@ export function PipelineBlock({ pipeline: p, run: r, open, onToggle, pinned, bod
   const stateAction = (() => {
     if (!canRun || !p) return null;
     if (r && (state === 'running' || state === 'starting')) return <Button size="sm" variant="danger" icon={<Square className="size-3.5" />} onClick={() => void actions.abort(r)}>Abort</Button>;
+    // A gate that asks something is answered on its run, under the block (f189); Stop is beside it.
+    const asks = r && state === 'approval' ? waitingAt(r) : undefined;
+    if (r && asks && asks.type !== 'approval') return (
+      <>
+        {!pinned && <Button size="sm" variant="primary" icon={<ArrowRight className="size-3.5" />} onClick={() => nav(`/runs/${r.id}`)}>Answer</Button>}
+        <Button size="sm" variant="danger" icon={<X className="size-3.5" />} onClick={() => void actions.reject(r)}>Stop</Button>
+      </>
+    );
     if (r && state === 'approval') return (
       <>
         <Button size="sm" variant="primary" icon={<Check className="size-3.5" />} onClick={() => setApproving(true)}>Approve</Button>

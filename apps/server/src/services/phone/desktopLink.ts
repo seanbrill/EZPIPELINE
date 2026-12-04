@@ -35,14 +35,18 @@ export interface UpdateReport {
 
 let lan: LanState | null = null;
 let update: UpdateReport | null = null;
+let origin: string | null = null;
 let updateAsked = false;
 
 export const desktopLink = {
   get lan(): LanState | null { return lan; },
   get update(): UpdateReport | null { return update; },
-  report(r: { lan?: LanState | null; update?: UpdateReport | null }) {
+  /** Where the app's window opens this server on this computer, such as http://localhost:65260 (2.2.0, f192). */
+  get origin(): string | null { return origin; },
+  report(r: { lan?: LanState | null; update?: UpdateReport | null; origin?: string | null }) {
     if (r.lan !== undefined) lan = r.lan;
     if (r.update !== undefined) update = r.update;
+    if (r.origin !== undefined) origin = typeof r.origin === "string" && /^https?:\/\/[^\s/]+$/.test(r.origin) ? r.origin : null;
   },
   /** People want phones on the Wi-Fi to reach this (Settings › Your phone, step 1). Kept with the data. */
   get lanWanted(): boolean { return SettingsService.getInstance().get("phone.lan") === "1"; },

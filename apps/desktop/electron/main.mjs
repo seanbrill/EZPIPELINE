@@ -16,7 +16,7 @@
 //   Connect to a server  the window shows an EZPipeline that runs elsewhere. The app is a
 //                      window onto it; quitting stops nothing there.
 
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, Notification, session, shell, Tray } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, Notification, session, shell, systemPreferences, Tray } from "electron";
 import { createWriteStream, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -26,6 +26,7 @@ import { containerPlan, detectEngines, engineLabel, startHint } from "./engines.
 import { createLan, renderTrust } from "./lan.mjs";
 import { createMover } from "./move.mjs";
 import { createLocalServer, loginPath } from "./server.mjs";
+import { createTouchId } from "./touchid.mjs";
 import { createTray } from "./tray.mjs";
 import { createUpdater } from "./update.mjs";
 
@@ -266,7 +267,7 @@ let reported = "", reportedAt = 0;
 async function report() {
   const s = server;
   if (!s?.running) return;
-  const body = JSON.stringify({ lan: lan ? lan.state : null, update: { ...updater.state, os: process.platform } });
+  const body = JSON.stringify({ lan: lan ? lan.state : null, update: { ...updater.state, os: process.platform }, origin: s.origin });
   if (body === reported && Date.now() - reportedAt < 60_000) return;
   reported = body;
   reportedAt = Date.now();
@@ -651,6 +652,17 @@ ipcMain.handle("ezp:connections", async (e, what, arg) => {
 ipcMain.handle("ezp:show-data", (e) => (trusted(e) && server?.dataDir ? shell.openPath(server.dataDir) : null));
 ipcMain.handle("ezp:show-log", (e) => (trusted(e) && logFile ? shell.showItemInFolder(logFile) : null));
 ipcMain.handle("ezp:open-external", (e, url) => (trusted(e) && /^https:\/\//.test(String(url)) ? shell.openExternal(String(url)) : null));
+
+// Touch ID (2.2.0, f191): see touchid.mjs. Only the page the server on this computer serves.
+const touchId = createTouchId({
+  mac,
+  server: () => server,
+  local: () => mode() === "local",
+  canPrompt: () => systemPreferences.canPromptTouchID(),
+  prompt: (why) => systemPreferences.promptTouchID(why),
+});
+ipcMain.handle("ezp:can-touchid", (e) => touchId.can(e.senderFrame?.url));
+ipcMain.handle("ezp:touchid", (e, reason, challengeId) => touchId.ask(e.senderFrame?.url, reason, challengeId));
 
 // ---------------------------------------------------------------------------
 let about = null;

@@ -2,6 +2,7 @@
  * First-run setup, the instance's public face, templates and the checklist.
  *
  *   GET  /instance          anyone: the instance name and default theme, for the sign-in page
+ *   GET  /instance/probe    anyone: whether ?n= is a probe this server gave out (f192)
  *   GET  /setup/state       before an admin exists: anyone. After: the admin only
  *   PUT  /setup/state       admin: save a step
  *   GET  /templates         signed in: what New pipeline can start from
@@ -18,6 +19,8 @@ import { DATA_DIR } from "../config/index.js";
 import { MailService } from "../services/mail/index.js";
 import { SettingsService } from "../services/SettingsService.js";
 import { JWT_SECRET } from "../config/secret.js";
+import { addresses, isProbe, newProbe } from "../services/addresses.js";
+import { desktopLink } from "../services/phone/desktopLink.js";
 
 const router = Router();
 
@@ -38,6 +41,12 @@ function adminFrom(req: Request): boolean {
 router.get("/instance", (_req, res) => {
   res.setHeader("Cache-Control", "no-store");
   res.json(publicInstance());
+});
+
+/** Settings › General asks this through the Public URL it would save: does it reach this server? */
+router.get("/instance/probe", (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.json({ app: "ezpipeline", mine: isProbe(req.query.n) });
 });
 
 router.get("/setup/state", async (req, res) => {
@@ -70,6 +79,14 @@ router.get("/settings/general", authenticateToken, (req, res) => {
     people: { total: users.total, codes: users.codes ?? 0 },
     mail: { provider: mail.selectedProviderId(), configured: mail.isConfigured() },
   });
+});
+
+/** Where this instance answers, as far as the server knows, and a probe to check an address with (f192). */
+router.get("/settings/addresses", authenticateToken, (req, res) => {
+  if (!(req as any).user?.isAdmin) { res.status(403).json({ error: "Only an admin can see this." }); return; }
+  res.setHeader("Cache-Control", "no-store");
+  const os = desktopLink.update?.os;
+  res.json({ addresses: addresses(), probe: newProbe(), computer: os === "darwin" ? "Mac" : os === "win32" ? "PC" : "computer" });
 });
 
 router.put("/settings/general", authenticateToken, (req, res) => {

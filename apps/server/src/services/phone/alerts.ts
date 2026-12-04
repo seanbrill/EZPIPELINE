@@ -14,6 +14,7 @@ import { DatabaseService } from "../Database.js";
 import { onRunEvent, type RunEvent } from "../runEvents.js";
 import { readSetup } from "../setup.js";
 import Logger from "../../controllers/Logger.js";
+import { isPersonGate } from "../gates.js";
 import { phonesToAlert, setSubscription, vapidKeys, type Alerts, type Phone } from "./store.js";
 import { sendPush, type PushSubscriptionJSON } from "./webpush.js";
 
@@ -65,6 +66,14 @@ interface Deps {
   username: (userId: number) => string | null;
 }
 
+/** What a gate other than an approval waits for, in an alert. */
+const ASKS: Record<string, string> = {
+  confirm: "It waits for you to type to go on",
+  choice: "It waits for you to choose",
+  mfa: "It waits for your authenticator code",
+  passkey: "It waits for your passkey",
+};
+
 const KIND: Record<string, keyof Alerts | undefined> = { paused: "waiting", failed: "failed", success: "succeeded" };
 
 /** What a run event alerts about, if anything. A run going again after its gate is not "started". */
@@ -86,7 +95,12 @@ export function runAlert(kind: keyof Alerts, b: BuildRow, p: { name: string; ste
   if (kind === "waiting") {
     let timings: Record<string, { status?: string }> = {};
     try { timings = JSON.parse(b.step_timings ?? "{}") ?? {}; } catch { /* none */ }
-    const at = p.steps.findIndex((s) => s.type === "approval" && timings[s.name]?.status === "pending");
+    const at = p.steps.findIndex((s) => isPersonGate(s.type) && timings[s.name]?.status === "pending");
+    const gate = at >= 0 ? p.steps[at] : undefined;
+    // Only an approval approves from the lock screen; the others are answered on the run (f189).
+    if (gate && gate.type !== "approval") {
+      return { title: `${head} is waiting for you`, body: `${ASKS[gate.type as string] ?? "It waits for you"} at ${gate.name}. Started by ${who}.`, url, tag: `run-${b.id}`, actions: [{ action: "open", title: "Open" }] };
+    }
     const next = at >= 0 ? p.steps[at + 1]?.name : undefined;
     return { title: `${head} is waiting for you`, body: `${next ? `Approve before ${next}. ` : "Approve to go on. "}Started by ${who}.`, url, tag: `run-${b.id}`, actions: [{ action: "approve", title: "Approve" }, { action: "open", title: "Open" }] };
   }
@@ -109,7 +123,7 @@ export async function alertRun(e: RunEvent, deps: Deps, wait = 3000): Promise<nu
   const reach = phones.filter((ph) => deps.may(ph.userId, b.target, kind === "waiting" ? "run" : "view"));
   return sendAlert(reach, (ph) => {
     const a = runAlert(kind, b, p, deps.username(ph.userId));
-    return kind === "waiting" ? { ...a, act: actToken(b.id, ph.userId, ph.id) } : a;
+    return kind === "waiting" && a.actions?.some((x) => x.action === "approve") ? { ...a, act: actToken(b.id, ph.userId, ph.id) } : a;
   }, kind === "waiting" || kind === "failed" ? "high" : "normal");
 }
 

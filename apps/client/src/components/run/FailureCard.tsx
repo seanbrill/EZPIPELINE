@@ -12,6 +12,7 @@ import { AlertTriangle, ChevronDown, CircleX, Play, RotateCcw } from 'lucide-rea
 import type { BuildHistoryEntry, LogLine, RunStep } from '../../types/build';
 import { formatDurationCompact } from '../../helpers/formatDuration';
 import { Button } from '../ui/Button';
+import { isGate } from './gates';
 
 const outcome = (s: RunStep) => {
   const f = s.failure;
@@ -98,7 +99,7 @@ export function FailureCard({ run, index, lines, canRun, onRerunFrom, onRerunAll
 
       {canRun && (
         <div className="flex flex-wrap items-center gap-2 bg-bg-2 px-4 py-3 sm:px-[18px]">
-          {step.type !== 'approval' && <Button variant="primary" icon={<RotateCcw className="size-3.5" />} onClick={() => onRerunFrom(step.name)}>Re-run from {step.name}</Button>}
+          {!isGate(step.type) && <Button variant="primary" icon={<RotateCcw className="size-3.5" />} onClick={() => onRerunFrom(step.name)}>Re-run from {step.name}</Button>}
           <Button icon={<Play className="size-3.5" />} onClick={onRerunAll}>Re-run all</Button>
           {n > 1 && <span className="ml-auto text-[13px] text-fg-3 max-md:w-full">Re-run from {step.name} reuses this run&rsquo;s workspace. {n === 2 ? 'Step 1 is' : `Steps 1 to ${n - 1} are`} not repeated.</span>}
         </div>

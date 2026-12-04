@@ -6,7 +6,7 @@
  */
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Check, MoreHorizontal, Play, Settings, ShieldCheck, Star, Workflow, X } from 'lucide-react';
+import { ArrowRight, Check, MoreHorizontal, Play, Settings, ShieldCheck, Star, Workflow, X } from 'lucide-react';
 import { formatDistanceToNowStrict } from 'date-fns';
 import type { BuildHistoryEntry, PipelineInfo } from '../../types/build';
 import { Button, IconButton } from '../ui/Button';
@@ -18,6 +18,7 @@ import { useStarred } from '../../hooks/useStarred';
 import { usePipelineMenu } from '../pipeline/PipelineMenu';
 import { ApprovalModal } from './ApprovalModal';
 import { StepIcon } from './status';
+import { waitingAt } from './gates';
 import { lastRunLine, stateIcon } from './lastRun';
 import { useRunActions } from './useRunActions';
 
@@ -37,6 +38,9 @@ export function PipelineRow({ pipeline: p, run: r, className }: { pipeline: Pipe
   const [approving, setApproving] = useState(false);
   const canRun = p.permissions?.canRun !== false;
   const line = lastRunLine(r);
+  // A gate that asks something (2.2.0) is answered on its run, not with Approve.
+  const gate = r && line.state === 'approval' ? waitingAt(r) : undefined;
+  const asks = gate && gate.type !== 'approval' ? gate : undefined;
   const href = `/pipelines/${encodeURIComponent(p.id)}`;
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
 
@@ -70,7 +74,10 @@ export function PipelineRow({ pipeline: p, run: r, className }: { pipeline: Pipe
         {r && <span className="w-[62px] text-[12px] text-fg-3">{short(r.startTime)}</span>}
       </span>
       <span className="relative z-[1] flex shrink-0 items-center gap-1" onClick={stop}>
-        {canRun && r && line.state === 'approval' && (
+        {canRun && r && asks && (
+          <Button size="sm" variant="primary" icon={<ArrowRight className="size-3.5" />} onClick={() => nav(`/runs/${r.id}`)}>Answer</Button>
+        )}
+        {canRun && r && line.state === 'approval' && !asks && (
           <>
             <Button size="sm" variant="primary" icon={<Check className="size-3.5" />} onClick={() => setApproving(true)}>Approve</Button>
             <IconButton size="sm" label="Reject" className="text-fail" onClick={() => void actions.reject(r)}><X className="size-4" /></IconButton>

@@ -34,6 +34,8 @@ export interface Plugin {
     command?: string;
     /** Installed into this server's plugin folder, so this server can remove it. */
     managed?: boolean;
+    /** Plugins it runs on: installed first when they are not there (Bicep goes through az). */
+    requires?: string[];
 }
 
 export class PluginManager {
@@ -48,8 +50,10 @@ export class PluginManager {
             isInstalled: false,
             // Through az, which owns the binary and puts it where az will look
             // for it. A standalone download lands somewhere az does not check,
-            // so `az deployment` still reports bicep as missing.
-            checkCommand: 'az bicep version'
+            // so `az deployment` still reports bicep as missing. So it needs the
+            // Azure CLI, which is installed first when it is not there.
+            checkCommand: 'az bicep version',
+            requires: ['azure-cli'],
         },
         {
             id: 'aws-cli',
@@ -215,8 +219,8 @@ export class PluginManager {
         yq: { category: 'data', command: 'yq' },
     };
 
-    /** Installs going now, so a second click does not start a second one. */
-    private installing = new Set<string>();
+    /** Installs going now, so a second click does not start a second one, and a plugin that needs one waits for it. */
+    private installing = new Map<string, Promise<void>>();
 
     public static getInstance(): PluginManager {
         if (!PluginManager.instance) {
@@ -226,10 +230,7 @@ export class PluginManager {
     }
 
     public async performHealthCheck() {
-        // Prepare the environment with local paths
-        const binPaths = this.getPluginBinPaths();
-        const localPath = binPaths.join(path.delimiter) + path.delimiter + (process.env.PATH || '');
-        const env = { ...inheritedEnv(), PATH: localPath };
+        const env = this.pluginEnv();
 
         for (const plugin of this.availablePlugins) {
             try {
@@ -264,6 +265,30 @@ export class PluginManager {
         plugin.isInstalled = false;
         plugin.version = undefined;
         plugin.managed = false;
+    }
+
+    /**
+     * The environment an installer or a check runs in: none of the server's secrets, and the
+     * plugin folders first on PATH, as a step has them. Without them an installer that calls
+     * another plugin (Bicep calls az) finds nothing.
+     */
+    private pluginEnv(): NodeJS.ProcessEnv {
+        const env = inheritedEnv();
+        return { ...env, PATH: [...this.getPluginBinPaths(), env.PATH || ''].join(path.delimiter) };
+    }
+
+    /** Is it there now, as a step would find it? Its version when it is. */
+    private async check(plugin: Plugin): Promise<string | null> {
+        try {
+            const out = await this.checkVersion(plugin.checkCommand || `${plugin.id} --version`, this.pluginEnv());
+            plugin.isInstalled = true;
+            plugin.version = out.match(/\d+\.\d+(?:\.\d+)?/)?.[0] ?? undefined;
+            return out;
+        } catch {
+            plugin.isInstalled = false;
+            plugin.version = undefined;
+            return null;
+        }
     }
 
     private checkVersion(command: string, env: NodeJS.ProcessEnv): Promise<string> {
@@ -334,7 +359,10 @@ export class PluginManager {
         const commands: Record<string, Record<string, string>> = {
             'aws-cli': {
                 'darwin': 'python3 -m venv venv && ./venv/bin/pip install awscli', // V1 via pip (No sudo)
-                'linux': `curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-${arch}.zip" -o awscliv2.zip && unzip -qo awscliv2.zip && ./aws/install --update -i ./install -b ./bin` // Local install
+                // Into this folder. The paths must be whole: given ./install, the installer
+                // links bin/aws to "./install/…", which from bin/ is nowhere, so aws was
+                // "installed" and never found.
+                'linux': `curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-${arch}.zip" -o awscliv2.zip && unzip -qo awscliv2.zip && ./aws/install --update -i "$PWD/install" -b "$PWD/bin" && rm -rf aws awscliv2.zip`
             },
             'bicep': {
                 // az owns the binary and knows where to put it. It also needs
@@ -422,56 +450,67 @@ export class PluginManager {
     public async installPlugin(id: string, onProgress: (log: string) => void): Promise<void> {
         const plugin = this.availablePlugins.find(p => p.id === id);
         if (!plugin) throw new Error("Plugin not found");
-
-        // Special handling for Claude Code (Install in AI SANDBOX)
-
         if (this.installing.has(id)) throw Object.assign(new Error("It is already being installed."), { status: 409 });
         const command = this.getInstallCommand(id);
-        if (command) this.installing.add(id);
-        if (command) {
-            // Create plugin-specific directory
-            const pluginDir = path.join(this.pluginsDir, id);
-            const fresh = !fs.existsSync(pluginDir);
-            if (fresh) {
-                fs.mkdirSync(pluginDir, { recursive: true });
+        if (!command) throw new Error(`Automated installation for ${plugin.name} is not supported on this OS (${this.detectOS()}).`);
+        const run = this.install(plugin, command, onProgress);
+        this.installing.set(id, run);
+        try { await run; } finally { this.installing.delete(id); }
+    }
+
+    private async install(plugin: Plugin, command: string, onProgress: (log: string) => void): Promise<void> {
+        // What it runs on first: waited for when it is being installed now, installed when it is not there.
+        for (const need of plugin.requires ?? []) {
+            const dep = this.availablePlugins.find(p => p.id === need);
+            if (!dep) continue;
+            const going = this.installing.get(need);
+            if (going) {
+                onProgress(`${plugin.name} needs ${dep.name}, which is being installed: waiting for it.\n`);
+                await going.catch(() => { /* said below */ });
             }
+            if (await this.check(dep)) continue;
+            if (going) throw new Error(`${dep.name} did not install, and ${plugin.name} needs it. Its own log says why.`);
+            onProgress(`${plugin.name} needs ${dep.name}: installing that first.\n\n`);
+            await this.installPlugin(need, onProgress);
+            onProgress(`\nNow ${plugin.name}.\n\n`);
+        }
 
-            onProgress(`Detected OS: ${this.detectOS()}\n`);
-            onProgress(`Installing in: ${pluginDir}\n`);
-            onProgress(`Executing: ${command}\n`);
+        const pluginDir = path.join(this.pluginsDir, plugin.id);
+        const fresh = !fs.existsSync(pluginDir);
+        if (fresh) fs.mkdirSync(pluginDir, { recursive: true });
 
-            if (command.includes('sudo')) {
-                onProgress(`NOTE: This command requires sudo privileges. If the server user is not in sudoers with NOPASSWD, this will fail.\n`);
-            }
+        onProgress(`Detected OS: ${this.detectOS()}\n`);
+        onProgress(`Installing in: ${pluginDir}\n`);
+        onProgress(`Executing: ${command}\n`);
+        if (command.includes('sudo')) {
+            onProgress(`NOTE: This command requires sudo privileges. If the server user is not in sudoers with NOPASSWD, this will fail.\n`);
+        }
 
-            return new Promise<void>((resolve, reject) => {
+        try {
+            await new Promise<void>((resolve, reject) => {
                 const child = spawn(command, {
                     shell: true,
                     cwd: pluginDir, // Execute in plugin directory
-                    env: inheritedEnv(), // an installer is someone else's code: none of the server's secrets
+                    env: this.pluginEnv(), // an installer is someone else's code: none of the server's secrets
                 });
-
                 child.stdout.on('data', d => onProgress(d.toString()));
                 child.stderr.on('data', d => onProgress(d.toString()));
-
-                child.on('close', code => {
-                    if (code === 0) {
-                        onProgress(`\nSuccessfully installed ${plugin.name}\n`);
-                        resolve();
-                    } else {
-                        reject(new Error(`Installation failed with code ${code}`));
-                    }
-                });
+                child.on('close', code => code === 0 ? resolve() : reject(new Error(`Installation failed with code ${code}`)));
                 child.on('error', err => reject(err));
-            }).catch((e) => {
-                // A failed first install leaves nothing behind, so the folder
-                // does not make it look installed or removable.
-                if (fresh) fs.rmSync(pluginDir, { recursive: true, force: true });
-                throw e;
-            }).finally(() => this.installing.delete(id));
+            });
+            // Installed is when a step can call it: an installer that ends well and leaves
+            // nothing on PATH (aws 2.1.0) is a failure, said as one.
+            const check = plugin.checkCommand || `${plugin.id} --version`;
+            const out = await this.check(plugin);
+            if (out === null) throw new Error(`The installer finished, but "${check}" does not answer, so a step would not find ${plugin.command?.split('|')[0] ?? plugin.id} either.`);
+            plugin.managed = true;
+            onProgress(`\n${out}\nSuccessfully installed ${plugin.name}\n`);
+        } catch (e) {
+            // A failed first install leaves nothing behind, so the folder
+            // does not make it look installed or removable.
+            if (fresh) fs.rmSync(pluginDir, { recursive: true, force: true });
+            throw e;
         }
-
-        throw new Error(`Automated installation for ${plugin.name} is not supported on this OS (${this.detectOS()}).`);
     }
 
     private installNpmPackage(pkg: string, targetDir: string, onProgress: (log: string) => void): Promise<void> {

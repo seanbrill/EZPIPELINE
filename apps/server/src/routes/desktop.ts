@@ -78,8 +78,8 @@ router.post("/desktop/tls", (req, res) => {
 /** What the app knows that the server cannot: its Wi-Fi listener, its update. An update that is out alerts admins' phones once. */
 router.post("/desktop/report", (req, res) => {
   if (!isDesktop(req)) { res.status(404).json({ error: "Not found" }); return; }
-  const b = (req.body ?? {}) as { lan?: LanState | null; update?: UpdateReport | null };
-  desktopLink.report({ lan: b.lan, update: b.update });
+  const b = (req.body ?? {}) as { lan?: LanState | null; update?: UpdateReport | null; origin?: string | null };
+  desktopLink.report({ lan: b.lan, update: b.update, origin: b.origin });
   const u = b.update;
   if (u?.phase === "available" && u.version) {
     const settings = SettingsService.getInstance();

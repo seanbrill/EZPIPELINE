@@ -115,7 +115,7 @@ export class CommitService {
       if (!fs.existsSync(path.join(dir, "HEAD"))) {
         fs.mkdirSync(path.dirname(dir), { recursive: true });
         fs.rmSync(dir, { recursive: true, force: true });
-        await this.git(["clone", "--bare", "--filter=blob:none", "--no-tags", repoUrl, dir], undefined, group, 600_000);
+        await this.git(["clone", "--bare", "--filter=blob:none", "--no-tags", "--", repoUrl, dir], undefined, group, 600_000);
       } else {
         await this.git(["fetch", "--prune", "--filter=blob:none", "--no-tags", "origin", "+refs/heads/*:refs/heads/*"], dir, group);
       }

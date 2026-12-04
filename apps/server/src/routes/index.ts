@@ -45,6 +45,9 @@ import meRouter from "./me.js";
 import bundleRouter from "./bundle.js";
 import desktopRouter from "./desktop.js";
 import phoneRouter from "./phone.js";
+import signinRouter, { secondStepTicket } from "./signin.js";
+import { hasTotp, passkeysOf, removeTotp } from "../services/signin.js";
+import { heldBecause, needsPerson, refuseRun } from "../services/safety.js";
 import { clientIp } from "../services/phone/desktopLink.js";
 import selfhostRouter from "./selfhost.js";
 import environmentsRouter from "./environments.js";
@@ -263,6 +266,7 @@ router.post("/git-watches/probe", authenticateToken, async (req, res) => {
         res.status(400).json({ error: "repoUrl and branch are required" });
         return;
     }
+    if (/^-/.test(String(repoUrl).trim()) || /^-/.test(String(branch).trim())) { res.status(400).json({ error: "That is not a repository and a branch." }); return; }
     // The group is optional and only chooses the key: see GitWatchService.probe.
     const result = await GitWatchService.getInstance().probe(
         String(repoUrl),
@@ -270,6 +274,14 @@ router.post("/git-watches/probe", authenticateToken, async (req, res) => {
         typeof groupPath === "string" ? groupPath : null
     );
     res.json(result);
+});
+
+/** A repository's branches, read with the group's key: Watch a branch lists them (2.2.0, f192). */
+router.post("/git-watches/branches", authenticateToken, async (req, res) => {
+    const { repoUrl, groupPath } = req.body ?? {};
+    if (typeof repoUrl !== "string" || !repoUrl.trim()) { res.status(400).json({ error: "repoUrl is required" }); return; }
+    if (/^-/.test(repoUrl.trim())) { res.status(400).json({ error: "That is not a repository address." }); return; }
+    res.json(await GitWatchService.getInstance().branches(repoUrl.trim(), typeof groupPath === "string" ? groupPath : null));
 });
 
 router.post("/git-watches", authenticateToken, (req, res) => {
@@ -280,10 +292,17 @@ router.post("/git-watches", authenticateToken, (req, res) => {
         res.status(400).json({ error: "pipelineTarget and repoUrl are required" });
         return;
     }
+    // git reads these as arguments: one that starts with a dash is an option, never a repository.
+    if (/^-/.test(String(repoUrl).trim()) || /^-/.test(String(branch ?? "").trim())) {
+        res.status(400).json({ error: "That is not a repository and a branch." });
+        return;
+    }
     if (!canOnPipeline(Number(user.id), String(pipelineTarget), 'editYaml')) {
         res.status(403).json({ error: `You need "editYaml" on ${pipelineTarget} to watch a repository for it.` });
         return;
     }
+    const held = EZPipelineController.instance.targets.find((t) => t.id === pipelineTarget || t.appName === pipelineTarget);
+    if (needsPerson(held)) { res.status(409).json({ error: heldBecause(held!) }); return; }
     // The floor is not politeness to the forge, it is this server: every watch
     // holds the tick while its ls-remote runs, so a 1-second poll would spend
     // the loop on one repository.
@@ -336,6 +355,12 @@ router.patch("/git-watches/:id", authenticateToken, mayEditWatch, (req, res) => 
         if (enabled !== undefined) { sets.push("enabled = ?"); vals.push(enabled ? 1 : 0); }
         if (autoApprove !== undefined) { sets.push("auto_approve = ?"); vals.push(autoApprove ? 1 : 0); }
         if (pollSeconds !== undefined) { sets.push("poll_seconds = ?"); vals.push(Math.max(15, Number(pollSeconds) || 60)); }
+        if (branch !== undefined && /^-/.test(String(branch).trim())) { res.status(400).json({ error: "That is not a branch." }); return; }
+        if (enabled) {
+            const w = db.prepare(`SELECT pipeline_target FROM git_watches WHERE id = ?`).get(req.params.id) as { pipeline_target: string } | undefined;
+            const held = EZPipelineController.instance.targets.find((t) => t.id === w?.pipeline_target || t.appName === w?.pipeline_target);
+            if (needsPerson(held)) { res.status(409).json({ error: heldBecause(held!) }); return; }
+        }
         if (branch !== undefined) {
             // Changing the branch invalidates the remembered sha: the new
             // branch's head is a different question, and comparing against the
@@ -377,6 +402,7 @@ router.use(setupRouter);
 router.use(bundleRouter);
 router.use(desktopRouter);
 router.use(phoneRouter);
+router.use(signinRouter);
 router.use(selfhostRouter);
 router.use(environmentsRouter);
 router.use(meRouter);
@@ -508,6 +534,17 @@ router.post("/login", async (req, res) => {
 
         const isAdmin = user.is_admin === 1;
         const canManageUsers = user.can_manage_users === 1;
+
+        // AN AUTHENTICATOR APP (2.2.0, f191): its code is the second step, over an emailed one.
+        // A device trusted at a second step before skips it, as with email codes.
+        if (hasTotp(user.id)) {
+            const trusted = !!deviceToken && !!db.prepare("SELECT id FROM user_devices WHERE user_id = ? AND device_token = ?").get(user.id, deviceToken);
+            if (!trusted) {
+                const canEmail = !!user.email && MailService.getInstance().isConfigured();
+                res.json({ twoStep: true, ticket: secondStepTicket(user.id, !!remember), username: user.username, email: canEmail ? String(user.email).replace(/^(.)(.*)(@.*)$/, "$1•••$3") : null });
+                return;
+            }
+        }
 
         // Check System MFA Enforcement
         const mfaEnforced = SettingsService.getInstance().get('mfa_enforced') === 'true';
@@ -863,6 +900,29 @@ router.post("/users/:id/password", authenticateToken, (req, res) => {
     res.json({ message: "Password set." });
 });
 
+// Someone lost their phone and their recovery codes (2.2.0): whoever may change their account
+// takes the authenticator app off, so the password (and email codes, if on) sign them in again.
+// Their own goes under Account, with a code.
+router.delete("/users/:id/totp", authenticateToken, (req, res) => {
+    const me = (req as any).user;
+    const id = Number(req.params.id);
+    if (id === Number(me.id)) {
+        res.status(400).json({ error: "use_account", message: "Turn your own app off under Account › Sign-in, with a code from it or a recovery code." });
+        return;
+    }
+    if (!permissionsService.canModifyUser(Number(me.id), id)) {
+        res.status(403).json({ error: "cannot_modify_user", message: "You cannot change that account." });
+        return;
+    }
+    if (!hasTotp(id)) {
+        res.status(404).json({ error: "no_app", message: "They have no authenticator app." });
+        return;
+    }
+    removeTotp(id);
+    Logger.getInstance().info(`${me.username} took the authenticator app off account #${id}`);
+    res.json({ ok: true });
+});
+
 // Get Current User Profile
 router.get("/users/me", authenticateToken, (req, res) => {
     const currentUser = (req as any).user;
@@ -1155,6 +1215,9 @@ router.post("/run-pipeline", authenticateToken, (req, res) => {
         res.status(409).json({ error: "confirmation_required", message: `${pipeline.appName} asks for confirmation before each run. Send "confirmed": true once the person has confirmed.` });
         return;
     }
+    // Its safety settings (2.2.0, f190): only a person, and the checks it asks for, just now.
+    const refused = refuseRun(req, pipeline);
+    if (refused) { res.status(refused.status).json(refused.body); return; }
 
     // Start build tracking (Sync)
     const build = EZPipelineController.instance.start_build(pipeline);
@@ -2069,7 +2132,7 @@ router.get("/users", authenticateToken, (req, res) => {
         res.json({ users: users.map((u) => ({
             id: u.id, username: u.username, email: u.email, displayName: u.display_name || u.username, createdAt: u.created_at,
             isAdmin: u.is_admin === 1, isPrimaryAdmin: u.is_primary_admin === 1, canManageUsers: u.can_manage_users === 1,
-            mfaEnabled: u.mfa_enabled === 1, lastSignIn: seen.get(u.username) ?? null,
+            mfaEnabled: u.mfa_enabled === 1, app: hasTotp(u.id), passkeys: passkeysOf(u.id).length, lastSignIn: seen.get(u.username) ?? null,
         })) });
     } catch (e) {
         res.status(500).json({ error: "Failed to fetch users" });
@@ -2235,6 +2298,9 @@ router.post("/schedules", authenticateToken, (req, res) => {
         return;
     }
 
+    const held = EZPipelineController.instance.targets.find((t) => t.id === pipelineTarget || t.appName === pipelineTarget);
+    if (needsPerson(held)) { res.status(409).json({ error: heldBecause(held!) }); return; }
+
     try {
         const scheduleId = scheduler.addSchedule(pipelineTarget, cronExpression, user.id);
         res.json({ scheduleId, message: "Schedule created successfully" });
@@ -2325,6 +2391,9 @@ router.patch("/schedules/:id/toggle", authenticateToken, (req, res) => {
         res.status(403).json({ error: "You need \"run\" on that pipeline to change its schedules" });
         return;
     }
+
+    const held = EZPipelineController.instance.targets.find((t) => t.id === sched.pipeline_target || t.appName === sched.pipeline_target);
+    if (enabled && needsPerson(held)) { res.status(409).json({ error: heldBecause(held!) }); return; }
 
     try {
         scheduler.toggleSchedule(Number(id), enabled);
@@ -2626,6 +2695,8 @@ router.post("/builds/:id/rollback", authenticateToken, async (req, res): Promise
             res.status(409).json({ error: "confirmation_required", message: `${rolled.appName} asks for confirmation before each run. Send "confirmed": true once the person has confirmed.` });
             return;
         }
+        const refused = rolled ? refuseRun(req, rolled) : null;
+        if (refused) { res.status(refused.status).json(refused.body); return; }
         if (build.status !== "success") {
             // A failed run's images may exist but were never proved to work.
             // Offering them is offering a rollback to something that was
@@ -2770,6 +2841,8 @@ router.post("/pipelines/:targetName/rollback", authenticateToken, requirePipelin
             res.status(409).json({ error: "confirmation_required", message: `${rolled.appName} asks for confirmation before each run. Send "confirmed": true once the person has confirmed.` });
             return;
         }
+        const refused = rolled ? refuseRun(req, rolled) : null;
+        if (refused) { res.status(refused.status).json(refused.body); return; }
 
         // Version comes as "1.0.0" or "1.0.0.zip"?
         // UI likely sends "1.0.0". Controller expects "1.0.0".

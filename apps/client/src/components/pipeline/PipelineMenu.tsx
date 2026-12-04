@@ -22,6 +22,7 @@ import { Modal } from '../ui/Modal';
 import type { MenuEntry } from '../ui/Menu';
 import { ExportModal } from '../data/ExportModal';
 import { useRunActions } from '../run/useRunActions';
+import { isGate } from '../run/gates';
 import { allGroups } from '../shell/useRuns';
 
 type Dialog = 'from-step' | 'duplicate' | 'move' | 'export' | null;
@@ -68,7 +69,7 @@ export function usePipelineMenu(p: PipelineInfo | undefined, run?: BuildHistoryE
   const canRun = !!p && p.permissions?.canRun !== false;
   const canEdit = !!p && p.permissions?.canEditYaml !== false;
   const live = run && (run.status === 'running' || run.status === 'paused');
-  const steps = (p?.steps ?? []).filter((s) => s.type !== 'approval' && s.type !== 'action');
+  const steps = (p?.steps ?? []).filter((s) => !isGate(s.type) && s.type !== 'action');
 
   const items = useMemo<MenuEntry[]>(() => {
     const out: MenuEntry[] = [];
@@ -129,11 +130,11 @@ function FromStepModal({ p, onClose, onPick }: { p: PipelineInfo; onClose: () =>
       <ol className="flex max-h-[50vh] flex-col overflow-y-auto rounded-box border border-line">
         {steps.map((s) => (
           <li key={s.n} className="border-b border-line last:border-0">
-            <button type="button" disabled={s.type === 'approval'} onClick={() => onPick(s.name)}
+            <button type="button" disabled={isGate(s.type)} onClick={() => onPick(s.name)}
               className="flex w-full items-center gap-3 px-3 py-2.5 text-left text-[13.5px] hover:bg-surface-3 disabled:cursor-not-allowed disabled:opacity-50">
               <span className="w-6 font-mono text-[12px] text-fg-3">{String(s.n).padStart(2, '0')}</span>
               <span className="min-w-0 flex-1 truncate">{s.name}</span>
-              {s.type === 'approval' && <span className="text-[12px] text-warn">gate</span>}
+              {isGate(s.type) && <span className="text-[12px] text-warn">gate</span>}
             </button>
           </li>
         ))}

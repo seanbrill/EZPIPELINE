@@ -10,11 +10,12 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, MutableRefObject } from 'react';
-import { ArrowRight, Check, ChevronLeft, ChevronRight, CircleX, Layers, ShieldCheck, TriangleAlert } from 'lucide-react';
+import { ArrowRight, Check, ChevronLeft, ChevronRight, CircleX, Layers, TriangleAlert } from 'lucide-react';
 import { cx } from '../../ui/cx';
 import { yamlLine } from '../YamlView';
 import type { Problem, StepView } from './model';
-import { problemsIn } from './model';
+import { TOP_ONLY, problemsIn } from './model';
+import { KindIcon } from './KindIcon';
 
 export interface YamlHandle {
   goTo: (line: number) => void;
@@ -111,7 +112,7 @@ export function YamlPane({ text, onChange, readOnly, problems, steps, checking, 
   };
 
   const stepAt = steps.find((s) => s.line != null && s.endLine != null && line >= s.line && line <= s.endLine);
-  const gates = steps.filter((s) => s.type === 'approval').length;
+  const gates = steps.filter((s) => TOP_ONLY.has(s.type ?? '') && s.type !== 'switch' && s.type !== 'action').length;
 
   return (
     <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,1fr)_240px]">
@@ -168,7 +169,7 @@ export function YamlPane({ text, onChange, readOnly, problems, steps, checking, 
                   <span className={cx('min-w-0 flex-1 truncate', err && 'text-fail')}>{s.name}</span>
                   {err && <CircleX className="size-3.5 shrink-0 text-fail" />}
                   {warn && <TriangleAlert className="size-3.5 shrink-0 text-warn" />}
-                  {!err && !warn && s.type === 'approval' && <ShieldCheck className="size-3.5 shrink-0 text-warn" />}
+                  {!err && !warn && TOP_ONLY.has(s.type ?? '') && <KindIcon type={s.type} size={18} />}
                   {!err && !warn && s.children > 0 && <Layers className="size-3.5 shrink-0 text-fg-3" />}
                   {!err && !warn && s.continueOnError && <span className="shrink-0 text-[10.5px] text-fg-3">continues on error</span>}
                 </button>
@@ -177,7 +178,7 @@ export function YamlPane({ text, onChange, readOnly, problems, steps, checking, 
           })}
         </ol>
         <div className="border-t border-line px-4 py-2.5 text-[12px] text-fg-3">
-          {steps.length} step{steps.length === 1 ? '' : 's'}{gates ? ` · ${gates} approval${gates === 1 ? '' : 's'}` : ''}
+          {steps.length} step{steps.length === 1 ? '' : 's'}{gates ? ` · ${gates} gate${gates === 1 ? '' : 's'}` : ''}
         </div>
       </aside>
 
