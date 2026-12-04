@@ -103,7 +103,9 @@ function updater({ version = "2.1.0", prefs, fetch = folder().fetch } = {}) {
   if (prefs) writeFileSync(join(data, "updates.json"), JSON.stringify(prefs));
   const states = [];
   const app = { getPath: (k) => (k === "exe" ? join(data, "EZPipeline") : data), getVersion: () => version, isPackaged: true, relaunch() {} };
-  const u = createUpdater({ app, net: { fetch }, BrowserWindow: { getAllWindows: () => [] } }, { version, feed: "", onChange: (s) => states.push(s), quit() {} });
+  // A Mac on Arm wherever the test runs: the folder below has that file only. The release
+  // pipeline runs these tests on Linux too, where an updater left to its host found no file.
+  const u = createUpdater({ app, net: { fetch }, BrowserWindow: { getAllWindows: () => [] } }, { version, feed: "", onChange: (s) => states.push(s), quit() {}, platform: "darwin", arch: "arm64" });
   return { u, states, prefs: () => JSON.parse(readFileSync(join(data, "updates.json"), "utf8")) };
 }
 const settle = () => new Promise((r) => setTimeout(r, 20));

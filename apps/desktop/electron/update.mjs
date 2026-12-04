@@ -190,12 +190,14 @@ export function untranslocated(bundle, mounts) {
  * "updated" is the first start of a new version: the card says so once, with its notes.
  * Dismissing an offer hides it until a newer version (prefs.skipped); Check for Updates
  * in the menu still shows it.
+ *
+ * platform and arch are this computer's; a test names them, so it means the same on any host.
  */
-export function createUpdater({ app, net, BrowserWindow }, { version, onChange, quit, busy = () => 0, feed = process.env.EZP_UPDATE_URL }) {
+export function createUpdater({ app, net, BrowserWindow }, { version, onChange, quit, busy = () => 0, feed = process.env.EZP_UPDATE_URL, platform = process.platform, arch = process.arch }) {
   const dir = join(app.getPath("userData"), "update");
   const prefsFile = join(app.getPath("userData"), "updates.json");
   const current = version ?? app.getVersion();
-  const mac = process.platform === "darwin";
+  const mac = platform === "darwin";
   let state = { phase: "idle", current };
   let found = null;        // { version, file } of what is on offer
   let install = null;      // (relaunch) => void, once the download is in place
@@ -212,12 +214,12 @@ export function createUpdater({ app, net, BrowserWindow }, { version, onChange, 
   const fromList = async (url) => {
     const res = await fetch(url, { signal: AbortSignal.timeout(20_000) });
     if (!res.ok) throw new Error(`The website answered ${res.status}.`);
-    return pickUpdate((await res.json()).releases, current, process.platform, process.arch);
+    return pickUpdate((await res.json()).releases, current, platform, arch);
   };
   async function find() {
     if (feed) return fromList(feed);
     if (RELEASES) {
-      try { return await latest(fetch, current, process.platform, process.arch, RELEASES); }
+      try { return await latest(fetch, current, platform, arch, RELEASES); }
       catch (e) { console.error("[update] release folder:", e?.message ?? e); }
     }
     return fromList(`${SITE}/releases.json`);
@@ -237,8 +239,8 @@ export function createUpdater({ app, net, BrowserWindow }, { version, onChange, 
       }
       return { kind: "mac", bundle, exe: join(bundle, "Contents/MacOS", basename(app.getPath("exe"))) };
     }
-    if (process.platform === "win32") return { kind: "win" };
-    if (process.platform === "linux") {
+    if (platform === "win32") return { kind: "win" };
+    if (platform === "linux") {
       const image = process.env.APPIMAGE;
       if (!image) return { why: "This copy was not installed as an AppImage, so it cannot replace itself." };
       if (!writable(dirname(image)) || !writable(image)) return { why: "EZPipeline is in a folder it cannot write to." };
