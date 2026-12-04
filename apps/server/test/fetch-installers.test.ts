@@ -14,6 +14,12 @@ const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 const files: Record<string, string> = { [`ezpipeline-${V}-mac-arm64.zip`]: "mac zip", [`ezpipeline-${V}-win-x64.exe`]: "windows" };
 const sums = (f = files) => Object.entries(f).map(([n, body]) => `${sha(body)}  ${n}`).join("\n") + "\n";
 
+/** A clock that only moves when the fetch pauses: the same on any host, however slow. */
+function clock() {
+  let t = 1_000_000;
+  return { now: () => t, pause: async (ms: number) => { t += ms; } };
+}
+
 /** A GitHub release that answers what `serve` holds now; every URL asked is kept. */
 function github(serve: { sums: string | null; files: Record<string, string> }) {
   const asked: string[] = [];
@@ -47,7 +53,7 @@ test("it waits for the Mac, then downloads and checks every installer", async ()
   let polls = 0;
   const said: string[] = [];
   const names = await fetchInstallers({
-    repo: "o/r", version: V, dir, waitMs: 60_000, pollMs: 1, log: (m: string) => said.push(m),
+    repo: "o/r", version: V, dir, waitMs: 60_000, pollMs: 30_000, log: (m: string) => said.push(m), ...clock(),
     fetch: async (url: string) => {
       // The Mac's upload lands after a few looks: installers first, SHA256SUMS.txt last.
       if (url.endsWith("SHA256SUMS.txt") && ++polls === 3) { serve.files = files; serve.sums = sums(); }
@@ -64,16 +70,17 @@ test("a file that does not match is a release still going up: it waits, then giv
   const gh = github({ sums: sums(), files: { ...files, [`ezpipeline-${V}-win-x64.exe`]: "an older build" } });
   const dir = join(mkdtempSync(join(tmpdir(), "ezp-fetch-")), "installers");
   await assert.rejects(
-    fetchInstallers({ repo: "o/r", version: V, dir, fetch: gh.fetch, waitMs: 20, pollMs: 5, log() {} }),
+    fetchInstallers({ repo: "o/r", version: V, dir, fetch: gh.fetch, waitMs: 120_000, pollMs: 30_000, log() {}, ...clock() }),
     /win-x64\.exe is not the file SHA256SUMS\.txt lists.*npm run release/,
   );
-  assert.ok(gh.asked.filter((u) => u.endsWith("SHA256SUMS.txt")).length > 1, "it looked again");
+  // At 0, 30, 60, 90 and 120 seconds: the next look would be past the wait.
+  assert.equal(gh.asked.filter((u) => u.endsWith("SHA256SUMS.txt")).length, 5, "it looked again, until the wait was up");
 });
 
 test("no release at all, and no waiting: it says where installers come from", async () => {
   const gh = github({ sums: null, files: {} });
   await assert.rejects(
-    fetchInstallers({ repo: "o/r", version: V, dir: join(tmpdir(), "ezp-none"), fetch: gh.fetch, waitMs: 0, pollMs: 5, log() {} }),
+    fetchInstallers({ repo: "o/r", version: V, dir: join(tmpdir(), "ezp-none"), fetch: gh.fetch, waitMs: 0, pollMs: 30_000, log() {}, ...clock() }),
     /no GitHub release v2\.2\.0 with SHA256SUMS\.txt yet\. The installers come from a Mac: run `npm run release`/,
   );
 });

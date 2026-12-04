@@ -12,7 +12,7 @@
 
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { createReadStream, existsSync } from "node:fs";
+import { createReadStream } from "node:fs";
 import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -56,9 +56,11 @@ git("fetch", "--quiet", "origin");
 if (!git("branch", "-r", "--contains", head)) fail(`push first: ${head.slice(0, 7)} is not on GitHub, and the release is made from it.`);
 console.log(`release: ${tag} from ${head.slice(0, 7)} ${git("log", "-1", "--format=%s")}`);
 
-// 3. Build every system's installers. Packages first, if this checkout has none yet.
-if (!existsSync(join(ROOT, "node_modules"))) run("npm", ["ci"]);
-if (!existsSync(join(ROOT, "apps/desktop/node_modules"))) run("npm", ["ci"], join(ROOT, "apps/desktop"));
+// 3. Build every system's installers, from the lockfiles' packages as the pipeline's tests had
+//    them: a checkout's own can be older (2.2.0's first try lacked a font the client had
+//    started using, and the build stopped).
+run("npm", ["ci", "--no-audit", "--no-fund"]);
+run("npm", ["ci", "--no-audit", "--no-fund"], join(ROOT, "apps/desktop"));
 run(process.execPath, [join(ROOT, "apps/desktop/scripts/dist.mjs"), "--all"], ROOT, { NODE_ENV: "production" });
 
 const files = (await readdir(DIST)).filter((f) => INSTALLER.test(f) && f.startsWith(`ezpipeline-${version}-`)).sort();

@@ -41,11 +41,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /**
  * Waits up to waitMs for the release's SHA256SUMS.txt, then downloads every installer it lists
  * into dir and checks it. A file that does not match is a release still being replaced: it
- * waits and tries again. Returns the names; throws when the time is up.
+ * waits and tries again. Returns the names; throws when the time is up. now and pause are the
+ * clock, which a test replaces so it means the same on a slow host.
  */
-export async function fetchInstallers({ repo, version, dir, fetch = globalThis.fetch, waitMs = 0, pollMs = 30_000, log = console.log }) {
+export async function fetchInstallers({ repo, version, dir, fetch = globalThis.fetch, waitMs = 0, pollMs = 30_000, log = console.log, now = Date.now, pause = sleep }) {
   const base = `https://github.com/${repo}/releases/download/v${version}`;
-  const until = Date.now() + waitMs;
+  const until = now() + waitMs;
   let said = 0;
   let last = "";
   for (;;) {
@@ -57,11 +58,11 @@ export async function fetchInstallers({ repo, version, dir, fetch = globalThis.f
       if (!bad) return [...sums.keys()];
       last = bad;
     } else last = res.status === 404 ? `no GitHub release v${version} with SHA256SUMS.txt yet` : `GitHub answered ${res.status}`;
-    if (Date.now() + pollMs > until) {
+    if (now() + pollMs > until) {
       throw new Error(`${last}. The installers come from a Mac: run \`npm run release\` there (docs/RELEASING.md), then run this pipeline again.`);
     }
-    if (Date.now() - said > 5 * 60_000) { log(`fetch-installers: waiting for the Mac's installers (${last}); run \`npm run release\` on a Mac`); said = Date.now(); }
-    await sleep(pollMs);
+    if (now() - said > 5 * 60_000) { log(`fetch-installers: waiting for the Mac's installers (${last}); run \`npm run release\` on a Mac`); said = now(); }
+    await pause(pollMs);
   }
 }
 

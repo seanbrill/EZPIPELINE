@@ -253,3 +253,6 @@ apps/server/data/git-cache/
 # Desktop app (apps/desktop): the staged server and the installers it builds
 apps/desktop/stage/
 apps/desktop/dist/
+
+# Claude Code's working notes (plans, status): local, never committed
+claude-workspace/
