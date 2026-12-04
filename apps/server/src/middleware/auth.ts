@@ -9,7 +9,8 @@ export interface AuthRequest extends Request {
 }
 
 import { AUTH_CONFIG } from "../config/index.js";
-import { lookupToken, levelAllows, PREFIX as TOKEN_PREFIX } from '../services/apiTokens.js';
+import { lookupToken, grantOf, PREFIX as TOKEN_PREFIX } from '../services/apiTokens.js';
+import { grantAllows } from '../services/tokenScopes.js';
 import { DatabaseService } from "../services/Database.js";
 
 export const authenticateToken = (req: Request, res: Response, next: NextFunction) => {
@@ -34,14 +35,16 @@ export const authenticateToken = (req: Request, res: Response, next: NextFunctio
         return;
     }
 
-    // A personal API token: acts as its owner, limited by its level.
+    // A personal API token: acts as its owner, limited by what it was granted, area by area.
     if (token.startsWith(TOKEN_PREFIX)) {
         try {
             const row = lookupToken(token);
             if (!row) { res.status(401).json({ error: "That token is not valid or has expired." }); return; }
             const pathOnly = req.originalUrl.split('?')[0];
-            if (!levelAllows(row.level, req.method, pathOnly)) {
-                res.status(403).json({ error: `A "${row.level}" token cannot do that.` });
+            const grant = grantOf(row);
+            const verdict = grantAllows(grant, req.method, pathOnly);
+            if (!verdict.ok) {
+                res.status(403).json({ error: "token_not_allowed", message: verdict.why });
                 return;
             }
             const db = DatabaseService.getInstance().getDb();
@@ -52,7 +55,7 @@ export const authenticateToken = (req: Request, res: Response, next: NextFunctio
                 isAdmin: user.is_admin === 1,
                 isPrimaryAdmin: user.is_primary_admin === 1,
                 canManageUsers: user.can_manage_users === 1,
-                viaToken: { id: row.id, level: row.level },
+                viaToken: { id: row.id, level: row.level, grant },
             } as any;
             next();
         } catch {

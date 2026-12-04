@@ -39,6 +39,9 @@ export function stepState(s: RunStep, run?: Pick<BuildHistoryEntry, 'status' | '
   // A gate the run is parked on is not "waiting" or "running": it is waiting on you.
   // The server marks it running while it waits, so this comes before the status.
   if (run?.status === 'paused' && s.type === 'approval' && s.status !== 'success' && (run.activeStep === s.name || !run.activeStep)) return 'approval';
+  // A step still marked running in a run that has ended is where it stopped (the
+  // server went down under it, or it was cancelled): it is not running any more.
+  if (s.status === 'running' && run && ['success', 'failed', 'error', 'aborted'].includes(run.status)) return run.status === 'aborted' ? 'aborted' : 'failed';
   switch (s.status) {
     case 'success':
       return 'done';

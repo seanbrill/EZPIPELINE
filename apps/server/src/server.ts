@@ -36,6 +36,7 @@ import { migrateSubsteps } from "./migrations/014_substeps.js";
 import { migrateApiTokens } from "./migrations/015_api_tokens.js";
 import { migrateLogLevel } from "./migrations/016_log_level.js";
 import { migrateUserAvatar } from "./migrations/017_user_avatar.js";
+import { migrateTokenScopes } from "./migrations/018_token_scopes.js";
 import { SchedulerService } from "./services/SchedulerService.js";
 import { BuildService } from "./services/BuildService.js";
 import { GitWatchService } from "./services/GitWatchService.js";
@@ -102,6 +103,7 @@ try {
     migrateApiTokens();
     migrateLogLevel();
     migrateUserAvatar();
+    migrateTokenScopes();
 } catch (e) {
     Logger.getInstance().warn(`Build triggered_by migration skipped or already applied: ${e}`);
 }

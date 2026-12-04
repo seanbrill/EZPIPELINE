@@ -20,25 +20,28 @@ import { Checkbox } from '../../components/ui/Toggle';
 import { Banner, EmptyState, Skeleton } from '../../components/ui/Feedback';
 
 interface Agent { id: number; name: string; scopes: string[]; created_at: string; last_used_at?: string | null }
-interface Api { id: number; name: string; last4: string; level: 'read' | 'run' | 'full'; lastUsedAt: string | null; expiresAt: string | null; owner: string }
-const LEVEL = { read: 'Read only', run: 'Run pipelines', full: 'Everything they can do' } as const;
+interface Api { id: number; name: string; last4: string; grant: Record<string, number>; preset: 'read' | 'run' | 'full' | null; lastUsedAt: string | null; expiresAt: string | null; owner: string }
+const PRESET = { read: 'Read only', run: 'Run pipelines', full: 'Everything they can do' } as const;
+/** What a token may do, in a few words: its preset, or how many areas a custom one reaches. */
+const can = (t: Api, areas: number) => (t.preset ? PRESET[t.preset] : `Custom · ${Object.values(t.grant).filter((v) => v > 0).length} of ${areas} areas`);
 const SCOPES = [{ id: 'yaml:read', label: 'Read pipelines', hint: 'List pipelines, read YAML, runs and logs.' }, { id: 'yaml:write', label: 'Change pipelines', hint: 'Edit YAML and environment through the tools.' }];
 
 const th = 'px-4 py-2.5 font-normal';
-const fetchAll = () => Promise.all([api<{ tokens: Agent[] }>('/agent-tokens'), api<{ tokens: Api[] }>('/admin/api-tokens')]);
+const fetchAll = () => Promise.all([api<{ tokens: Agent[] }>('/agent-tokens'), api<{ tokens: Api[]; areas: unknown[] }>('/admin/api-tokens')]);
 
 export default function AgentTokens() {
   const toast = useToast();
   const { confirm } = useConfirm();
   const [agents, setAgents] = useState<Agent[] | null>(null);
   const [tokens, setTokens] = useState<Api[] | null>(null);
+  const [areaCount, setAreaCount] = useState(12);
   const [open, setOpen] = useState(false);
   const [made, setMade] = useState<{ name: string; token: string } | null>(null);
 
-  const load = useCallback(async () => { const [a, t] = await fetchAll(); setAgents(a.tokens); setTokens(t.tokens); }, []);
+  const load = useCallback(async () => { const [a, t] = await fetchAll(); setAgents(a.tokens); setTokens(t.tokens); setAreaCount(t.areas.length); }, []);
   useEffect(() => {
     let live = true;
-    fetchAll().then(([a, t]) => { if (live) { setAgents(a.tokens); setTokens(t.tokens); } }).catch(() => { if (live) { setAgents([]); setTokens([]); } });
+    fetchAll().then(([a, t]) => { if (live) { setAgents(a.tokens); setTokens(t.tokens); setAreaCount(t.areas.length); } }).catch(() => { if (live) { setAgents([]); setTokens([]); } });
     return () => { live = false; };
   }, []);
 
@@ -96,7 +99,7 @@ export default function AgentTokens() {
                 <tr key={t.id} className="border-t border-line">
                   <td className="px-4 py-3"><div className="font-medium">{t.name}</div><div className="font-mono text-[12px] text-fg-3">ezp_…{t.last4}</div></td>
                   <td className="px-4 py-3 text-fg-2">{t.owner}</td>
-                  <td className="px-4 py-3 text-fg-2">{LEVEL[t.level]}</td>
+                  <td className="px-4 py-3 text-fg-2">{can(t, areaCount)}</td>
                   <td className="px-4 py-3 text-fg-2">{ago(t.lastUsedAt)}</td>
                   <td className="px-4 py-3 text-right"><Button size="sm" variant="danger" icon={<Trash2 className="size-3.5" />} onClick={() => void revoke(t.name, `/admin/api-tokens/${t.id}`)}>Revoke</Button></td>
                 </tr>

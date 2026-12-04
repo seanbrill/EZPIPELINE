@@ -39,7 +39,7 @@ import { usePipelineMenu } from '../pipeline/PipelineMenu';
 import { ApprovalModal } from './ApprovalModal';
 import { useRunCommit } from './RunRow';
 import { StepZoom } from './StepZoom';
-import { StepIcon, STEP_FILL, runState, triggerOf } from './status';
+import { StepIcon, STEP_FILL, runState, stepState, triggerOf } from './status';
 import type { RunState, StepState } from './status';
 import { branchOf, declaredTiles, runElapsed, stepElapsed, stepStates, tilesFor, useNow, useStepTree } from './model';
 import { useRunActions } from './useRunActions';
@@ -47,7 +47,7 @@ import { useRunActions } from './useRunActions';
 const LIVE: RunState[] = ['running', 'starting', 'approval', 'queued'];
 
 /** "Running · step 11 of 20, Roll the API", in the state's colour. */
-function statusLine(r: BuildHistoryEntry | undefined, state: RunState | null, planned: number): { text: string; tone: string } {
+function statusLine(r: BuildHistoryEntry | undefined, state: RunState | null, planned: number): { text: string; tone: string; title?: string } {
   if (!r || !state) return { text: planned ? `Never run · ${planned} step${planned === 1 ? '' : 's'}` : 'Never run', tone: 'text-fg-3' };
   const steps = r.steps.filter((s) => s.type !== 'action');
   switch (state) {
@@ -59,8 +59,9 @@ function statusLine(r: BuildHistoryEntry | undefined, state: RunState | null, pl
     case 'queued': return { text: 'Queued', tone: 'text-fg-3' };
     case 'approval': return { text: `Waiting for approval at ${r.activeStep ?? 'a gate'}`, tone: 'text-warn' };
     case 'failed': {
-      const f = steps.find((s) => (s.status === 'failed' || s.status === 'error') && !s.continueOnError);
-      return { text: f ? `Failed at ${f.name}` : r.error ? `Failed · ${r.error}` : 'Failed', tone: 'text-fail' };
+      // The step it stopped at, failed or cut off; the reason in full is on hover and on the run page.
+      const f = steps.find((s) => stepState(s, r) === 'failed' && !s.continueOnError);
+      return { text: f ? `Failed at ${f.name}` : r.error ? `Failed · ${r.error}` : 'Failed', tone: 'text-fail', title: r.error ?? undefined };
     }
     case 'warning': {
       const n = steps.filter((s) => s.status === 'failed' || s.status === 'error').length;
@@ -290,7 +291,8 @@ export function PipelineBlock({ pipeline: p, run: r, open, onToggle, pinned, bod
               {group && <span className="min-w-0 truncate text-[12.5px] text-fg-3">{group}</span>}
             </span>
             <span className="flex min-w-0 items-center gap-2.5 whitespace-nowrap text-[12.5px]">
-              <span className={cx('shrink-0', line.tone)}>{line.text}</span>
+              {/* Shortens before the commit details do: a long reason never runs past the block. */}
+              <span className={cx('min-w-0 truncate', line.tone)} title={line.title ?? line.text}>{line.text}</span>
               {r && <RunMeta r={r} />}
             </span>
           </span>

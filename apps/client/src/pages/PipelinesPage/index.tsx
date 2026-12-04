@@ -16,7 +16,7 @@
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ChevronRight, FileArchive, FolderOpen, FolderPlus, MoreHorizontal, Pencil, Plus, Search, Settings, Star, Trash2, Upload, Workflow, Zap } from 'lucide-react';
+import { ChevronRight, ChevronsDownUp, ChevronsUpDown, FileArchive, FolderOpen, FolderPlus, MoreHorizontal, Pencil, Plus, Search, Settings, Star, Trash2, Upload, Workflow, Zap } from 'lucide-react';
 import { formatDistanceToNowStrict } from 'date-fns';
 import { useLive } from '../../contexts/LiveContext';
 import { useAuth } from '../../contexts/AuthContext';
@@ -24,7 +24,7 @@ import { useToast } from '../../contexts/ToastContext';
 import { usePageChrome } from '../../components/shell/chrome';
 import { Page, PageHeader } from '../../components/shell/states';
 import { allGroups, useRunsSummary } from '../../components/shell/useRuns';
-import { ExpandAll, PipelineBlock, useOpenBlocks } from '../../components/run/PipelineBlock';
+import { PipelineBlock, useOpenBlocks } from '../../components/run/PipelineBlock';
 import { runDot, runState } from '../../components/run/status';
 import { GroupDrawer } from '../../components/pipeline/GroupDrawer';
 import { useGroupSummary } from '../../components/pipeline/useGroupSummary';
@@ -124,15 +124,25 @@ export default function PipelinesPage() {
   }, [groupPaths, pipelines, only, term, env, filtering, lastByPipeline]);
 
   const isFolded = (n: Node) => !filtering && !(only && n.path === only) && folded.isOpen(n.path || '(ungrouped)');
-  const visibleIds: string[] = [];
-  const walk = (n: Node) => { if (isFolded(n)) return; visibleIds.push(...n.shown.map((p) => p.id)); n.kids.filter((k) => k.visible).forEach(walk); };
-  roots.forEach(walk);
-  const allOpen = visibleIds.length > 0 && visibleIds.every((id) => opened.isOpen(id));
+  const foldKey = (n: Node) => n.path || '(ungrouped)';
+  // The pipelines shown under a group: its own, then its open subgroups', all the way down.
+  const shownUnder = (n: Node): string[] => (isFolded(n) ? [] : [...n.shown.map((p) => p.id), ...n.kids.filter((k) => k.visible).flatMap(shownUnder)]);
+  // Every group that folds, at every level (not a group's own page's root). The ones on
+  // screen decide the label: Collapse while any of them is open, Expand once all are folded.
+  const foldable: string[] = [];
+  let anyGroupOpen = false;
+  const collect = (n: Node, onScreen: boolean) => {
+    if (!(only && n.path === only)) { foldable.push(foldKey(n)); if (onScreen && !folded.isOpen(foldKey(n))) anyGroupOpen = true; }
+    n.kids.filter((k) => k.visible).forEach((k) => collect(k, onScreen && !isFolded(n)));
+  };
+  roots.forEach((n) => collect(n, true));
 
   const renderNode = (n: Node, depth: number): ReactNode => {
     const fold = isFolded(n);
     const kids = n.kids.filter((k) => k.visible);
     const isRoot = depth === 0;
+    const ids = shownUnder(n);
+    const pipesOpen = ids.length > 0 && ids.every((id) => opened.isOpen(id));
     return (
       <section key={n.path || '(ungrouped)'} className="flex flex-col gap-2" aria-label={n.path || 'Ungrouped'}>
         <GroupHeader group={n.path} full={isRoot && !!only} node={n} summary={sum.get(n.path)} folded={fold}
@@ -142,7 +152,8 @@ export default function PipelinesPage() {
           onFold={filtering || (only && n.path === only) ? undefined : () => folded.toggle(n.path || '(ungrouped)')}
           onSettings={(t) => openSettings(n.path, t)}
           onNew={() => newPipeline(n.path || undefined)}
-          onSubgroup={() => setNewGroup({ parent: n.path })} />
+          onSubgroup={() => setNewGroup({ parent: n.path })}
+          pipes={ids.length > 0 ? { allOpen: pipesOpen, onAll: (o) => opened.setAll(ids, o) } : undefined} />
         {!fold && (
           <div className="ml-[9px] flex flex-col gap-2 border-l border-line pl-[19px]">
             {n.shown.map((p) => (
@@ -189,7 +200,12 @@ export default function PipelinesPage() {
           </Select>
         )}
         <span className="flex-1" />
-        {visibleIds.length > 0 && <ExpandAll allOpen={allOpen} onAll={(o) => opened.setAll(visibleIds, o)} />}
+        {/* Groups only; each group's header opens and closes its own pipelines (f176). */}
+        {!filtering && foldable.length > 0 && (
+          <Button size="sm" icon={anyGroupOpen ? <ChevronsDownUp className="size-3.5" /> : <ChevronsUpDown className="size-3.5" />} onClick={() => folded.setAll(foldable, anyGroupOpen)}>
+            {anyGroupOpen ? 'Collapse all groups' : 'Expand all groups'}
+          </Button>
+        )}
       </div>
 
       {!loaded ? (
@@ -249,11 +265,13 @@ function FoldedSummary({ pipelines, lastOf }: { pipelines: PipelineInfo[]; lastO
   );
 }
 
-function GroupHeader({ group, full, node, summary, folded, lastOf, starred, onStar, onFold, onSettings, onNew, onSubgroup }: {
+function GroupHeader({ group, full, node, summary, folded, lastOf, starred, onStar, onFold, onSettings, onNew, onSubgroup, pipes }: {
   group: string; full: boolean; node: Node; summary?: GroupSummary; folded: boolean;
   lastOf: (id: string) => BuildHistoryEntry | undefined;
   starred: boolean; onStar: () => void;
   onFold?: () => void; onSettings: (t: GroupTab) => void; onNew: () => void; onSubgroup: () => void;
+  /** Every pipeline shown under this group, open or closed together. Absent while it is folded. */
+  pipes?: { allOpen: boolean; onAll: (open: boolean) => void };
 }) {
   const nav = useNavigate();
   const { isAdmin } = useAuth();
@@ -275,6 +293,14 @@ function GroupHeader({ group, full, node, summary, folded, lastOf, starred, onSt
     </button>
   ) : <span className="w-5 shrink-0" />;
 
+  const pipesLabel = pipes?.allOpen ? 'Collapse pipelines' : 'Expand pipelines';
+  const pipesButton = pipes && (
+    <Button size="sm" variant="ghost" icon={pipes.allOpen ? <ChevronsDownUp className="size-3.5" /> : <ChevronsUpDown className="size-3.5" />}
+      onClick={() => pipes.onAll(!pipes.allOpen)} aria-label={`${pipesLabel} in ${name || 'Ungrouped'}`} title={pipesLabel}>
+      <span className="max-sm:hidden">{pipesLabel}</span>
+    </Button>
+  );
+
   if (!group) {
     return (
       <div className="flex min-h-8 flex-wrap items-center gap-x-2.5 gap-y-1">
@@ -283,6 +309,8 @@ function GroupHeader({ group, full, node, summary, folded, lastOf, starred, onSt
         <b className="text-[15px] font-semibold">Ungrouped</b>
         <span className="rounded-full bg-surface-3 px-1.5 font-mono text-[11px] text-fg-3">{node.own.length}</span>
         {folded ? <FoldedSummary pipelines={node.own} lastOf={lastOf} /> : <span className="text-[12.5px] text-fg-3 max-md:hidden">App-wide settings only. Move one into a group (⋯ on it) to give it shared settings.</span>}
+        <span className="flex-1" />
+        {pipesButton}
       </div>
     );
   }
@@ -324,6 +352,7 @@ function GroupHeader({ group, full, node, summary, folded, lastOf, starred, onSt
           className={cx(starred ? 'text-warn' : 'opacity-0 focus-visible:opacity-100 group-hover/gh:opacity-100 max-md:hidden')}>
           <Star className="size-4" fill={starred ? 'currentColor' : 'none'} />
         </IconButton>
+        {pipesButton}
         <Button size="sm" variant="ghost" icon={<Settings className="size-3.5" />} onClick={() => onSettings('environment')}>Settings</Button>
         {canWrite && <IconButton size="sm" label={`New pipeline in ${name}`} onClick={onNew}><Plus className="size-4" /></IconButton>}
         <Menu title={name} items={more} trigger={<IconButton size="sm" label={`More for ${name}`}><MoreHorizontal className="size-4" /></IconButton>} />

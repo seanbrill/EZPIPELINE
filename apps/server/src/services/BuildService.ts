@@ -98,13 +98,13 @@ export class BuildService {
     public failOrphanedBuilds(): number {
         const db = this.db.getDb();
         const orphans = db
-            .prepare("SELECT id, target, active_step FROM builds WHERE status = 'running'")
-            .all() as { id: string; target: string; active_step: string | null }[];
+            .prepare("SELECT id, target, active_step, step_timings FROM builds WHERE status = 'running'")
+            .all() as { id: string; target: string; active_step: string | null; step_timings: string | null }[];
         if (orphans.length === 0) return 0;
 
         const now = new Date().toISOString();
         const update = db.prepare(
-            "UPDATE builds SET status = 'failed', error = ?, ended_at = ? WHERE id = ?"
+            "UPDATE builds SET status = 'failed', error = ?, ended_at = ?, step_timings = ? WHERE id = ?"
         );
         const note = db.prepare("INSERT INTO build_logs (build_id, message, stream, level) VALUES (?, ?, 'system', 'error')");
         db.transaction(() => {
@@ -113,6 +113,7 @@ export class BuildService {
                 update.run(
                     `The server stopped while this build was running${where}, so it was never finished. Anything it had already handed to a remote builder may still have completed - this only means nothing collected the result.`,
                     now,
+                    BuildService.endRunningSteps(o.step_timings, Date.parse(now)),
                     o.id
                 );
                 note.run(
@@ -122,6 +123,26 @@ export class BuildService {
             }
         })();
         return orphans.length;
+    }
+
+    /**
+     * The step an orphaned build was on, recorded as where it failed. Left as
+     * `running`, every reader of step_timings (the run page, the pipeline
+     * block's bar, a deploy's step list) drew it as still going, in a build
+     * that had ended: a blue segment beside "Failed". Unreadable JSON is kept
+     * as it was.
+     */
+    static endRunningSteps(json: string | null, now: number): string | null {
+        if (!json) return json;
+        let timings: Record<string, any>;
+        try { timings = JSON.parse(json); } catch { return json; }
+        for (const t of Object.values(timings)) {
+            if (t && typeof t === "object" && t.status === "running") {
+                t.status = "failed";
+                if (typeof t.start === "number") { t.end = now; t.duration = Math.max(0, now - t.start); }
+            }
+        }
+        return JSON.stringify(timings);
     }
 
     public updateBuild(id: string, updates: Partial<Build>) {

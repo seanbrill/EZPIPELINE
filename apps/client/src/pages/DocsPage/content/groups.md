@@ -25,6 +25,13 @@ A group header shows how many pipelines are under it, a ⚡ when auto deploy is
 on (hover for the branch), and what needs attention: failed, running or
 waiting. Folded, it speaks for everything inside it.
 
+Fold a group with the chevron on its header, or every group at once with
+Collapse all groups (Expand all groups opens them again) at the end of the
+filter row. An open group's header has Expand pipelines, which opens every
+pipeline shown under it, its open subgroups' included; Collapse pipelines
+closes them. Folding a group leaves its pipelines as they were, and the page
+remembers both.
+
 ## Star what you use
 
 Star a group (the ☆ on its header, or ⋯ › Star) or a pipeline (⋯ › Star on its

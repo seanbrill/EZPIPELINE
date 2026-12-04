@@ -6,5 +6,5 @@
  *
  * Not npm_package_version: started with npm, that is the server workspace's own package.json.
  */
-export const APP_VERSION = "2.0.4";
+export const APP_VERSION = "2.0.5";
 export const runningVersion = () => process.env.EZP_VERSION || APP_VERSION;

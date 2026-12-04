@@ -424,6 +424,11 @@ export default class EZPipelineController extends EventEmitter {
             }
           }
 
+          // An ended build has no running step. One still recorded as running
+          // is where it stopped (builds orphaned by a restart before
+          // BuildService.endRunningSteps existed): say so, not "running".
+          if (stepStatus === 'running' && b.status !== 'running' && b.status !== 'paused') stepStatus = b.status === 'aborted' ? 'aborted' : 'failed';
+
           // A step that failed and was allowed to (continueOnError) failed, whatever came after.
           if (timings[s.name]?.status === 'failed' && timings[s.name]?.continueOnError) stepStatus = 'failed';
 

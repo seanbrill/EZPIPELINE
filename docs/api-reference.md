@@ -33,6 +33,44 @@ Most routes take a **user JWT**:
 Authorization: Bearer <token from POST /api/login>
 ```
 
+Scripts, CI and agents use a **personal API token** in the same header,
+`Authorization: Bearer ezp_...`, made in Settings › API tokens (or Connect an
+agent). It acts as the person who made it, limited further by what it was
+granted, area by area:
+
+| Area | See | Change / Allow |
+|---|---|---|
+| `pipelines` | pipelines, YAML, groups, versions | save YAML, make, copy, move, rename, delete |
+| `runs` | runs, logs, substeps | start, stop, re-run, roll back, delete history |
+| `approvals` | | approve a run waiting at a gate |
+| `variables` | names and plain values (secrets hidden) | set and delete |
+| `secrets` | | reveal secret values |
+| `files` | list and download | upload and delete |
+| `automation` | watches and schedules | add, turn on or off, change, remove |
+| `git_keys` | public keys, test | make, add, change, delete |
+| `bundles` | | export and import |
+| `account` | your preferences, devices | change them, your picture |
+| `instance` (admins) | settings, health, storage, audit, self-hosting | change them, plugins, restart |
+| `users` (admins) | people and their permissions | add, change, remove |
+
+A grant is `{ area: 0 | 1 | 2 }` (none, see, change; `approvals`, `secrets`
+and `bundles` take 0 or 2). Every endpoint is listed with its area in
+`apps/server/src/services/tokenScopes.ts`, and an endpoint that is not listed
+is refused. No token may reach passwords, sign-in codes, tokens, setup, the
+terminal or the assistant. A refusal is
+`403 {"error":"token_not_allowed","message":"This token may not do that: it needs \"Runs: change\"."}`.
+
+| Method | Path | |
+|---|---|---|
+| GET | `/api/me/tokens` | your tokens with their grants, plus the areas and presets |
+| POST | `/api/me/tokens` | `{name, grant, days\|null}` → the token, shown once. `{level: read\|run\|full}` still works |
+| PATCH | `/api/me/tokens/:id` | `{grant}`: change what it may do; the token stays the same |
+| DELETE | `/api/me/tokens/:id` | revoke |
+
+These need you signed in: a token cannot manage tokens. Tokens made before
+2.0.5 keep what their level allowed: read sees, run also starts, stops and
+approves runs, full changes everything but people.
+
 The routes under `/api/agent` take an **agent token** instead: a separate
 credential minted at `POST /api/agent-tokens`, meant for scripts rather than
 people. A user JWT will not open them and an agent token will not open
@@ -475,12 +513,17 @@ Authenticate with an API token from Settings › API tokens, as
 `Authorization: Bearer ezp_...`; Settings › Connect an agent makes one and
 gives you the line to paste. `GET` and `DELETE` answer 405.
 
-Each tool calls this REST API with the same token, so the token's level (read,
-run, full) and your per-pipeline permissions apply, and writes are audited
-under your name. The tools: `whoami`, `list_pipelines`, `get_pipeline`,
-`list_runs`, `get_run`, `get_run_log`, `run_pipeline`, `approve_run`,
-`abort_run`, `update_pipeline_yaml`, `list_env`, `set_env_var`, `list_docs`,
-`read_doc`. `list_env` never returns a secret's value.
+Each tool calls this REST API with the same token, so the token's grant and
+your per-pipeline permissions apply, and writes are audited under your name.
+An agent can do anything the API can, within that grant: tools for the common
+work (`whoami`, `list_pipelines`, `get_pipeline`, `list_groups`, `list_runs`,
+`get_run`, `get_run_log`, `run_pipeline`, `approve_run`, `abort_run`,
+`update_pipeline_yaml`, `list_env`, `set_env_var`, `list_watches`,
+`set_watch`, `list_schedules`, `set_schedule`, `list_docs`, `read_doc`), and
+for everything else `api_reference` (the endpoints this token may call) and
+`api_request` (call one). A tool the token may not use is not listed.
+`list_env` never returns a secret's value. File uploads (multipart) are not
+available through `api_request`.
 
 ---
 

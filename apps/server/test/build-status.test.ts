@@ -21,7 +21,7 @@
 
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { statusToWrite } from "../src/services/BuildService.js";
+import { statusToWrite, BuildService } from "../src/services/BuildService.js";
 
 describe("an explicitly passed status", () => {
     test("is written, which is the whole bug", () => {
@@ -108,5 +108,23 @@ describe("what was there before still works", () => {
 
     test("an update with nothing to say writes no status", () => {
         assert.equal(statusToWrite({ activeStep: "Deploy" }), undefined);
+    });
+});
+
+describe("a build the server stopped under", () => {
+    // The step it was on stayed `running` in step_timings, so every reader drew
+    // it as still going beside "Failed": a blue segment in a dead run.
+    test("ends the step it was on as failed, timed to the restart", () => {
+        const out = JSON.parse(BuildService.endRunningSteps(JSON.stringify({
+            Build: { start: 1000, end: 2000, duration: 1000, status: "success" },
+            Test: { start: 2000, status: "running" },
+        }), 5000)!);
+        assert.deepEqual(out.Build, { start: 1000, end: 2000, duration: 1000, status: "success" });
+        assert.deepEqual(out.Test, { start: 2000, end: 5000, duration: 3000, status: "failed" });
+    });
+
+    test("leaves nothing and unreadable timings as they were", () => {
+        assert.equal(BuildService.endRunningSteps(null, 5000), null);
+        assert.equal(BuildService.endRunningSteps("{not json", 5000), "{not json");
     });
 });

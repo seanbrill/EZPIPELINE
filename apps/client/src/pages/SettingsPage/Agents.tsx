@@ -1,14 +1,16 @@
 /**
  * Settings › Connect an agent (Phase 14, f174).
  *
- * EZPipeline is an MCP server at /api/mcp. Three steps: make a token for the
- * agent (what it may do, and for how long), add it to the agent (the exact
- * command or config for Claude Code, Claude Desktop, Cursor, VS Code, or the
- * address and header for anything else), and test the connection from here.
- * The token is shown once, filled into the snippets, and never again.
+ * EZPipeline is an MCP server at /api/mcp, and through it an agent can do
+ * anything the API can (2.0.5, f177), within what its token was granted. Four
+ * steps: name it (and for how long), choose what it may do (area by area, the
+ * same picker as API tokens), add it to the agent (the exact command or config
+ * for Claude Code, Claude Desktop, Cursor, VS Code, or the address and header
+ * for anything else), and test the connection from here. The token is shown
+ * once, filled into the snippets, and never again.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { Bot, Check, CheckCircle2, Copy, KeyRound, PlugZap, Trash2, XCircle } from 'lucide-react';
+import { Bot, Check, CheckCircle2, Copy, KeyRound, PlugZap, SlidersHorizontal, Trash2, XCircle } from 'lucide-react';
 import { api } from '../../lib/api';
 import API_URL from '../../config/api';
 import { ago } from '../../lib/format';
@@ -17,20 +19,13 @@ import { useConfirm } from '../../contexts/ConfirmationContext';
 import { PageHead } from '../../components/settings/kit';
 import { Button } from '../../components/ui/Button';
 import { Field, Input, Select } from '../../components/ui/Field';
-import { RadioGroup } from '../../components/ui/Toggle';
+import { EditGrantModal, GrantChips, PermissionPicker } from '../../components/settings/permissions';
+import { EXPIRY, expiryLabel, grantSummary, type Grant, type GrantData, type Tok } from '../../components/settings/grant';
 import { Tabs } from '../../components/ui/Tabs';
 import { Skeleton } from '../../components/ui/Feedback';
 import { cx } from '../../components/ui/cx';
 
-type Level = 'read' | 'run' | 'full';
 type Client = 'claude-code' | 'claude-desktop' | 'cursor' | 'vscode' | 'other';
-interface Tok { id: number; name: string; last4: string; level: Level; createdAt: string; lastUsedAt: string | null; expiresAt: string | null }
-
-const LEVELS: { id: Level; label: string; desc: string }[] = [
-  { id: 'read', label: 'Read', desc: 'See pipelines, runs, logs and the docs. A good start.' },
-  { id: 'run', label: 'Run', desc: 'Also start, approve and abort runs where you may.' },
-  { id: 'full', label: 'Full', desc: 'Also change YAML and variables. Never your password, codes or tokens.' },
-];
 const CLIENTS: { id: Client; label: string }[] = [
   { id: 'claude-code', label: 'Claude Code' }, { id: 'claude-desktop', label: 'Claude Desktop' },
   { id: 'cursor', label: 'Cursor' }, { id: 'vscode', label: 'VS Code' }, { id: 'other', label: 'Other' },
@@ -60,24 +55,32 @@ export default function Agents() {
   const toast = useToast();
   const { confirm } = useConfirm();
   const [name, setName] = useState('Claude Code');
-  const [level, setLevel] = useState<Level>('read');
   const [days, setDays] = useState('90');
+  const [stage, setStage] = useState<'name' | 'perms'>('name');
+  const [data, setData] = useState<GrantData | null>(null);
+  const [grant, setGrant] = useState<Grant | null>(null);
   const [busy, setBusy] = useState(false);
-  const [made, setMade] = useState<{ token: string; name: string; level: Level } | null>(null);
+  const [made, setMade] = useState<{ token: string; record: Tok } | null>(null);
+  const [editing, setEditing] = useState<Tok | null>(null);
   const [client, setClient] = useState<Client>('claude-code');
   const [test, setTest] = useState<{ state: 'idle' | 'busy' | 'ok' | 'fail'; text?: string }>({ state: 'idle' });
   const [tokens, setTokens] = useState<Tok[] | null>(null);
   const url = `${origin()}/api/mcp`;
   const local = /\/\/(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(url);
 
-  const loadTokens = () => api<{ tokens: Tok[] }>('/me/tokens').then((r) => setTokens(r.tokens)).catch(() => setTokens([]));
+  const loadTokens = () => api<{ tokens: Tok[] } & GrantData>('/me/tokens').then((r) => {
+    setTokens(r.tokens);
+    setData({ areas: r.areas, presets: r.presets });
+    // Read only to start: an agent should be given more on purpose.
+    setGrant((g) => g ?? r.presets.find((p) => p.id === 'read')!.grant);
+  }).catch(() => setTokens([]));
   useEffect(() => { void loadTokens(); }, []);
 
   const make = async () => {
     setBusy(true);
     try {
-      const r = await api<{ token: string; record: Tok }>('/me/tokens', { method: 'POST', body: { name: name.trim(), level, days: days === 'never' ? null : Number(days) } });
-      setMade({ token: r.token, name: r.record.name, level });
+      const r = await api<{ token: string; record: Tok }>('/me/tokens', { method: 'POST', body: { name: name.trim(), grant, days: days === 'never' ? null : Number(days) } });
+      setMade({ token: r.token, record: r.record });
       setTest({ state: 'idle' });
       void loadTokens();
     } catch (e) { toast.error('Could not make the token', { description: (e as Error).message }); }
@@ -101,13 +104,13 @@ export default function Agents() {
       const list = await call({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} });
       const who = await call({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'whoami', arguments: {} } });
       const me = (() => { try { return JSON.parse(who.result?.content?.[0]?.text ?? '{}'); } catch { return {}; } })();
-      setTest({ state: 'ok', text: `Connected as ${me.username ?? 'you'} · ${list.result?.tools?.length ?? 0} tools` });
+      setTest({ state: 'ok', text: `Connected as ${me.username ?? 'you'} · ${list.result?.tools?.length ?? 0} tools it may use` });
     } catch (e) { setTest({ state: 'fail', text: (e as Error).message }); }
   };
 
   const revoke = async (t: Tok) => {
     if (!(await confirm({ title: `Revoke “${t.name}”?`, message: 'The agent using it is cut off at once.', confirmText: 'Revoke', isDangerous: true }))) return;
-    try { await api(`/me/tokens/${t.id}`, { method: 'DELETE' }); void loadTokens(); if (made && t.name === made.name) setMade(null); }
+    try { await api(`/me/tokens/${t.id}`, { method: 'DELETE' }); void loadTokens(); if (made && t.id === made.record.id) { setMade(null); setStage('name'); } }
     catch (e) { toast.error((e as Error).message); }
   };
 
@@ -116,33 +119,39 @@ export default function Agents() {
       <PageHead title="Connect an agent" lede={<>Let Claude Code, Claude Desktop, Cursor or any MCP client see and run your pipelines. It acts as you, through a token that can do what you can, or less.</>} />
 
       <ol className="flex flex-col gap-3">
-        <Step n={1} title="Make a token for it" done={!!made}>
-          {made ? (
-            <p className="flex flex-wrap items-center gap-2 text-[13px] text-fg-2">
-              <Check className="size-4 text-primary-hi" /><b className="font-medium text-fg">{made.name}</b> · {LEVELS.find((l) => l.id === made.level)?.label}
-              <Button size="sm" variant="ghost" onClick={() => setMade(null)}>Make another</Button>
-            </p>
-          ) : (
-            <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); if (name.trim()) void make(); }}>
+        <Step n={1} title="Name it" done={stage === 'perms' || !!made}
+          aside={stage === 'perms' && !made ? <Button size="sm" variant="ghost" onClick={() => setStage('name')}>Change</Button> : made ? <Button size="sm" variant="ghost" onClick={() => { setMade(null); setStage('name'); setTest({ state: 'idle' }); }}>Make another</Button> : undefined}>
+          {stage === 'name' && !made ? (
+            <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); if (name.trim()) setStage('perms'); }}>
               <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_180px]">
                 <Field label="Name" hint="Which agent, on which machine: revoke one without the rest."><Input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} /></Field>
                 <Field label="Expires">
-                  <Select value={days} onChange={(e) => setDays(e.target.value)}>
-                    <option value="7">In 7 days</option><option value="30">In 30 days</option><option value="90">In 90 days</option><option value="365">In a year</option><option value="never">Never</option>
-                  </Select>
+                  <Select value={days} onChange={(e) => setDays(e.target.value)}>{EXPIRY.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Select>
                 </Field>
               </div>
-              <div>
-                <div className="mb-2 text-[13px] font-medium">It may</div>
-                <RadioGroup value={level} onChange={setLevel} className="!flex-col !items-start !gap-3"
-                  options={LEVELS.map((l) => ({ value: l.id, label: <span><span className="font-medium">{l.label}</span><span className="block text-[12.5px] text-fg-3">{l.desc}</span></span> }))} />
-              </div>
-              <div><Button type="submit" variant="primary" icon={<KeyRound className="size-4" />} loading={busy} disabled={!name.trim()}>Make the token</Button></div>
+              <div><Button type="submit" variant="primary" disabled={!name.trim()}>Next: what it may do</Button></div>
             </form>
+          ) : (
+            <p className="text-[13px] text-fg-2"><b className="font-medium text-fg">{made?.record.name ?? name}</b> · {expiryLabel(days)}</p>
           )}
         </Step>
 
-        <Step n={2} title="Add it to your agent" done={false} dim={!made}>
+        <Step n={2} title="What it may do" done={!!made} dim={stage === 'name' && !made}
+          aside={made && data ? <Button size="sm" variant="ghost" icon={<SlidersHorizontal className="size-3.5" />} onClick={() => setEditing(made.record)}>Change</Button> : undefined}>
+          {made && data ? <GrantChips grant={made.record.grant} data={data} />
+            : stage === 'perms' && data && grant ? (
+              <div className="flex flex-col gap-4">
+                <PermissionPicker data={data} value={grant} onChange={setGrant} />
+                <div className="flex items-center gap-2">
+                  <Button variant="ghost" onClick={() => setStage('name')}>Back</Button>
+                  <span className="flex-1" />
+                  <Button variant="primary" icon={<KeyRound className="size-4" />} loading={busy} onClick={() => void make()}>Make the token</Button>
+                </div>
+              </div>
+            ) : <p className="text-[12.5px] text-fg-3">Choose, area by area, what it may see and change. It starts at Read only.</p>}
+        </Step>
+
+        <Step n={3} title="Add it to your agent" done={false} dim={!made}>
           <Tabs value={client} onChange={setClient} items={CLIENTS.map((c) => ({ id: c.id, label: c.label }))} />
           <p className="mt-3 text-[12.5px] text-fg-3">{shown.where}</p>
           <div className="relative mt-2">
@@ -154,7 +163,7 @@ export default function Agents() {
           {local && <p className="mt-2 text-[12px] text-fg-3">This address is this computer, so it works for agents running here. For one elsewhere, use the address people reach EZPipeline at.</p>}
         </Step>
 
-        <Step n={3} title="Test the connection" done={test.state === 'ok'} dim={!made}>
+        <Step n={4} title="Test the connection" done={test.state === 'ok'} dim={!made}>
           <div className="flex flex-wrap items-center gap-3">
             <Button icon={<PlugZap className="size-4" />} loading={test.state === 'busy'} disabled={!made} onClick={() => void runTest()}>Test it</Button>
             {test.state === 'ok' && <span className="inline-flex items-center gap-1.5 text-[13px] text-primary-hi"><CheckCircle2 className="size-4" />{test.text}</span>}
@@ -174,24 +183,29 @@ export default function Agents() {
                 <Bot className="size-4 shrink-0 text-fg-3" />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-[13.5px] font-medium">{t.name} <span className="font-mono text-[12px] font-normal text-fg-3">…{t.last4}</span></div>
-                  <div className="text-[12px] text-fg-3">{LEVELS.find((l) => l.id === t.level)?.label} · used {ago(t.lastUsedAt, 'never').toLowerCase()}</div>
+                  <div className="text-[12px] text-fg-3">{data ? grantSummary(t.grant, data) : ''} · used {ago(t.lastUsedAt, 'never').toLowerCase()}</div>
                 </div>
+                <Button size="sm" variant="ghost" icon={<SlidersHorizontal className="size-3.5" />} onClick={() => setEditing(t)} disabled={!data}><span className="max-sm:hidden">Edit what it may do</span></Button>
                 <Button size="sm" variant="ghost" icon={<Trash2 className="size-3.5" />} onClick={() => void revoke(t)}>Revoke</Button>
               </li>
             ))}
           </ul>
         )}
       </section>
+
+      <EditGrantModal token={editing} data={data} onClose={() => setEditing(null)}
+        onSaved={(rec) => { setTokens((ts) => ts?.map((x) => (x.id === rec.id ? rec : x)) ?? null); if (made && made.record.id === rec.id) setMade({ ...made, record: rec }); setEditing(null); setTest({ state: 'idle' }); }} />
     </>
   );
 }
 
-function Step({ n, title, done, dim, children }: { n: number; title: string; done: boolean; dim?: boolean; children: React.ReactNode }) {
+function Step({ n, title, done, dim, aside, children }: { n: number; title: string; done: boolean; dim?: boolean; aside?: React.ReactNode; children: React.ReactNode }) {
   return (
     <li className={cx('rounded-card border border-line bg-surface p-4 transition-opacity', dim && 'opacity-60')}>
       <h3 className="mb-3 flex items-center gap-2.5 text-[14px] font-semibold">
         <span className={cx('grid size-6 place-items-center rounded-full font-mono text-[12px]', done ? 'bg-primary text-primary-ink' : 'border border-line-2 text-fg-2')}>{done ? <Check className="size-3.5" /> : n}</span>
-        {title}
+        <span className="flex-1">{title}</span>
+        {aside}
       </h3>
       {children}
     </li>
