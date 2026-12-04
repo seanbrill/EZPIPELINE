@@ -196,6 +196,21 @@ RUN set -eux; \
       | tar -xzf - -C /usr/local/bin --strip-components=1 docker/docker; \
     docker --version
 
+# Docker's buildx plugin (2.2.0): one image for x86 and Arm is `docker buildx build
+# --platform linux/amd64,linux/arm64`, which EZPipeline's own release runs from this
+# container. Pinned, and checked against the checksums buildx publishes.
+ARG BUILDX_VERSION=0.39.1
+RUN set -eux; \
+    f="buildx-v${BUILDX_VERSION}.linux-${TARGETARCH}"; \
+    mkdir -p /usr/local/lib/docker/cli-plugins; \
+    cd /usr/local/lib/docker/cli-plugins; \
+    curl -fsSLO "https://github.com/docker/buildx/releases/download/v${BUILDX_VERSION}/${f}"; \
+    curl -fsSL "https://github.com/docker/buildx/releases/download/v${BUILDX_VERSION}/checksums.txt" \
+      | grep -E " \*?${f}\$" | sha256sum -c -; \
+    mv "${f}" docker-buildx; \
+    chmod +x docker-buildx; \
+    docker buildx version
+
 COPY . .
 
 # Below npm ci, and that ordering matters: npm reads NODE_ENV at install time
