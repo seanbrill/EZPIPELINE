@@ -1,0 +1,141 @@
+<!doctype html>
+<!--
+  The first page a phone opens from the code in Settings › Your phone (2.1.0, design f187 ①),
+  over plain HTTP from electron/lan.mjs: trusting this computer's certificate authority, once
+  per phone. The sign-in code is in the #hash, so it is never sent anywhere until the phone
+  continues over HTTPS. Every two seconds it checks whether HTTPS works; Continue lights then.
+  Self-contained: nothing else is served over plain HTTP.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Sign in this phone · EZPipeline</title>
+<style>
+  :root { --bg:#161719; --surface:#202124; --surface2:#2a2b2f; --line:#33353a; --line2:#3d4046; --fg:#f1f2f4; --fg2:#c4c7cd; --fg3:#8b8f97; --primary:#10b981; --primary-hi:#34d399; --primary-soft:rgba(16,185,129,.12); --primary-line:rgba(16,185,129,.45); --warn:#f5c542; --warn-soft:rgba(245,197,66,.1); --warn-line:rgba(245,197,66,.45); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif; -webkit-text-size-adjust: 100%; }
+  main { max-width: 440px; min-height: 100dvh; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; padding: max(20px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom)); }
+  header { display: flex; align-items: center; gap: 10px; padding: 4px 0; }
+  .mark { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; background: var(--primary); color: #04140d; font: 700 10.5px/1 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  header b { font-size: 16px; font-weight: 600; flex: 1; }
+  .of { font: 11.5px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--fg3); }
+  .card { border: 1px solid var(--line); background: var(--surface); border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 6px; }
+  .icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--primary-line); background: var(--primary-soft); color: var(--primary-hi); margin-bottom: 4px; }
+  h1 { font-size: 16px; font-weight: 600; line-height: 1.3; margin: 0; }
+  p { margin: 0; font-size: 13.5px; color: var(--fg2); }
+  ol { margin: 8px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; font-size: 13.5px; color: var(--fg2); }
+  ol li::marker { color: var(--fg3); }
+  ol b { color: var(--fg); font-weight: 600; }
+  .dl { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line2); background: var(--surface2); color: var(--fg); text-decoration: none; font-weight: 500; font-size: 13.5px; vertical-align: middle; }
+  .fp { margin-top: 10px; display: flex; gap: 12px; align-items: center; border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; font-size: 12px; color: var(--fg3); }
+  .fp code { margin-left: auto; font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--fg); text-align: right; }
+  .pill { align-self: flex-start; display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 12px; border-radius: 999px; font-size: 12.5px; border: 1px solid var(--warn-line); background: var(--warn-soft); color: var(--warn); }
+  .pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .pill.ok { border-color: var(--primary-line); background: var(--primary-soft); color: var(--primary-hi); }
+  .grow { flex: 1; }
+  .btn { display: flex; align-items: center; justify-content: center; height: 48px; border-radius: 12px; border: 0; background: var(--primary); color: #04140d; font: 600 15px/1 inherit; font-family: inherit; text-decoration: none; }
+  .btn[aria-disabled="true"] { background: rgba(16,185,129,.28); color: rgba(4,20,13,.6); pointer-events: none; }
+  .foot { text-align: center; font-size: 12px; color: var(--fg3); }
+  .bad { border-color: var(--warn-line); }
+  .bad .icon { border-color: var(--warn-line); background: var(--warn-soft); color: var(--warn); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header><span class="mark">EZ</span><b id="title">Sign in this phone</b><span class="of" id="of"></span></header>
+
+  <section class="card" id="trust">
+    <span class="icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg></span>
+    <h1>Trust EZPipeline&rsquo;s certificate</h1>
+    <p>So this phone knows it is talking to your computer, and not to someone else on the Wi-Fi. Once per phone.</p>
+    <ol id="steps"></ol>
+    <div class="fp"><span>Same as on the computer</span><code id="fp"></code></div>
+  </section>
+
+  <section class="card bad" id="nocode" hidden>
+    <span class="icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg></span>
+    <h1>Scan the code on the computer</h1>
+    <p>This page signs a phone in with the code from EZPipeline on the computer: open Settings › Your phone there, and scan it with this phone&rsquo;s camera.</p>
+  </section>
+
+  <span class="pill" id="pill" role="status">Not trusted yet · checking</span>
+  <span class="grow"></span>
+  <a class="btn" id="go" aria-disabled="true" href="#">Continue</a>
+  <p class="foot" id="foot"></p>
+</main>
+<script>
+  "use strict";
+  var EZP = /*EZP*/null;
+  var code = (location.hash || "").slice(1);
+  var ua = navigator.userAgent;
+  var ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  var android = /Android/.test(ua);
+  var device = ios ? (/iPad/.test(ua) || /Macintosh/.test(ua) ? "iPad" : "iPhone") : android ? "Android phone" : "phone";
+  var $ = function (id) { return document.getElementById(id); };
+  var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); };
+
+  $("title").textContent = "Sign in this " + device;
+  document.title = "Sign in this " + device + " · EZPipeline";
+  var total = ios ? 3 : 2;
+  $("of").textContent = "1 of " + total;
+
+  var fp = (EZP.fingerprint || "").split(":");
+  $("fp").innerHTML = fp.length > 6 ? esc(fp.slice(0, 3).join(":")) + " …<br>" + esc(fp.slice(-3).join(":")) : esc(EZP.fingerprint || "");
+
+  var dl = '<a class="dl" href="/ca.crt" download="EZPipeline-CA.crt"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>Download the certificate</a>';
+  var ca = "<b>" + esc(EZP.caName) + "</b>";
+  $("steps").innerHTML = ios
+    ? "<li>" + dl + "</li><li>Settings › <b>Profile Downloaded</b> › Install</li><li>Settings › General › About › <b>Certificate Trust Settings</b> › turn on " + ca + "</li>"
+    : android
+      ? "<li>" + dl + "</li><li>Settings › Security › <b>Install a certificate</b> › <b>CA certificate</b> (it may be under Encryption &amp; credentials)</li><li>Choose <b>EZPipeline-CA.crt</b>, then come back here</li>"
+      : "<li>" + dl + "</li><li>Open it, and trust " + ca + " for websites</li>";
+  $("foot").textContent = ios ? "Android: Settings › Security › Install a certificate" : "";
+
+  // Where the phone goes on: the computer's .local name on an iPhone (a Home Screen app keeps
+  // its address, and the name stays when the address changes), the address elsewhere.
+  var hosts = [];
+  if (ios && EZP.name) hosts.push(EZP.name);
+  var here = location.hostname;
+  if (EZP.addresses.indexOf(here) >= 0) hosts.push(here);
+  EZP.addresses.forEach(function (a) { if (hosts.indexOf(a) < 0) hosts.push(a); });
+  if (!ios && EZP.name) hosts.push(EZP.name);
+
+  var first = true, done = false;
+  function target(h) { return "https://" + h + ":" + EZP.port + "/pair?c=" + encodeURIComponent(code); }
+  function check() {
+    if (done) return;
+    var left = hosts.length, ok = null, at = Date.now();
+    hosts.forEach(function (h, i) {
+      var img = new Image();
+      var settle = function (good) {
+        if (good && (ok === null || i < ok)) ok = i;
+        if (--left > 0) return;
+        if (ok !== null) trusted(hosts[ok]); else { first = false; setTimeout(check, Math.max(0, 2000 - (Date.now() - at))); }
+      };
+      img.onload = function () { settle(true); };
+      img.onerror = function () { settle(false); };
+      img.src = "https://" + h + ":" + EZP.port + "/.ezp/trusted?t=" + at;
+    });
+  }
+  function trusted(h) {
+    done = true;
+    $("pill").textContent = "Certificate trusted";
+    $("pill").className = "pill ok";
+    var go = $("go");
+    go.href = target(h);
+    go.removeAttribute("aria-disabled");
+    // Trusted already (a second phone visit, or the certificate went in earlier): straight on.
+    if (first) location.replace(go.href);
+  }
+
+  if (!/^[A-Za-z0-9_-]{10,64}$/.test(code)) {
+    $("trust").hidden = true; $("nocode").hidden = false; $("pill").hidden = true; $("go").hidden = true; $("foot").hidden = true; $("of").textContent = "";
+  } else {
+    check();
+  }
+</script>
+</body>
+</html>

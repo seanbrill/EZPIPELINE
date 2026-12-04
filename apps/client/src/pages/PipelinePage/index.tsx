@@ -21,6 +21,7 @@ import { usePipelineMenu } from '../../components/pipeline/PipelineMenu';
 import { groupUrl } from '../../lib/urls';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
+import { EnvTag } from '../../components/ui/EnvTag';
 import { Tabs } from '../../components/ui/Tabs';
 import { Card, EmptyState, Skeleton } from '../../components/ui/Feedback';
 import { IconButton } from '../../components/ui/Button';
@@ -123,7 +124,7 @@ export default function PipelinePage() {
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-[24px] font-semibold tracking-[-0.01em]">{p.appName}</h1>
-            {p.environment && <Badge env tone={/prod/i.test(p.environment) ? 'warn' : 'neutral'}>{p.environment}</Badge>}
+            {p.environment && <EnvTag env={p.environment} group={p.group} className="!h-[22px]" />}
             {p.version && <Badge className="font-mono">v{p.version}</Badge>}
           </div>
           {p.description && <p className="mt-1 max-w-[70ch] text-[14px] text-fg-2">{p.description}</p>}

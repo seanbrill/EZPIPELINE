@@ -49,6 +49,10 @@
 // chat box with no confirmation step should not be able to execute a rollback
 // against production or delete a global resource on the strength of a sentence
 // that could have come from a pasted log line. MCP clients keep the full set.
+//
+// propose_run (2.1.0) keeps that rule: it starts nothing. It puts a Run it
+// button in the chat, and the person presses it or not; the run then records
+// that it came from the assistant.
 
 import Anthropic from "@anthropic-ai/sdk";
 import * as fs from "fs";
@@ -131,11 +135,23 @@ interface FileChange {
     after: string;
 }
 
+/** A run the assistant offers: the chat shows it with a Run it button; nothing has started. */
+interface RunOffer {
+    pipelineId: string;
+    pipeline: string;
+    group?: string;
+    environment?: string;
+    requireConfirmation: boolean;
+    fromStep?: string;
+    reason?: string;
+}
+
 /** The shape every tool returns. Never an empty array, never a bare code. */
 interface ToolOutcome {
     text: string;
     isError: boolean;
     change?: FileChange;
+    offer?: RunOffer;
 }
 
 /** Past this, a file change is reported without its contents. */
@@ -611,6 +627,36 @@ function buildTools(): AssistantTool[] {
                 }
             },
         },
+
+        {
+            definition: {
+                name: "propose_run",
+                description: "Offer to run a pipeline. This starts nothing: the person sees a Run it button in the chat, with your reason, and starts the run themselves if they want to. Use it when they ask to run, re-run or deploy something, or when a run is the obvious next step. from_step re-runs from that step.",
+                input_schema: {
+                    type: "object",
+                    properties: {
+                        pipelineId: { type: "string", description: "The pipeline's id (from list_pipelines), or its exact name." },
+                        from_step: { type: "string", description: "Optional: start at this step's name instead of the first." },
+                        reason: { type: "string", description: "One short line on why, shown beside the button." },
+                    },
+                    required: ["pipelineId"],
+                },
+            },
+            run: (input, who) => {
+                const ref = str(input, "pipelineId");
+                if (!ref) return fail(`"pipelineId" is required: the pipeline's id or its exact name.`);
+                const t = (pipelines()?.targets ?? []).find((x) => x.id === ref) ?? (pipelines()?.targets ?? []).find((x) => x.appName === ref);
+                if (!t) return fail(`No pipeline called "${ref}". Use list_pipelines for the ids.`);
+                if (!mayOnPipeline(who, t.id, "run")) return fail(`You do not have "run" with "Use Claude" on ${t.appName ?? t.id}, so the assistant cannot offer to run it.`);
+                const fromStep = str(input, "from_step");
+                if (fromStep && !(t.steps ?? []).some((x: any) => x?.name === fromStep)) return fail(`${t.appName} has no step called "${fromStep}".`);
+                const reason = str(input, "reason")?.slice(0, 200);
+                return {
+                    ...ok(`Offered: a Run it button for ${t.appName}${fromStep ? ` from "${fromStep}"` : ""} is in the chat. Nothing has started; the person decides. Do not say it is running.`),
+                    offer: { pipelineId: t.id, pipeline: t.appName ?? t.id, group: t.group || undefined, environment: (t as any).environment, requireConfirmation: !!t.requireConfirmation, fromStep, reason },
+                };
+            },
+        },
     ];
 }
 
@@ -625,7 +671,7 @@ function buildTools(): AssistantTool[] {
 const SYSTEM_PROMPT = `You are the assistant built into EZPIPELINE, a self-hosted CI/CD platform. You help the person running it inspect and edit pipelines, debug configuration, and understand the product.
 
 ## What you can and cannot do
-You have no shell, no filesystem access and no network. The tools listed for you are your only capabilities. If someone asks for something no tool covers - running a build, deleting a pipeline, rolling back a release - say plainly that you cannot do it from here and name the part of the interface that can. Never claim an action succeeded unless a tool returned success.
+You have no shell, no filesystem access and no network. The tools listed for you are your only capabilities. If someone asks to run a pipeline, use propose_run: it puts a Run it button in front of them, and they start it. You never start a run yourself, and never say one is running because you offered it. If someone asks for something no tool covers - deleting a pipeline, rolling back a release - say plainly that you cannot do it from here and name the part of the interface that can. Never claim an action succeeded unless a tool returned success.
 
 ## Secrets
 You can see the NAMES of environment variables and you can set values. You can never read a value back, and no tool will give you one. Do not guess at a value, do not repeat a value the user typed at you, and do not write a value into a YAML file where it would be stored in plain text.
@@ -1086,6 +1132,7 @@ export class AnthropicAssistant {
                     detail: outcome.text.length > 600 ? `${outcome.text.slice(0, 600)}…` : outcome.text,
                 });
                 if (outcome.change) emit("assistant-diff", { id: call.id, ...outcome.change });
+                if (outcome.offer) emit("assistant-run", { id: call.id, ...outcome.offer });
                 results.push({
                     type: "tool_result",
                     tool_use_id: call.id,

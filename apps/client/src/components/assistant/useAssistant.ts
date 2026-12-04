@@ -22,6 +22,8 @@ export type Item =
   | { kind: 'text'; id: string; text: string; streaming: boolean }
   | { kind: 'tool'; id: string; name: string; summary: string; state: ToolState; detail?: string }
   | { kind: 'diff'; id: string; path: string; pipelineId?: string; pipeline?: string; before: string; after: string }
+  /** A run it offers (propose_run): nothing has started until the person presses Run it. */
+  | { kind: 'run'; id: string; pipelineId: string; pipeline: string; group?: string; environment?: string; requireConfirmation: boolean; fromStep?: string; reason?: string }
   | { kind: 'note'; id: string; tone: 'error' | 'stopped' | 'info'; text: string };
 
 export type Availability = 'checking' | 'ready' | 'not-configured' | 'unreachable';
@@ -110,6 +112,9 @@ export function useAssistant(enabled: boolean) {
     s.on('assistant-diff', (d: { id: string; path: string; pipelineId?: string; pipeline?: string; before: string; after: string }) => {
       setItems((xs) => [...xs, { kind: 'diff', ...d, id: `${d.id}-diff` }]);
     });
+    s.on('assistant-run', (d: Omit<Extract<Item, { kind: 'run' }>, 'kind'>) => {
+      setItems((xs) => [...xs, { kind: 'run', ...d, id: `${d.id}-run` }]);
+    });
     s.on('assistant-stopped', () => {
       settle();
       setItems((xs) => [...xs, { kind: 'note', id: uid(), tone: 'stopped', text: 'Stopped. Anything it had already changed stays changed.' }]);
@@ -179,6 +184,7 @@ export function transcript(items: Item[]): string {
       case 'text': return `Assistant: ${x.text.trim()}`;
       case 'tool': return `[${x.name}${x.summary ? ` ${x.summary}` : ''}: ${x.state === 'error' ? 'failed' : 'done'}]`;
       case 'diff': return `[changed ${x.path}]`;
+      case 'run': return `[offered to run ${x.pipeline}${x.fromStep ? ` from ${x.fromStep}` : ''}]`;
       case 'note': return `[${x.text}]`;
     }
   }).join('\n\n');

@@ -149,6 +149,10 @@ export interface BuildHistoryEntry {
         startedAt?: number;
     }>;
     triggeredBy: string;
+    /** How a person started it (2.1.0): in the app, an API token, an agent over MCP, or the assistant's Run it. */
+    triggerVia?: 'app' | 'api' | 'mcp' | 'assistant';
+    /** The token's or agent's name. */
+    triggerLabel?: string;
     activeStep?: string;
     /** What the run contained. Empty when its workspace held no repository. */
     commits?: Commit[];

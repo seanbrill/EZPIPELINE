@@ -3,6 +3,9 @@
 // 127.0.0.1 only, so nothing else on the network can reach it. A crash in it cannot
 // take the window down, and the app starts it again.
 //
+// Or (2.1.0, f183) in a container: the child is `docker run` (or podman's), the release
+// image published on 127.0.0.1 only, its data in a volume (engines.mjs). Watched the same way.
+//
 // Admin › Health › Restart works because EZP_SUPERVISED=1: the server exits 0 and
 // this starts it again. Any other exit is a crash: it is started again up to three
 // times in a minute, then the app says so.
@@ -12,6 +15,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { delimiter, join } from "node:path";
+import { pullImage, removeContainer, stopContainer } from "./engines.mjs";
 
 /** The port, if it can be listened on now (0: any free one). */
 export function freePort(want = 0) {
@@ -74,15 +78,22 @@ export function loginPath() {
  * @param o.userData    the app's data folder
  * @param o.log         (text) => void, into the app's log
  * @param o.onState     ("starting"|"running"|"restarting"|"stopped"|"crashed", detail?) => void
+ * @param o.container   engines.mjs's containerPlan: run the release image instead
+ * @param o.onPull      ({ done, total, text }) => void, while the image downloads
  */
-export function createServer_({ dir, dev, repo, userData, version, log, onState }) {
+export function createServer_({ dir, dev, repo, userData, version, log, onState, container = null, onPull = () => {} }) {
   const token = randomBytes(32).toString("hex");
-  const dataDir = join(userData, "data");
+  // In a container the data is in a volume (container.data), not a folder here.
+  const dataDir = container ? null : join(userData, "data");
   const logsDir = join(userData, "logs");
-  mkdirSync(dataDir, { recursive: true });
+  if (dataDir) mkdirSync(dataDir, { recursive: true });
   let child = null, port = 0, quitting = false, crashes = [], tail = "", path = process.env.PATH ?? "";
+  let up = false;   // it answered since it was last started: only then is an exit restarted here
 
   function env() {
+    if (container) {
+      return { ...process.env, PATH: path, ...container.env, EZP_DESKTOP_TOKEN: token, JWT_SECRET: jwtSecret(join(userData, "session-key")) };
+    }
     return {
       ...process.env,
       ELECTRON_RUN_AS_NODE: "1",
@@ -100,11 +111,16 @@ export function createServer_({ dir, dev, repo, userData, version, log, onState 
   }
 
   function start() {
+    if (container) return spawnChild({ bin: container.bin, args: container.runArgs(port), cwd: userData }, `${container.label}: ${container.image} as ${container.name} on 127.0.0.1:${port}, data in the volume ${container.data}`);
     const cmd = dev
       ? { bin: process.env.EZP_DEV_NODE || "node", args: [join(repo, "node_modules/tsx/dist/cli.mjs"), join(repo, "apps/server/src/server.ts")], cwd: join(repo, "apps/server") }
       : { bin: process.execPath, args: [join(dir, "apps/server/src/server.js")], cwd: join(dir, "apps/server") };
     if (!dev && !existsSync(cmd.args[0])) throw Object.assign(new Error(`No server at ${cmd.args[0]}`), { say: "The part of EZPipeline that runs pipelines is missing from this copy. Download it again." });
-    log(`server: ${cmd.bin} ${cmd.args.join(" ")} on 127.0.0.1:${port}, data in ${dataDir}`);
+    return spawnChild(cmd, `server: ${cmd.bin} ${cmd.args.join(" ")} on 127.0.0.1:${port}, data in ${dataDir}`);
+  }
+
+  function spawnChild(cmd, what) {
+    log(what);
     onState("starting");
     const c = spawn(cmd.bin, cmd.args, { cwd: cmd.cwd, env: env(), stdio: ["ignore", "pipe", "pipe"] });
     const keep = (d) => { tail = (tail + d).slice(-6000); log(String(d)); };
@@ -114,6 +130,8 @@ export function createServer_({ dir, dev, repo, userData, version, log, onState 
       if (child === c) child = null;
       log(`server exited (${code ?? signal})`);
       if (quitting) return onState("stopped");
+      // Stopped as it started: waitFor says so, to whoever started it.
+      if (!up) return;
       // Exit 0 is Admin › Health › Restart asking to be started again.
       if (code === 0) { onState("restarting"); return void boot().catch((e) => onState("crashed", e)); }
       const now = Date.now();
@@ -138,9 +156,13 @@ export function createServer_({ dir, dev, repo, userData, version, log, onState 
   }
 
   async function boot() {
+    // One left from a launch that ended hard would hold the name and the port.
+    if (container) await removeContainer(container, path);
     port = await serverPort(join(userData, "server-port"));
+    up = false;
     const c = start();
     await waitFor(c);
+    up = true;
     onState("running");
   }
 
@@ -150,13 +172,25 @@ export function createServer_({ dir, dev, repo, userData, version, log, onState 
     logsDir,
     get origin() { return `http://127.0.0.1:${port}`; },
     get running() { return !!child && child.exitCode === null; },
-    async start() { path = await loginPath(); await boot(); },
+    container,
+    async start() {
+      path = await loginPath();
+      if (container) await pullImage(container, { path, log, onProgress: onPull });
+      await boot();
+    },
     /** Ask nicely, then insist: a run's steps are its children and go with it. */
     stop() {
       quitting = true;
       const c = child;
       if (!c) return Promise.resolve();
       return new Promise((resolve) => {
+        if (container) {
+          // The engine stops it (SIGTERM, then 25 s); the `run` command then exits.
+          const t = setTimeout(() => { c.kill("SIGKILL"); void removeContainer(container, path).then(() => resolve()); }, 35_000);
+          c.once("exit", () => { clearTimeout(t); resolve(); });
+          void stopContainer(container, path);
+          return;
+        }
         const t = setTimeout(() => { c.kill("SIGKILL"); resolve(); }, 4000);
         c.once("exit", () => { clearTimeout(t); resolve(); });
         c.kill("SIGTERM");

@@ -19,6 +19,9 @@ export interface RunOptions {
   skipClean?: boolean,
   autoApprove?: boolean,
   triggeredBy?: string,
+  /** How the person started it, and the token's or agent's name (2.1.0). */
+  triggerVia?: TriggerVia,
+  triggerLabel?: string | null,
   /** The commit this run is expected to build, when the trigger knows it (a git watch). */
   commitSha?: string,
   /**
@@ -235,6 +238,10 @@ export interface BuildHistoryEntry {
   duration?: number; // in milliseconds
   steps: BuildStepHistory[];
   triggeredBy: string;
+  /** How the person started it (2.1.0): app, api, mcp or assistant. Absent before 2.1 and for watches, schedules, rollbacks. */
+  triggerVia?: string;
+  /** The API token's or agent's name. */
+  triggerLabel?: string;
   id?: string;
   activeStep?: string;
   /** What this run contained. Empty when the workspace held no repository. */
@@ -265,7 +272,7 @@ import { CommitService } from "../services/CommitService.js";
 import { Build } from "../types/other/index.js";
 import { VersioningService } from "../services/VersioningService.js";
 import { ProvenanceService } from "../services/ProvenanceService.js";
-import { BuildService } from "../services/BuildService.js";
+import { BuildService, type TriggerVia } from "../services/BuildService.js";
 import { readAccessForGroup } from "../services/gitCredentials.js";
 import { EventEmitter } from "events";
 
@@ -377,6 +384,8 @@ export default class EZPipelineController extends EventEmitter {
         startTime: new Date(b.started_at),
         endTime: b.ended_at ? new Date(b.ended_at) : undefined,
         triggeredBy: (b as any).triggered_by || 'manual',
+        triggerVia: (b as any).trigger_via ?? undefined,
+        triggerLabel: (b as any).trigger_label ?? undefined,
         activeStep: activeStepName,
         // Why it failed, in one line (services/stepFailure.ts), redacted when it was written.
         error: b.status === 'failed' || b.status === 'error' ? ((b as any).error ?? undefined) : undefined,
@@ -1188,6 +1197,7 @@ export default class EZPipelineController extends EventEmitter {
       // badge said 'manual' for a run the poller had started.
       this.buildService.updateBuild(build.id, { triggeredBy: options.triggeredBy } as any);
     }
+    if (options.triggerVia) this.buildService.setTrigger(build.id, options.triggerVia, options.triggerLabel);
 
     // Build specific directory: .../builds/<buildId>
     const buildDir = path.join(buildsDir, build.id);

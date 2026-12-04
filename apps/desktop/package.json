@@ -1,7 +1,7 @@
 {
   "name": "ezpipeline-desktop",
   "productName": "EZPipeline",
-  "version": "2.0.5",
+  "version": "2.1.0",
   "private": true,
   "type": "module",
   "description": "Self-hosted CI/CD: pipelines as YAML, steps as shell commands, logs live.",

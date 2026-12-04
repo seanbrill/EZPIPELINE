@@ -32,6 +32,7 @@ import { DOWNLOADS, FILES, RELEASES, SITE } from "./release.mjs";
 
 export { FILES, RELEASES };
 const HOURS6 = 6 * 60 * 60 * 1000;
+const NOTES_MAX = 64 * 1024;
 
 const parse = (v) => {
   const s = String(v).replace(/^v/, "");
@@ -77,7 +78,7 @@ export function offered(releases, current) {
 export function pickUpdate(releases, current, platform, arch) {
   for (const r of offered(releases, current)) {
     const file = fileFor(r, platform, arch);
-    if (file) return { version: String(r.version), file };
+    if (file) return { version: String(r.version), file, notes: typeof r.notes === "string" ? r.notes.slice(0, NOTES_MAX) : null };
   }
   return null;
 }
@@ -121,7 +122,8 @@ export async function versionsIn(fetch, folder = RELEASES) {
 /**
  * A version's installers, as the site's list has them, each with the SHA-256 its folder's
  * SHA256SUMS.txt records. the release script sends that file last, so until it is there
- * the version is still going up (finished: false).
+ * the version is still going up (finished: false). Its notes are NOTES.md, the version
+ * commit's message (scripts/release-notes.mjs), when the release has them.
  */
 export async function releaseIn(fetch, { version, id }) {
   const files = (await listing(fetch, id)).filter((i) => i.kind === "file");
@@ -131,11 +133,20 @@ export async function releaseIn(fetch, { version, id }) {
     const m = /^([0-9a-f]{64}) [ *](.+)$/i.exec(line.trim());
     if (m) hashes.set(m[2], m[1].toLowerCase());
   }
+  const notesFile = files.find((i) => i.name === "NOTES.md");
+  const notes = notesFile ? await ask(fetch, raw(notesFile.id), "text").then((t) => t.slice(0, NOTES_MAX), () => null) : null;
   return {
     version,
     finished: !!sums,
-    files: files.filter((i) => systemOf(i.name)).map((i) => ({ system: systemOf(i.name), arch: archOf(i.name), name: i.name, url: raw(i.id), sha256: hashes.get(i.name) ?? "not recorded" })),
+    notes,
+    files: files.filter((i) => systemOf(i.name)).map((i) => ({ system: systemOf(i.name), arch: archOf(i.name), name: i.name, url: raw(i.id), sha256: hashes.get(i.name) ?? "not recorded", size: Number(i.sizeBytes) || null })),
   };
+}
+
+/** A version's notes from the release folder, or null: for What's new after an update. */
+export async function notesOf(fetch, version, folder = RELEASES) {
+  const v = (await versionsIn(fetch, folder)).find((x) => x.version === String(version).replace(/^v/, ""));
+  return v ? (await releaseIn(fetch, v)).notes : null;
 }
 
 /** pickUpdate, from the release folder itself. Only the versions it may offer are opened, newest first. */
@@ -172,8 +183,13 @@ export function untranslocated(bundle, mounts) {
  * @param o.quit      stops the server and exits, as main.mjs does
  * @param o.busy      () => number of runs going on this computer (0 when connected elsewhere)
  *
- * state: { phase: "idle"|"checking"|"current"|"available"|"downloading"|"ready"|"failed"|"manual",
- *          current, version?, size?, got?, total?, message?, page? }
+ * state: { phase: "idle"|"checking"|"current"|"available"|"downloading"|"ready"|"failed"|"manual"|"updated",
+ *          current, version?, notes?, size?, got?, total?, startedAt?, message?, page?, waiting?, from? }
+ *
+ * notes is the release's NOTES.md (scripts/release-notes.mjs), for the card and What's new.
+ * "updated" is the first start of a new version: the card says so once, with its notes.
+ * Dismissing an offer hides it until a newer version (prefs.skipped); Check for Updates
+ * in the menu still shows it.
  */
 export function createUpdater({ app, net, BrowserWindow }, { version, onChange, quit, busy = () => 0, feed = process.env.EZP_UPDATE_URL }) {
   const dir = join(app.getPath("userData"), "update");
@@ -186,9 +202,12 @@ export function createUpdater({ app, net, BrowserWindow }, { version, onChange, 
   let stop = null;         // aborts the download
   let afterRuns = null;    // the timer waiting for runs to finish before a restart
   let timer = null;
+  let looking = false;     // a check is under way (the "updated" note stays up while it looks)
 
   const set = (patch) => { state = { current, ...patch }; onChange?.(state); };
   const prefs = () => { try { return JSON.parse(readFileSync(prefsFile, "utf8")); } catch { return {}; } };
+  const keep = (patch) => { try { writeFileSync(prefsFile, JSON.stringify({ ...prefs(), ...patch })); } catch { /* not kept: only a note is lost */ } };
+  const offer = () => ({ version: found.version, notes: found.notes ?? null, size: found.file.size ?? null });
   const fetch = (url, init) => net.fetch(url, init);
   const fromList = async (url) => {
     const res = await fetch(url, { signal: AbortSignal.timeout(20_000) });
@@ -241,13 +260,14 @@ export function createUpdater({ app, net, BrowserWindow }, { version, onChange, 
       const total = Number(res.headers.get("content-length")) || 0;
       const hash = createHash("sha256");
       let got = 0, shown = -1;
+      const startedAt = Date.now();
       const count = new Transform({
         transform(chunk, _enc, done) {
           wait();
           hash.update(chunk);
           got += chunk.length;
           const pct = total ? Math.floor((got * 100) / total) : -1;
-          if (pct !== shown) { shown = pct; w?.setProgressBar(pct / 100); set({ phase: "downloading", version: found.version, got, total }); }
+          if (pct !== shown) { shown = pct; w?.setProgressBar(pct / 100); set({ phase: "downloading", ...offer(), got, total, startedAt }); }
           done(null, chunk);
         },
       });
@@ -304,39 +324,50 @@ export function createUpdater({ app, net, BrowserWindow }, { version, onChange, 
     rmSync(old, { recursive: true, force: true });
   }
 
-  /** Looks for a newer version. Returns the state it ends in. */
-  async function check() {
-    if (["checking", "downloading", "ready"].includes(state.phase)) return state;
-    set({ phase: "checking" });
+  /**
+   * Looks for a newer version. Returns the state it ends in. On its own (every 6 hours) it
+   * stays quiet about a version the person dismissed; asked (manual), it shows it again.
+   */
+  async function check({ manual = false } = {}) {
+    if (looking || ["downloading", "ready"].includes(state.phase)) return state;
+    const note = state.phase === "updated" ? state : null;
+    looking = true;
+    if (!note) set({ phase: "checking" });
     try {
       found = await find();
     } catch (e) {
-      set({ phase: "failed", message: `EZPipeline could not check for updates. ${e?.message ?? e}`, page: DOWNLOADS });
+      if (!note) set({ phase: "failed", message: `EZPipeline could not check for updates. ${e?.message ?? e}`, page: DOWNLOADS });
+      return state;
+    } finally { looking = false; }
+    if (!found || (!manual && prefs().skipped === found.version)) {
+      if (!note) set({ phase: "current" });
       return state;
     }
-    if (!found) { set({ phase: "current" }); return state; }
     const where = await here();
-    if (where.why) set({ phase: "manual", version: found.version, message: where.why, page: DOWNLOADS });
-    else if (!checkable(found.file)) set({ phase: "manual", version: found.version, message: "The release does not list this file's SHA-256, so EZPipeline cannot check the download and will not install it by itself.", page: DOWNLOADS });
-    else set({ phase: "available", version: found.version, size: found.file.size ?? null });
+    if (where.why) set({ phase: "manual", ...offer(), message: where.why, page: DOWNLOADS });
+    else if (!checkable(found.file)) set({ phase: "manual", ...offer(), message: "The release does not list this file's SHA-256, so EZPipeline cannot check the download and will not install it by itself.", page: DOWNLOADS });
+    else set({ phase: "available", ...offer() });
     return state;
   }
 
-  async function get() {
+  /** Downloads what check() found; then (restart) restarts into it once no run is going. */
+  async function get({ restart: then = false } = {}) {
     if (state.phase !== "available" && state.phase !== "failed") return;
     if (!found) return;
     const where = await here();
-    if (where.why) return set({ phase: "manual", version: found.version, message: where.why, page: DOWNLOADS });
-    set({ phase: "downloading", version: found.version, got: 0, total: 0 });
+    if (where.why) return set({ phase: "manual", ...offer(), message: where.why, page: DOWNLOADS });
+    set({ phase: "downloading", ...offer(), got: 0, total: found.file.size ?? 0, startedAt: Date.now() });
     try {
       install = await prepare(where, found.version, found.file);
-      set({ phase: "ready", version: found.version });
+      set({ phase: "ready", ...offer() });
     } catch (e) {
       // Nothing half-downloaded or refused is kept.
       await rm(dir, { recursive: true, force: true }).catch(() => {});
       if (where.staged) await rm(where.staged, { force: true }).catch(() => {});
-      set({ phase: "failed", version: found.version, message: String(e?.message ?? e), mismatch: !!e?.mismatch, page: DOWNLOADS });
+      set({ phase: "failed", ...offer(), message: String(e?.message ?? e), mismatch: !!e?.mismatch, page: DOWNLOADS });
+      return;
     }
+    if (then) later({ whenIdle: true });
   }
 
   function restart() {
@@ -345,41 +376,68 @@ export function createUpdater({ app, net, BrowserWindow }, { version, onChange, 
     install = null;
     clearInterval(afterRuns);
     afterRuns = null;
-    try { go(true); } catch (e) { set({ phase: "failed", version: found?.version, message: `EZPipeline could not install the update. ${e?.message ?? e}`, page: DOWNLOADS }); return; }
+    // The new version's first start says it was updated, with these notes (start()).
+    keep({ updated: { from: current, to: found?.version, notes: found?.notes ?? null } });
+    try { go(true); } catch (e) { keep({ updated: null }); set({ phase: "failed", ...(found ? offer() : {}), message: `EZPipeline could not install the update. ${e?.message ?? e}`, page: DOWNLOADS }); return; }
     quit(0);
   }
 
+  /** Restart into the new version now, or once no run is going (whenIdle). */
+  function later({ whenIdle = false } = {}) {
+    if (state.phase !== "ready") return;
+    if (!whenIdle || busy() === 0) return restart();
+    set({ ...state, waiting: true });
+    clearInterval(afterRuns);
+    afterRuns = setInterval(() => { if (busy() === 0) restart(); }, 3000);
+    afterRuns.unref?.();
+  }
+
+  /**
+   * The first start of a new version, by this updater or by hand from the Downloads page:
+   * "Updated to 2.1.0", once, with its notes (kept from the update, or read from the release).
+   */
+  function welcome() {
+    const p = prefs();
+    const was = p.lastVersion ?? (p.auto !== undefined ? "an earlier version" : null);
+    keep({ lastVersion: current, updated: null });
+    if (!was || was === current || (p.lastVersion && !newer(p.lastVersion, current))) return;
+    const notes = p.updated?.to === current ? p.updated.notes ?? null : null;
+    set({ phase: "updated", version: current, from: p.lastVersion ?? null, notes });
+    if (notes || !RELEASES || feed) return;
+    notesOf(fetch, current, RELEASES).then((n) => { if (n && state.phase === "updated") set({ ...state, notes: n }); }).catch(() => {});
+  }
+
   function setAuto(on) {
-    try { writeFileSync(prefsFile, JSON.stringify({ ...prefs(), auto: on })); } catch { /* the default next launch */ }
+    keep({ auto: on });
     clearInterval(timer);
-    if (on) timer = setInterval(() => void check(), HOURS6);
+    // unref: Electron keeps the app up; plain Node (the tests) may end.
+    if (on) (timer = setInterval(() => void check(), HOURS6)).unref?.();
   }
 
   return {
     get state() { return state; },
     get auto() { return prefs().auto !== false; },
     check,
-    /** Download what check() found. */
-    download: () => get(),
+    /** Download what check() found; with { restart: true } (Update), restart into it after. */
+    download: (o) => get(o),
     cancel: () => stop?.(),
     /** Restart into the new version now, or once no run is going (whenIdle). */
-    restart({ whenIdle = false } = {}) {
-      if (state.phase !== "ready") return;
-      if (!whenIdle || busy() === 0) return restart();
-      set({ ...state, waiting: true });
-      clearInterval(afterRuns);
-      afterRuns = setInterval(() => { if (busy() === 0) restart(); }, 3000);
+    restart: later,
+    /** Hide the card. An offer stays hidden until a newer version (or Check for Updates). */
+    dismiss() {
+      if (["available", "manual"].includes(state.phase) && state.version) keep({ skipped: state.version });
+      if (["available", "failed", "manual", "current", "updated"].includes(state.phase)) set({ phase: "idle" });
     },
-    dismiss() { if (["available", "failed", "manual", "current"].includes(state.phase)) set({ phase: "idle" }); },
     setAuto,
     /** After the window opens: tidy what an earlier update left, then check now and every 6 hours. */
     start() {
+      if (app.isPackaged) welcome();
       rm(dir, { recursive: true, force: true }).catch(() => {});
       here().then((where) => {
         if (where.kind === "mac") return rm(`${where.bundle}.old`, { recursive: true, force: true });
         if (where.kind === "linux") return rm(where.staged, { force: true });
       }).catch(() => {});
-      if (prefs().auto !== false && app.isPackaged) { setTimeout(() => void check(), 10_000); setAuto(true); }
+      if (prefs().auto !== false && app.isPackaged) { setTimeout(() => void check(), 10_000).unref?.(); setAuto(true); }
     },
     /** On quit: a downloaded update goes in now, without a restart. */
     finish() {

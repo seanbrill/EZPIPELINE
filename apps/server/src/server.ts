@@ -37,9 +37,18 @@ import { migrateApiTokens } from "./migrations/015_api_tokens.js";
 import { migrateLogLevel } from "./migrations/016_log_level.js";
 import { migrateUserAvatar } from "./migrations/017_user_avatar.js";
 import { migrateTokenScopes } from "./migrations/018_token_scopes.js";
+import { migrateEnvironments } from "./migrations/019_environments.js";
+import { migrateTriggerVia } from "./migrations/020_trigger_via.js";
+import { migratePhones } from "./migrations/021_phones.js";
 import { SchedulerService } from "./services/SchedulerService.js";
 import { BuildService } from "./services/BuildService.js";
 import { GitWatchService } from "./services/GitWatchService.js";
+import { pairPage } from "./routes/phone.js";
+import { phonePaired } from "./services/phone/store.js";
+import { alertUpdate, startRunAlerts } from "./services/phone/alerts.js";
+import { PermissionsService } from "./services/PermissionsService.js";
+import { SettingsService } from "./services/SettingsService.js";
+import { runningVersion } from "./services/version.js";
 
 // Initialize database
 const dbService = DatabaseService.getInstance();
@@ -104,6 +113,9 @@ try {
     migrateLogLevel();
     migrateUserAvatar();
     migrateTokenScopes();
+    migrateEnvironments();
+    migrateTriggerVia();
+    migratePhones();
 } catch (e) {
     Logger.getInstance().warn(`Build triggered_by migration skipped or already applied: ${e}`);
 }
@@ -124,6 +136,33 @@ try {
     }
 } catch (e) {
     Logger.getInstance().error(`Could not reconcile orphaned builds: ${e}`);
+}
+
+// Phone alerts (2.1.0, f186): runs that wait, fail, start or succeed, to the phones that asked.
+try {
+    const perms = PermissionsService.getInstance();
+    const db = DatabaseService.getInstance().getDb();
+    startRunAlerts({
+        pipeline: (id) => {
+            const t = EZPipelineController.instance?.targets.find((x) => x.id === id);
+            return t ? { name: t.appName || t.id, steps: (t.steps ?? []).map((st: { name: string; type?: string }) => ({ name: st.name, type: st.type })) } : null;
+        },
+        may: (userId, pipelineId, what) => perms.checkPermission(userId, pipelineId, what),
+        username: (userId) => (db.prepare("SELECT username FROM users WHERE id = ?").get(userId) as { username?: string } | undefined)?.username ?? null,
+    });
+    // Back on a new version: once, to admins' phones that asked about updates.
+    const settings = SettingsService.getInstance();
+    const was = settings.get("phone.lastVersion");
+    const now = runningVersion();
+    if (was !== now) {
+        settings.set("phone.lastVersion", now);
+        if (was) setTimeout(() => {
+            void alertUpdate({ kind: "updated", version: now, from: was }, (id) => perms.isAdmin(id))
+                .catch((e) => Logger.getInstance().warn(`Phone alert for ${now}: ${e}`));
+        }, 5000).unref();
+    }
+} catch (e) {
+    Logger.getInstance().warn(`Phone alerts not started: ${e}`);
 }
 
 // Initialize scheduler
@@ -147,6 +186,9 @@ app.use("/api", (req: Request, res: Response) => {
 
 // Serve static client files (Architecture Overhaul)
 app.use(express.static(PUBLIC_DIR));
+
+// /pair?c=… (f186): the page names that code's Home Screen app, for iOS's Add to Home Screen.
+app.get("/pair", pairPage(PUBLIC_DIR));
 
 // Catch-all route for SPA client routing
 app.get(/(.*)/, (req: Request, res: Response, next: NextFunction) => {
@@ -175,8 +217,10 @@ app.set("sockets", activeSockets);
 io.use((socket, next) => {
     const token = typeof socket.handshake.auth?.token === "string" ? socket.handshake.auth.token : "";
     try {
-        const d = jwt.verify(token, JWT_SECRET) as { id?: number; scope?: string };
+        const d = jwt.verify(token, JWT_SECRET) as { id?: number; scope?: string; pid?: string };
         if (d.scope || typeof d.id !== "number") throw new Error("not a session");
+        // A removed phone's sign-in no longer opens a socket.
+        if (typeof d.pid === "string" && !phonePaired(d.pid, d.id)) throw new Error("phone removed");
         socket.data.userId = d.id;
         next();
     } catch {

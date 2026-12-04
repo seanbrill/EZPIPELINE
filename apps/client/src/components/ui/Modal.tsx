@@ -63,6 +63,8 @@ interface ModalProps {
   /** An error, in words, above the footer. It takes focus when it appears. */
   error?: ReactNode;
   className?: string;
+  /** Added to the header: a hero with a background of its own (What's new). */
+  headerClassName?: string;
   /** Replaces the body's padding, for a body laid out in panes of its own. */
   bodyClassName?: string;
 }
@@ -72,7 +74,7 @@ const stack: string[] = [];
 
 export function Modal({
   open, onClose, title, description, icon, iconTone = 'neutral', size = 'md', children,
-  footer, footerStart, dirty, busy, onSubmit, error, className, bodyClassName,
+  footer, footerStart, dirty, busy, onSubmit, error, className, headerClassName, bodyClassName,
 }: ModalProps) {
   const [mounted, setMounted] = useState(open);
   const [shown, setShown] = useState(false);
@@ -217,7 +219,7 @@ export function Modal({
             <span className="h-1 w-9 rounded-full bg-line-3" />
           </div>
         )}
-        <header className="flex shrink-0 items-start gap-3 px-6 pt-5 max-sm:pt-1">
+        <header className={cx('flex shrink-0 items-start gap-3 px-6 pt-5 max-sm:pt-1', headerClassName)}>
           {icon && <IconTile tone={iconTone}>{icon}</IconTile>}
           <div className="min-w-0 flex-1 pt-0.5">
             <h2 id={`${id}-t`} className="text-[18px] font-semibold leading-tight tracking-[-0.02em] text-fg">{title}</h2>

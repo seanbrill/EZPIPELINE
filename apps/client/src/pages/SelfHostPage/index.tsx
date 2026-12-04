@@ -26,6 +26,7 @@ import { Switch } from '../../components/ui/Toggle';
 import { Segmented } from '../../components/ui/Tabs';
 import { Banner, Card } from '../../components/ui/Feedback';
 import { cx } from '../../components/ui/cx';
+import { bridge, originOf, put, useConnections } from '../../lib/connections';
 
 /* ---------------------------------------------------------------- types */
 
@@ -734,6 +735,10 @@ function Done({ full, setFull }: { full: Full; setFull: (f: Full) => void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const address = d.config.address === 'domain' ? `https://${d.config.domain}` : d.deploy?.lbDns ?? null;
+  // In the desktop app it becomes one of the connections (f185), without leaving this page.
+  const conns = useConnections();
+  const added = !!address && !!conns?.list.some((c) => c.id === originOf(address));
+  useEffect(() => { if (address && bridge) void bridge.remember(address).then(put).catch(() => {}); }, [address]);
   const m = d.deploy?.moved;
   const run = full.run;
   const took = run?.endedAt ? Date.parse(run.endedAt) - Date.parse(d.deploy!.startedAt) : null;
@@ -757,6 +762,7 @@ function Done({ full, setFull }: { full: Full; setFull: (f: Full) => void }) {
             <a href={address} target="_blank" rel="noreferrer"><Button size="sm" variant="primary" iconRight={<ExternalLink className="size-3.5" />}>Open it</Button></a></>}
           {!address && run && <Link to={`/runs/${run.id}`}><Button size="sm">Open the log</Button></Link>}
         </div>
+        {added && <p className="mt-3 border-t border-line pt-3 text-[12.5px] text-fg-3">Added to this app&rsquo;s connections, so it can switch to it once you are done here.</p>}
       </Card>
       {m && (
         <Card className="mt-4">

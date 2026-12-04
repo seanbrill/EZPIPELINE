@@ -9,8 +9,9 @@
 // The release folder is "releases" at the top of what the key reaches. This script makes it if
 // it is not there, and makes it public (the apps, the site's build and the Download page read
 // it with no key). Each version goes in releases/v<version> (the root package.json's version),
-// with SHA256SUMS.txt sent last: the apps and the site take a version without it as one still
-// going up. Same-named files are replaced, so running a version again is safe. The folder's id
+// then NOTES.md (the version commit's message), then SHA256SUMS.txt last: the apps and the site
+// take a version without it as one still going up. Same-named files are replaced, so running a
+// version again is safe. The folder's id
 // is printed: it is EZP_RELEASE_FOLDER, RELEASES in apps/desktop/electron/release.mjs and
 // FOLDER in apps/site/scripts/releases-lib.mjs.
 //
@@ -20,11 +21,13 @@
 //
 // The SDK comes from apps/site (npm ci there first), so the root package needs nothing more.
 
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
 import { readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { notesFrom } from "./release-notes.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const INSTALLER = /\.(dmg|zip|exe|msi|appimage|deb|rpm)$/i;
@@ -81,11 +84,26 @@ for (const f of installers) hashes.set(f, await sha256(join(dir, f)));
 await writeFile(join(dir, "SHA256SUMS.txt"), [...hashes].map(([f, h]) => `${h}  ${f}`).join("\n") + "\n");
 hashes.set("SHA256SUMS.txt", await sha256(join(dir, "SHA256SUMS.txt")));
 
+// The notes the app's update card and What's new show: the version commit's message
+// (scripts/release-notes.mjs). EZP_RELEASE_NOTES names a file to use instead.
+let notes = null;
+try {
+  const message = process.env.EZP_RELEASE_NOTES
+    ? await readFile(resolve(process.env.EZP_RELEASE_NOTES), "utf8")
+    : execFileSync("git", ["-C", ROOT, "log", "-1", "--format=%B"], { encoding: "utf8" });
+  await writeFile(join(dir, "NOTES.md"), notesFrom(message, version));
+  hashes.set("NOTES.md", await sha256(join(dir, "NOTES.md")));
+  notes = "NOTES.md";
+} catch (e) {
+  console.warn(`publish: no release notes (${e?.message ?? e}); the app shows the version without them`);
+}
+
 const parentId = (await versionFolder()).id;
 console.log(`publish: v${version} in the release folder`);
 
 let hidden = 0;
-for (const f of [...installers, "SHA256SUMS.txt"]) {
+// SHA256SUMS.txt last: until it is up, the apps and the site take the version as still going up.
+for (const f of [...installers, ...(notes ? [notes] : []), "SHA256SUMS.txt"]) {
   const path = join(dir, f);
   const total = (await stat(path)).size;
   let shown = 0;

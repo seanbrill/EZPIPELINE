@@ -13,9 +13,11 @@ import { format, isToday, isYesterday } from 'date-fns';
 import { useLive } from '../../contexts/LiveContext';
 import { usePageChrome } from '../../components/shell/chrome';
 import { Page, PageHeader } from '../../components/shell/states';
-import { sortRuns, useRunsSummary } from '../../components/shell/useRuns';
+import { allGroups, sortRuns, useRunsSummary } from '../../components/shell/useRuns';
 import { ExpandAll, PipelineBlock, useOpenBlocks } from '../../components/run/PipelineBlock';
-import { runDot, runState, triggerOf } from '../../components/run/status';
+import { TRIGGERS, runDot, runState, triggerOf } from '../../components/run/status';
+import { GroupPicker } from '../../components/ui/GroupPicker';
+import { UNGROUPED, underOf } from '../../lib/groups';
 import { RunPipelineButton } from '../../components/run/RunPipelineButton';
 import { useRunCommit } from '../../components/run/RunRow';
 import { useNow } from '../../components/run/model';
@@ -31,6 +33,12 @@ import type { BuildHistoryEntry } from '../../types/build';
 
 type StatusFilter = 'all' | 'running' | 'approval' | 'failed' | 'success';
 const PAGE = 50;
+/** By when the run started (2.1.0, f181); All by default. */
+const RANGES = [
+  { id: '5m', label: '5m', ms: 5 * 60e3 }, { id: '1h', label: '1h', ms: 3600e3 }, { id: '24h', label: '24h', ms: 24 * 3600e3 },
+  { id: '1w', label: '1w', ms: 7 * 864e5 }, { id: '1mo', label: '1mo', ms: 30 * 864e5 }, { id: '1y', label: '1y', ms: 365 * 864e5 }, { id: 'all', label: 'All', ms: 0 },
+] as const;
+type RangeId = typeof RANGES[number]['id'];
 
 function dayOf(iso: string) {
   const d = new Date(iso);
@@ -67,7 +75,22 @@ export default function DashboardPage() {
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState(params.get('q') ?? '');
   const status = (params.get('status') as StatusFilter) || 'all';
-  const group = params.get('group') ?? '';
+  const groupPaths = useMemo(() => allGroups(pipelines), [pipelines]);
+  const hasUngrouped = pipelines.some((p) => !p.group);
+  const everyGroup = useMemo(() => [...groupPaths, ...(hasUngrouped ? [UNGROUPED] : [])], [groupPaths, hasUngrouped]);
+  // ?groups=A&groups=A/B (several, 2.1.0); ?groups= alone is none; an older ?group=A is A and what is in it.
+  const picked: string[] | null = params.has('groups') ? params.getAll('groups').filter((g, _, a) => !(a.length === 1 && g === '-'))
+    : params.get('group') ? underOf(everyGroup, params.get('group') === 'Ungrouped' ? UNGROUPED : params.get('group')!) : null;
+  const pickedKey = picked ? picked.join('\n') : null;
+  const pickedSet = useMemo(() => (pickedKey === null ? null : new Set(pickedKey ? pickedKey.split('\n') : [])), [pickedKey]);
+  const setGroups = (v: string[] | null) => {
+    const next = new URLSearchParams(params);
+    next.delete('group'); next.delete('groups');
+    if (v) { if (v.length) v.forEach((g) => next.append('groups', g)); else next.set('groups', '-'); }
+    setParams(next, { replace: true });
+    setLimit(PAGE);
+  };
+  const range = (RANGES.some((r) => r.id === params.get('range')) ? params.get('range') : 'all') as RangeId;
   const trigger = params.get('trigger') ?? '';
   const pipeline = params.get('pipeline') ?? '';
   const [limit, setLimit] = useState(PAGE);
@@ -103,22 +126,25 @@ export default function DashboardPage() {
 
   const filtered = useMemo(() => {
     const term = q.trim().toLowerCase().replace(/^#/, '');
+    const span = RANGES.find((x) => x.id === range)?.ms ?? 0;
+    const from = span ? now - span : 0;
     return all.filter((r) => {
+      if (from && Date.parse(r.startTime) < from) return false;
       const s = runState(r);
       if (status === 'running' && !(s === 'running' || s === 'starting')) return false;
       if (status === 'approval' && s !== 'approval') return false;
       if (status === 'failed' && !(s === 'failed' || s === 'warning')) return false;
       if (status === 'success' && s !== 'success') return false;
-      if (group && ((r.group ?? '').split('/')[0] || 'Ungrouped') !== group) return false;
+      if (pickedSet && !pickedSet.has((r.group ?? '').split('/').filter(Boolean).join('/'))) return false;
       if (pipeline && r.pipelineId !== pipeline) return false;
-      if (trigger && triggerOf(r.triggeredBy).kind !== trigger) return false;
+      if (trigger && triggerOf(r.triggeredBy, r.triggerVia).kind !== trigger) return false;
       if (term) {
         const hay = [r.pipelineName, String(r.buildNumber), r.commitSha ?? '', ...(r.commits ?? []).flatMap((c) => [c.sha, c.subject, c.author])].join(' ').toLowerCase();
         if (!hay.includes(term)) return false;
       }
       return true;
     });
-  }, [all, q, status, group, trigger, pipeline]);
+  }, [all, q, status, pickedSet, trigger, pipeline, range, now]);
 
   const shown = filtered.slice(0, limit);
   const opened = useOpenBlocks('runs');
@@ -159,9 +185,10 @@ export default function DashboardPage() {
           <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:thin]" role="list" aria-label="Groups">
             {groups.map((g) => {
               const ps = pipelines.filter((p) => ((p.group ?? '').split('/')[0] || 'Ungrouped') === g.name);
-              const on = group === g.name;
+              const mine = underOf(everyGroup, g.name === 'Ungrouped' ? UNGROUPED : g.name);
+              const on = !!picked && picked.length === mine.length && mine.every((x) => pickedSet?.has(x));
               return (
-                <button key={g.name} type="button" role="listitem" onClick={() => setParam('group', on ? '' : g.name)} aria-pressed={on}
+                <button key={g.name} type="button" role="listitem" onClick={() => setGroups(on ? null : mine)} aria-pressed={on}
                   title={on ? `Show every group's runs` : `Show ${g.name}'s runs`}
                   className={cx('flex min-w-[170px] max-w-[240px] flex-1 flex-col gap-2 rounded-box border px-3 py-2.5 text-left transition-colors',
                     on ? 'border-primary-line bg-primary-soft' : 'border-line bg-surface hover:border-line-2')}>
@@ -202,12 +229,11 @@ export default function DashboardPage() {
                 { id: 'success', label: 'Succeeded' },
               ]} />
           </div>
-          <Select aria-label="Group" value={group} onChange={(e) => setParam('group', e.target.value)} className="w-auto">
-            <option value="">All groups</option>
-            {groups.map((g) => <option key={g.name} value={g.name}>{g.name}</option>)}
-          </Select>
+          {everyGroup.length > 0 && <GroupPicker groups={groupPaths} ungrouped={hasUngrouped} value={picked} onChange={setGroups} />}
+          <Segmented label="Started within" size="sm" value={range} onChange={(v) => setParam('range', v)} items={RANGES.map((r) => ({ id: r.id, label: r.label }))} />
           <Select aria-label="Trigger" value={trigger} onChange={(e) => setParam('trigger', e.target.value)} className="w-auto">
-            <option value="">Any trigger</option><option value="auto">Git watch</option><option value="schedule">Schedule</option><option value="person">A person</option>
+            <option value="">Any trigger</option>
+            {TRIGGERS.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
           </Select>
           {shown.length > 0 && <ExpandAll allOpen={allOpen} onAll={(o) => opened.setAll(shown.map((r) => r.id), o)} />}
         </div>

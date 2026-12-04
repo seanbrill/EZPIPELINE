@@ -22,13 +22,15 @@ import { cx } from '../ui/cx';
 import { ExportModal } from '../data/ExportModal';
 import GitCredentialManager from '../Shared/GitCredentialManager';
 import { EnvPanel } from './EnvPanel';
+import { GroupEnvironments } from '../settings/Environments';
 import { ResourcesPanel } from './ResourcesPanel';
 import { WatchesPanel } from './WatchesPanel';
 import type { GroupSummary } from './useGroupSummary';
 
+// The tabs say what each holds (2.1.0, f180): Environments are the tags its pipelines can wear.
 const TABS: { id: GroupTab; label: string }[] = [
-  { id: 'environment', label: 'Environment' }, { id: 'resources', label: 'Resources' }, { id: 'auto-deploy', label: 'Auto deploy' },
-  { id: 'credentials', label: 'Credentials' }, { id: 'general', label: 'General' },
+  { id: 'environment', label: 'Variables' }, { id: 'resources', label: 'Files' }, { id: 'auto-deploy', label: 'Auto deploy' },
+  { id: 'credentials', label: 'Git' }, { id: 'environments', label: 'Environments' }, { id: 'general', label: 'General' },
 ];
 
 interface GroupDrawerProps {
@@ -46,6 +48,7 @@ interface GroupDrawerProps {
 
 export function GroupDrawer({ group, tab, summary, onTab, onClose, onMoved, onNewSubgroup, onChanged }: GroupDrawerProps) {
   const { pipelines } = useLive();
+  const { isAdmin } = useAuth();
   const inside = group ? pipelines.filter((p) => (p.group ?? '') === group || (p.group ?? '').startsWith(`${group}/`)) : [];
   const name = group?.split('/').pop() ?? '';
   const count = (t: GroupTab) => (t === 'environment' ? summary?.variables : t === 'resources' ? summary?.files : t === 'auto-deploy' ? summary?.watchCount : t === 'credentials' ? summary?.credentials : undefined) || undefined;
@@ -70,6 +73,7 @@ export function GroupDrawer({ group, tab, summary, onTab, onClose, onMoved, onNe
             {tab === 'resources' && <ResourcesPanel scope={{ group }} />}
             {tab === 'auto-deploy' && <WatchesPanel group={group} onCredentials={() => onTab('credentials')} onChange={onChanged} />}
             {tab === 'credentials' && <GitCredentialManager group={group} />}
+            {tab === 'environments' && <GroupEnvironments group={group} canWrite={summary?.canWrite ?? isAdmin} />}
             {tab === 'general' && <General group={group} pipelines={inside.length} onMoved={onMoved} onNewSubgroup={onNewSubgroup} />}
           </div>
           {tab === 'environment' && (

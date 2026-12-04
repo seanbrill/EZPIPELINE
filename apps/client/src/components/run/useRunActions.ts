@@ -15,9 +15,10 @@ export function useRunActions() {
   const { refresh } = useLive();
   const nav = useNavigate();
 
-  const run = useCallback(async (p: Pick<PipelineInfo, 'id' | 'appName' | 'requireConfirmation' | 'environment'>, opts: { open?: boolean; fromStep?: string } = {}) => {
+  const run = useCallback(async (p: Pick<PipelineInfo, 'id' | 'appName' | 'requireConfirmation' | 'environment'>, opts: { open?: boolean; fromStep?: string; confirmed?: boolean } = {}) => {
     // The server refuses an unconfirmed run of such a pipeline (POST /run-pipeline).
-    if (p.requireConfirmation && !(await confirm({
+    // `confirmed`: the caller already asked (the Run a pipeline modal asks in its footer).
+    if (p.requireConfirmation && !opts.confirmed && !(await confirm({
       title: opts.fromStep ? `Rerun ${p.appName} from “${opts.fromStep}”?` : `Run ${p.appName}?`,
       message: p.environment ? `This pipeline deploys to ${p.environment}.` : 'This pipeline asks to be confirmed before it runs.',
       confirmText: 'Run pipeline',

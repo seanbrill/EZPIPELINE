@@ -5,22 +5,107 @@ if (d?.platform === "darwin") document.body.classList.add("mac");
 const show = (id) => { for (const v of ["choose", "starting", "connect"]) $(v).hidden = v !== id; };
 
 let mode = "local";
-const opts = [...document.querySelectorAll(".opt")];
-function pick(m) {
-  mode = m;
-  for (const o of opts) o.setAttribute("aria-checked", String(o.dataset.mode === m));
-  $("go").textContent = m === "local" ? "Start on this computer" : "Connect to a server…";
-  $("go-hint").textContent = m === "local" ? "Takes a few seconds the first time." : "You give the address next.";
-}
-for (const o of opts) {
-  o.addEventListener("click", () => pick(o.dataset.mode));
-  o.addEventListener("keydown", (e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft" || e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); const n = opts[(opts.indexOf(o) + 1) % 2]; n.focus(); pick(n.dataset.mode); } });
+let runtime = "native";
+let engine = null;
+let engines = null;   // [{ engine, label, version, running, note }], once looked for
+const mac = d?.platform === "darwin";
+for (const el of document.querySelectorAll(".this-computer")) el.textContent = mac ? "this Mac" : "this computer";
+for (const el of document.querySelectorAll(".tray-word")) el.textContent = mac ? "menu bar" : "tray";
+if (!mac) $("native-tools").textContent = d?.platform === "win32" ? "PowerShell, az, docker" : "your package manager's tools, az, docker";
+
+const modes = [...document.querySelectorAll("[data-mode]")].filter((el) => el.getAttribute("role") === "radio");
+const ways = [...document.querySelectorAll(".hw")];
+const short = (v) => (v ? String(v).split(".").slice(0, 2).join(".") : "");
+const chosen = () => engines?.find((e) => e.engine === engine) ?? null;
+
+function render() {
+  for (const el of modes) el.setAttribute("aria-checked", String(el.dataset.mode === mode));
+  for (const box of document.querySelectorAll(".opt2")) box.classList.toggle("on", box.dataset.mode === mode);
+  const none = engines !== null && engines.length === 0;
+  for (const w of ways) {
+    w.setAttribute("aria-checked", String(w.dataset.runtime === runtime));
+    w.tabIndex = w.dataset.runtime === runtime ? 0 : -1;
+  }
+  const cont = ways.find((w) => w.dataset.runtime === "container");
+  cont.setAttribute("aria-disabled", String(none));
+  $("none").hidden = !(mode === "local" && none);
+  // The engines, each with whether it answers now.
+  const box = $("engs");
+  if (engines === null) box.innerHTML = '<span class="faint sm">Looking for Docker and Podman…</span>';
+  else if (!engines.length) box.innerHTML = '<span class="faint sm">Neither is on this computer.</span>';
+  else {
+    box.replaceChildren(...engines.map((e) => {
+      const b = document.createElement("button");
+      b.className = "eng";
+      b.type = "button";
+      b.setAttribute("role", "radio");
+      b.setAttribute("aria-checked", String(e.engine === engine));
+      b.dataset.engine = e.engine;
+      b.innerHTML = '<span class="radio2"></span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.7l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.7l7 4a2 2 0 0 0 2 0l7-4a2 2 0 0 0 1-1.7Z"/><path d="M3.3 7 12 12l8.7-5M12 22V12"/></svg>';
+      b.append(`${e.label} ${short(e.version)}`.trim());
+      const ok = document.createElement("span");
+      ok.className = `okt${e.running ? "" : " off"}`;
+      ok.textContent = e.note;
+      b.append(ok);
+      // A stopped one is looked at again: it may have been started since.
+      b.addEventListener("click", (ev) => { ev.stopPropagation(); engine = e.engine; runtime = "container"; render(); if (!e.running) void look(); });
+      return b;
+    }));
+  }
+  const c = chosen();
+  const stopped = runtime === "container" && c && !c.running;
+  $("eng-hint").hidden = !stopped;
+  if (stopped) $("eng-hint").textContent = c.engine === "docker" ? `Docker is not running. Start Docker Desktop, then click it again.` : `Podman's machine is not running. Start it (podman machine start, or Podman Desktop), then click it again.`;
+  const blocked = mode === "local" && runtime === "container" && (!c || !c.running);
+  $("go").disabled = blocked;
+  $("import").hidden = mode !== "local";
+  $("go").firstChild.textContent = mode === "local" ? "Start EZPipeline" : "Connect to a server";
+  $("go-hint").textContent = mode === "local" ? "Change it later in Admin › Where it runs." : "You give the address next.";
 }
 
+async function look() {
+  engines = null;
+  render();
+  try { engines = (await d?.engines?.()) ?? []; } catch { engines = []; }
+  // Recommended: a container, on the first engine that is running. Else natively.
+  const up = engines.find((e) => e.running);
+  if (!engine || !engines.some((e) => e.engine === engine)) engine = up?.engine ?? engines[0]?.engine ?? null;
+  if (runtime !== "native" || !look.done) runtime = up ? "container" : "native";
+  look.done = true;
+  render();
+}
+
+for (const el of modes) el.addEventListener("click", () => { mode = el.dataset.mode; render(); });
+for (const w of ways) {
+  w.addEventListener("click", () => {
+    if (w.getAttribute("aria-disabled") === "true") return;
+    runtime = w.dataset.runtime;
+    render();
+  });
+  w.addEventListener("keydown", (e) => {
+    if (e.key === " " || e.key === "Enter") { e.preventDefault(); w.click(); }
+    if (["ArrowDown", "ArrowUp"].includes(e.key)) { e.preventDefault(); const n = ways[(ways.indexOf(w) + 1) % ways.length]; n.focus(); n.click(); }
+  });
+}
+$("recheck").addEventListener("click", () => void look());
+
 // Starting: the app says each step as it is done.
-const ORDER = ["data", "database", "server", "done"];
-function step(s) {
+const ORDER = ["data", "image", "database", "server", "done"];
+/** In a container: the engine, then the image (with how far it has got), then the container. */
+function containerSteps(label) {
+  const row = (k) => document.querySelector(`.chk [data-step="${k}"]`);
+  row("data").querySelector(".t").textContent = `${label} is running`;
+  row("image").hidden = false;
+  row("database").hidden = true;
+  row("server").querySelector(".t").textContent = "Starting the container on 127.0.0.1";
+}
+function step(s, p) {
   const at = ORDER.indexOf(s);
+  if (s === "image" && p?.text) {
+    const row = document.querySelector('.chk [data-step="image"]');
+    row.hidden = false;
+    row.querySelector(".t").textContent = p.text;
+  }
   for (const el of document.querySelectorAll(".chk div")) {
     const i = ORDER.indexOf(el.dataset.step);
     el.className = i < at || s === "done" ? "done" : i === at ? "now" : "";
@@ -28,19 +113,24 @@ function step(s) {
       ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>'
       : i === at ? '<span class="spin"></span>' : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg>';
   }
-  $("bar").style.width = `${[20, 45, 75, 100][Math.max(0, at)]}%`;
+  const pulled = s === "image" && p?.total ? p.done / p.total : 0;
+  $("bar").style.width = `${[15, 20 + Math.round(pulled * 45), 70, 80, 100][Math.max(0, at)]}%`;
 }
-d?.onStarting?.((s) => step(s.step));
+d?.onStarting?.((s) => step(s.step, s));
 
 async function startLocal(then) {
   show("starting");
+  const c = runtime === "container" ? chosen() : null;
+  if (c) containerSteps(c.label);
   step("data");
-  const r = await d.choose({ mode: "local", then });
+  const r = await d.choose({ mode: "local", then, runtime: c ? "container" : "native", engine: c?.engine ?? null });
   if (!r?.ok) show("choose");
 }
 $("go").addEventListener("click", () => { if (mode === "local") void startLocal(); else { show("connect"); $("url").focus(); } });
 $("import").addEventListener("click", () => void startLocal("import"));
-$("back").addEventListener("click", () => show("choose"));
+// Add a connection (Connections ▸ Add from the menu): Back returns to what the window showed.
+const adding = new URLSearchParams(location.search).get("view") === "add";
+$("back").addEventListener("click", () => { if (adding && history.length > 1) history.back(); else show("choose"); });
 
 // Connect: check the address, say what is there, then go.
 let checked = null;
@@ -70,12 +160,18 @@ $("connect-form").addEventListener("submit", async (e) => {
   }
 });
 
-if (new URLSearchParams(location.search).get("view") === "starting") {
+const q = new URLSearchParams(location.search);
+if (q.get("view") === "starting") {
   $("start-title").textContent = "Starting EZPipeline";
-  $("start-lede").textContent = "The server on this computer is starting.";
+  $("start-lede").textContent = q.get("engine") ? `It runs in a container on ${q.get("engine")}.` : "The server on this computer is starting.";
+  if (q.get("engine")) containerSteps(q.get("engine"));
   show("starting");
   step("data");
+} else if (q.get("view") === "add") {
+  show("connect");
+  $("url").focus();
 } else {
   show("choose");
-  d?.info?.().then((i) => { if (i?.platform === "darwin") $("datadir").textContent = "~/Library/Application Support/EZPipeline"; else if (i?.platform === "win32") $("datadir").textContent = "%APPDATA%\\EZPipeline"; else $("datadir").textContent = "~/.config/EZPipeline"; });
+  render();
+  void look();
 }

@@ -27,6 +27,8 @@ export type MenuEntry =
       disabled?: boolean;
       checked?: boolean;
       hint?: ReactNode;
+      /** A second line under the label: the item is drawn taller (the connections tag, f185). */
+      description?: ReactNode;
     }
   | { separator: true }
   | { heading: ReactNode };
@@ -184,13 +186,19 @@ function MenuPopover({ anchor, items, align, width, onClose, onPick }: { anchor:
                 e.onSelect();
               }}
               className={cx(
-                'flex h-8 w-full items-center gap-2.5 rounded-ctl px-2.5 text-left text-[13.5px] outline-none',
+                'flex w-full items-center gap-2.5 rounded-ctl px-2.5 text-left text-[13.5px] outline-none',
+                e.description ? 'min-h-[50px] py-1.5' : 'h-8',
                 'hover:bg-surface-3 focus:bg-surface-3 disabled:opacity-45 [&>svg]:size-4 [&>svg]:shrink-0',
                 e.danger ? 'text-fail' : 'text-fg',
               )}
             >
               {e.icon ?? (e.checked !== undefined ? <Check className={cx('size-4', e.checked ? 'text-primary-hi' : 'invisible')} /> : null)}
-              <span className="min-w-0 flex-1 truncate">{e.label}</span>
+              {e.description ? (
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-semibold">{e.label}</span>
+                  <span className="mt-px block truncate text-[12px] text-fg-3">{e.description}</span>
+                </span>
+              ) : <span className="min-w-0 flex-1 truncate">{e.label}</span>}
               {e.hint && <span className="text-[12px] text-fg-3">{e.hint}</span>}
               {e.shortcut && <span className="font-mono text-[11.5px] text-fg-3">{e.shortcut}</span>}
             </button>

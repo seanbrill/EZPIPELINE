@@ -81,7 +81,7 @@ export default function RunPage() {
   const rerunFrom = !live && canRun && step !== null && run.steps[step] && run.steps[step].type !== 'approval' && run.steps[step].type !== 'action' ? run.steps[step].name : null;
   const el = runElapsed(run, now);
   const failed = run.steps.find((s) => (s.status === 'failed' || s.status === 'error') && !s.continueOnError);
-  const t = triggerOf(run.triggeredBy);
+  const t = triggerOf(run.triggeredBy, run.triggerVia, run.triggerLabel);
 
   return (
     <Page wide>
@@ -134,7 +134,9 @@ export default function RunPage() {
               <dt className="text-fg-3">Started</dt><dd>{format(new Date(run.startTime), 'd MMM yyyy, HH:mm:ss')}</dd>
               {run.endTime && <><dt className="text-fg-3">Finished</dt><dd>{format(new Date(run.endTime), 'd MMM, HH:mm:ss')}</dd></>}
               <dt className="text-fg-3">Took</dt><dd className="font-mono">{el != null ? formatDurationCompact(el) : '—'}{live && <span className="font-sans text-run"> · still going</span>}</dd>
-              <dt className="text-fg-3">Started by</dt><dd>{t.kind === 'auto' ? <>a watch on <span className="font-mono">{branchOf(run.triggeredBy) ?? 'a branch'}</span></> : t.kind === 'schedule' ? 'its schedule' : t.label === 'manual' ? 'a person' : t.label}</dd>
+              <dt className="text-fg-3">Started by</dt><dd>{t.kind === 'auto' ? <>a watch on <span className="font-mono">{branchOf(run.triggeredBy) ?? 'a branch'}</span></> : t.kind === 'schedule' ? 'its schedule'
+                : t.kind === 'person' ? (t.who ?? 'a person')
+                  : <>{t.who ?? 'a person'} <span className="text-fg-3">{t.kind === 'assistant' ? 'from the assistant' : t.kind === 'api' ? `with the API token ${run.triggerLabel ?? ''}` : `through the agent ${run.triggerLabel ?? ''}`.trim()}</span></>}</dd>
               {run.group && <><dt className="text-fg-3">Group</dt><dd className="truncate">{run.group}</dd></>}
               {run.environment && <><dt className="text-fg-3">Environment</dt><dd>{run.environment}</dd></>}
               <dt className="text-fg-3">Run id</dt><dd className="truncate font-mono text-[12px] text-fg-2" title={run.id}>{run.id}</dd>

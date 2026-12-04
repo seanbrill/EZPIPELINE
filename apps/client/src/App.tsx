@@ -21,6 +21,9 @@ import MorePage from './pages/MorePage';
 import './styles/index.css';
 import { desktopMac } from './lib/desktop';
 import { DesktopTitleBar } from './components/shell/Desktop';
+import { DesktopConnections } from './components/shell/Connections';
+import { hasConnections } from './lib/connections';
+import { keepPhone, thisPhoneId } from './lib/phone';
 
 // Big and visited less often: loaded when first opened.
 /**
@@ -41,6 +44,7 @@ const AdminPage = lazy(() => import('./pages/AdminPage'));
 const ImportPage = lazy(() => import('./pages/ImportPage'));
 const SelfHostPage = lazy(() => import('./pages/SelfHostPage'));
 const DocsPage = lazy(() => import('./pages/DocsPage'));
+const PairPage = lazy(() => import('./pages/PairPage'));
 // The component kit, for checking primitives against the design sheet. Never in a production bundle.
 const DevKit = import.meta.env.DEV ? lazy(() => import('./pages/DevKit')) : null;
 
@@ -107,6 +111,18 @@ function Shell() {
   );
 }
 
+/** On a phone signed in by a code: its alerts and its sign-in kept going (lib/phone.ts). */
+function KeepPhone() {
+  const { token, user, isAdmin, login } = useAuth();
+  useEffect(() => {
+    if (!token || !thisPhoneId()) return;
+    void keepPhone((t) => login(t, user ?? '', isAdmin));
+    // Once a sign-in; a refreshed one is new for a week.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token]);
+  return null;
+}
+
 function App() {
   return (
     <BrowserRouter>
@@ -116,9 +132,12 @@ function App() {
             <ToastProvider>
               <ConfirmationProvider>
                 {desktopMac && <DesktopTitleBar />}
+                {hasConnections && <DesktopConnections />}
+                <KeepPhone />
                 <Routes>
                   <Route path="/login" element={<LoginPage />} />
                   <Route path="/setup" element={<SetupPage />} />
+                  <Route path="/pair" element={<Suspense fallback={<BootSplash label="Opening…" />}><PairPage /></Suspense>} />
                   <Route path="/selfhost/:id?" element={<SetupCheck><ProtectedRoute><Suspense fallback={<BootSplash label="Opening the wizard…" />}><SelfHostPage /></Suspense></ProtectedRoute></SetupCheck>} />
                   {DevKit && <Route path="/dev/kit" element={<Suspense fallback={null}><LiveProvider><DevKit /></LiveProvider></Suspense>} />}
                   <Route element={<Shell />}>

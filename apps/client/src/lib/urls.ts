@@ -3,7 +3,7 @@
  * `/pipelines?group=X` shows that group unfolded with the others hidden;
  * a settings tab opens the group's drawer over it (R4, f159).
  */
-export type GroupTab = 'environment' | 'resources' | 'auto-deploy' | 'credentials' | 'general';
+export type GroupTab = 'environment' | 'resources' | 'auto-deploy' | 'credentials' | 'environments' | 'general';
 
 export function groupUrl(group: string, tab?: GroupTab | null): string {
   const q = new URLSearchParams({ group });

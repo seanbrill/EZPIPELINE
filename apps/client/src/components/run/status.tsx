@@ -154,11 +154,30 @@ export function StepIcon({ state, size = 18, className }: { state: StepState; si
   }
 }
 
-/** Is this run started by a person, or by a watch or a schedule? */
-export function triggerOf(triggeredBy: string | undefined): { kind: 'auto' | 'schedule' | 'person'; label: string } {
+export type TriggerKind = 'auto' | 'schedule' | 'person' | 'assistant' | 'api' | 'mcp';
+
+/** The Runs filter's choices (2.1.0, f181), in its order. */
+export const TRIGGERS: { id: TriggerKind; label: string }[] = [
+  { id: 'person', label: 'A person, in the app' },
+  { id: 'auto', label: 'Git watch' },
+  { id: 'schedule', label: 'Schedule' },
+  { id: 'assistant', label: 'The assistant' },
+  { id: 'api', label: 'An API token' },
+  { id: 'mcp', label: 'An agent, over MCP' },
+];
+
+/**
+ * Who or what started this run: a watch, a schedule, or a person, and how
+ * that person did it (2.1.0): in the app, from the assistant's Run it, with an
+ * API token or through an agent over MCP. Runs from before 2.1 read a person.
+ */
+export function triggerOf(triggeredBy: string | undefined, via?: string, viaLabel?: string): { kind: TriggerKind; label: string; who?: string } {
   const t = (triggeredBy ?? '').trim();
   if (/^git watch/i.test(t)) return { kind: 'auto', label: 'auto' };
   if (/^schedule/i.test(t)) return { kind: 'schedule', label: 'schedule' };
-  if (!t || t === 'manual') return { kind: 'person', label: 'manual' };
-  return { kind: 'person', label: t };
+  const who = !t || t === 'manual' ? undefined : t;
+  if (via === 'assistant') return { kind: 'assistant', label: 'assistant', who };
+  if (via === 'api') return { kind: 'api', label: viaLabel ? `api · ${viaLabel}` : 'api', who };
+  if (via === 'mcp') return { kind: 'mcp', label: viaLabel ? `agent · ${viaLabel}` : 'agent', who };
+  return { kind: 'person', label: who ?? 'manual', who };
 }

@@ -10,6 +10,11 @@
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <!-- A Home Screen app on a phone (2.1.0, f186). /pair?c=… names that code's own manifest
+       (routes/phone.ts), so the app iOS adds opens on the code and signs itself in. -->
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <meta name="apple-mobile-web-app-title" content="EZPipeline" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <!-- The saved theme goes on <html> before the first paint. Without this the
        page draws in the default theme and then switches when React mounts,
        which on the light theme is a dark flash on every load. -->

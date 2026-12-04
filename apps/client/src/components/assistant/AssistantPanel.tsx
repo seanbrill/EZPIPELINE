@@ -15,8 +15,10 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {
   ArrowRight, ArrowUp, Bot, Check, ChevronRight, ChevronsRight, CircleX, Copy, FileText, History, Info, MoreHorizontal,
-  Plus, Power, Sparkles, Square, X,
+  Play, Plus, Power, ShieldAlert, Sparkles, Square, Workflow, X,
 } from 'lucide-react';
+import { api } from '../../lib/api';
+import { EnvTag } from '../ui/EnvTag';
 import { useLive } from '../../contexts/LiveContext';
 import { usePreferences } from '../../contexts/PreferencesContext';
 import { useToast } from '../../contexts/ToastContext';
@@ -174,6 +176,55 @@ function DiffCard({ item, onLeave }: { item: Extract<Item, { kind: 'diff' }>; on
           <Link to={`/pipelines/${encodeURIComponent(item.pipelineId)}/versions`} onClick={onLeave} className="inline-flex items-center gap-1 font-medium text-primary-hi hover:underline">
             Versions<ArrowRight className="size-3.5" />
           </Link>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A run the assistant offers (2.1.0): it started nothing. Run it starts the
+ * run as you, recorded as from the assistant; pressing it is the confirmation
+ * a pipeline that asks first wants.
+ */
+function RunCard({ item, onLeave }: { item: Extract<Item, { kind: 'run' }>; onLeave?: () => void }) {
+  const toast = useToast();
+  const nav = useNavigate();
+  const [state, setState] = useState<{ busy?: boolean; buildId?: string; error?: string }>({});
+  const go = async () => {
+    setState({ busy: true });
+    try {
+      const r = await api<{ buildId?: string }>('/run-pipeline', { body: { target: item.pipelineId, via: 'assistant', confirmed: true, ...(item.fromStep ? { fromStep: item.fromStep } : {}) } });
+      setState({ buildId: r.buildId });
+      toast.running(`${item.pipeline} started`, r.buildId ? { action: { label: 'Open', onClick: () => nav(`/runs/${r.buildId}`) } } : undefined);
+    } catch (e) { setState({ error: (e as Error).message }); }
+  };
+  return (
+    <div className={cx('overflow-hidden rounded-[10px] border bg-surface', item.requireConfirmation ? 'border-warn-line' : 'border-primary-line')}>
+      <div className="flex items-center gap-2.5 px-3 py-2.5">
+        <span className="grid size-7 shrink-0 place-items-center rounded-[7px] border border-line-2 bg-bg-2 text-fg-3"><Workflow className="size-3.5" /></span>
+        <span className="min-w-0 flex-1">
+          <span className="flex min-w-0 items-center gap-1.5">
+            <b className="truncate text-[13px] font-semibold">Run {item.pipeline}{item.fromStep ? ` from ${item.fromStep}` : ''}?</b>
+            {item.environment && <EnvTag env={item.environment} group={item.group} />}
+          </span>
+          {item.reason && <span className="block text-[12px] leading-snug text-fg-2">{item.reason}</span>}
+        </span>
+      </div>
+      <div className="flex items-center gap-2 border-t border-line px-3 py-2 text-[12px] text-fg-3">
+        {item.requireConfirmation && !state.buildId && <ShieldAlert className="size-3.5 shrink-0 text-warn" />}
+        <span className="min-w-0 flex-1">
+          {state.error ? <span className="text-fail">{state.error}</span>
+            : state.buildId ? 'Started, as you, from the assistant.'
+              : item.requireConfirmation ? 'It asks first: pressing Run it is your yes.' : 'Nothing has started.'}
+        </span>
+        {state.buildId ? (
+          <Link to={`/runs/${state.buildId}`} onClick={onLeave} className="inline-flex items-center gap-1 font-medium text-primary-hi hover:underline">Open the run<ArrowRight className="size-3.5" /></Link>
+        ) : (
+          <button type="button" disabled={state.busy} onClick={() => void go()}
+            className="inline-flex h-7 items-center gap-1.5 rounded-ctl bg-primary px-2.5 text-[12.5px] font-semibold text-primary-ink hover:bg-primary-hi disabled:opacity-60">
+            {state.busy ? <Spinner /> : <Play className="size-3.5" />}Run it
+          </button>
         )}
       </div>
     </div>
@@ -352,6 +403,7 @@ export function AssistantPanel({ open, layout, onClose }: { open: boolean; layou
                 case 'text': return <Answer key={x.id} text={x.text} streaming={x.streaming} onLeave={leave} />;
                 case 'tool': return <ToolLine key={x.id} item={x} />;
                 case 'diff': return <DiffCard key={x.id} item={x} onLeave={leave} />;
+                case 'run': return <RunCard key={x.id} item={x} onLeave={leave} />;
                 case 'note': return <Note key={x.id} item={x} />;
               }
             })}

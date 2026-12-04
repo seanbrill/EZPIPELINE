@@ -23,13 +23,13 @@
 import { useCallback, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { CalendarDays, Check, ChevronRight, ChevronsDownUp, ChevronsUpDown, Clock, FileText, GitBranch, GitCommitHorizontal, MoreHorizontal, Play, RotateCcw, Settings, Square, Star, X, Zap } from 'lucide-react';
+import { CalendarDays, Check, ChevronRight, ChevronsDownUp, ChevronsUpDown, Clock, FileText, GitBranch, GitCommitHorizontal, KeyRound, MoreHorizontal, Play, Plug, RotateCcw, Settings, Sparkles, Square, Star, X, Zap } from 'lucide-react';
 import { formatDistanceToNowStrict, format, isToday, isYesterday } from 'date-fns';
 import type { BuildHistoryEntry, Commit, PipelineInfo } from '../../types/build';
 import { formatDurationCompact } from '../../helpers/formatDuration';
 import { useLive } from '../../contexts/LiveContext';
 import { Button, IconButton } from '../ui/Button';
-import { Badge } from '../ui/Badge';
+import { EnvTag } from '../ui/EnvTag';
 import { Menu } from '../ui/Menu';
 import { Popover } from '../ui/Popover';
 import { useStarred } from '../../hooks/useStarred';
@@ -45,6 +45,8 @@ import { branchOf, declaredTiles, runElapsed, stepElapsed, stepStates, tilesFor,
 import { useRunActions } from './useRunActions';
 
 const LIVE: RunState[] = ['running', 'starting', 'approval', 'queued'];
+/** A step a finished run never reached: solid and darker than the block, no stripes (2.1.0, f181). */
+const NEVER_RAN = 'bg-[#0c0c0e] shadow-[inset_0_0_0_1px_var(--line)]';
 
 /** "Running · step 11 of 20, Roll the API", in the state's colour. */
 function statusLine(r: BuildHistoryEntry | undefined, state: RunState | null, planned: number): { text: string; tone: string; title?: string } {
@@ -128,7 +130,7 @@ function SegmentBar({ r, now, planned }: { r?: BuildHistoryEntry; now: number; p
               </span>
             ) : (
               <span className={cx('flex-1 rounded-[2px]', st === 'waiting' && r.status !== 'running' && r.status !== 'paused'
-                ? 'bg-[repeating-linear-gradient(135deg,var(--surface-3)_0_3px,transparent_3px_6px)]' : STEP_FILL[st], st === 'approval' && 'run-attention')} />
+                ? NEVER_RAN : STEP_FILL[st], st === 'approval' && 'run-attention')} />
             )}
             <span role="tooltip" className="pointer-events-none absolute bottom-[calc(100%+4px)] left-1/2 z-30 hidden -translate-x-1/2 whitespace-nowrap rounded-ctl border border-line-2 bg-chrome px-2.5 py-1.5 text-[12px] shadow-e2 group-hover/seg:block">
               <b className="block font-semibold">{i + 1} · {s.name}</b>
@@ -149,16 +151,26 @@ function SegmentBar({ r, now, planned }: { r?: BuildHistoryEntry; now: number; p
 function RunMeta({ r }: { r: BuildHistoryEntry }) {
   const c = useRunCommit(r);
   const branch = branchOf(r.triggeredBy);
-  const auto = triggerOf(r.triggeredBy).kind === 'auto';
+  const trig = triggerOf(r.triggeredBy, r.triggerVia, r.triggerLabel);
+  const auto = trig.kind === 'auto';
+  // A run a person started some other way than the app says how (2.1.0, f181).
+  const via = trig.kind === 'assistant' || trig.kind === 'api' || trig.kind === 'mcp' ? trig : null;
   const sha = c?.sha ?? r.commitSha ?? null;
   const commits = r.commits?.length ? r.commits : c ? [c] : [];
-  if (!auto && !branch && !sha) return null;
+  if (!auto && !via && !branch && !sha) return null;
+  const ViaIcon = via?.kind === 'assistant' ? Sparkles : via?.kind === 'api' ? KeyRound : Plug;
   return (
     <span className="flex min-w-0 items-center gap-[5px] overflow-hidden text-fg-3">
       <span aria-hidden="true" className="mr-0.5 text-line-3">·</span>
       {auto && (
         <span className="mr-1 inline-flex shrink-0 items-center gap-[3px] font-mono text-[11.5px] text-auto" title={`Started by the watch on ${branch ?? 'a branch'}`}>
           <Zap className="size-3" aria-hidden="true" />auto
+        </span>
+      )}
+      {via && (
+        <span className="relative z-[1] mr-1 inline-flex h-[20px] min-w-0 max-w-[13rem] shrink-0 items-center gap-1 rounded-full border border-line-2 px-1.5 text-[11.5px] text-fg-2"
+          title={`${trig.who ?? 'Someone'} started it ${via.kind === 'assistant' ? 'from the assistant' : via.kind === 'api' ? `with the API token ${r.triggerLabel ?? ''}` : `through the agent ${r.triggerLabel ?? ''}`}`.trim()}>
+          <ViaIcon className="size-3 shrink-0 text-auto" aria-hidden="true" /><span className="truncate">{via.label}</span>
         </span>
       )}
       {branch && <><GitBranch className="size-[13px] shrink-0" aria-hidden="true" /><span className="max-w-[10rem] shrink-0 truncate">{branch}</span></>}
@@ -287,7 +299,7 @@ export function PipelineBlock({ pipeline: p, run: r, open, onToggle, pinned, bod
               ) : <b className="min-w-0 truncate text-[14.5px] font-semibold">{name}</b>}
               {isStar && <Star className="size-3 shrink-0 self-center text-warn" fill="currentColor" aria-label="Starred" />}
               {r && <span className="shrink-0 font-mono text-[12.5px] text-fg-3">#{r.buildNumber}</span>}
-              {env && <span className="shrink-0 self-center"><EnvTag env={env} /></span>}
+              {env && <span className="shrink-0 self-center"><EnvTag env={env} group={p?.group ?? r?.group} /></span>}
               {group && <span className="min-w-0 truncate text-[12.5px] text-fg-3">{group}</span>}
             </span>
             <span className="flex min-w-0 items-center gap-2.5 whitespace-nowrap text-[12.5px]">
@@ -355,11 +367,6 @@ function BlockSteps({ p, r, now }: { p?: PipelineInfo; r?: BuildHistoryEntry; no
   };
   if (!tiles.length) return <p className="text-[13px] text-fg-3">{r ? 'This run has no steps to show.' : 'Its steps show here once you can see its YAML.'}</p>;
   return <StepZoom inBlock names={names} now={now} subs={subs} tiles={tiles} zoom={zoom} selected={null} onZoom={setZoom} onSelect={leaf} />;
-}
-
-function EnvTag({ env }: { env: string }) {
-  const tone = /prod/i.test(env) ? 'warn' : /stag/i.test(env) ? 'run' : 'neutral';
-  return <Badge env tone={tone} className={cx('!bg-transparent', tone === 'neutral' && /dev/i.test(env) && 'border-dashed')}>{env}</Badge>;
 }
 
 /** An open failed block: why, in two lines, and a way to the log. */

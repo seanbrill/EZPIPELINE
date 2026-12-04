@@ -85,6 +85,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         localStorage.removeItem("token");
         localStorage.removeItem("user");
         localStorage.removeItem("isAdmin");
+        // A phone signed in by a code (lib/phone.ts) is signed in again by a new code.
+        localStorage.removeItem("ezp.phone");
         setToken(null);
         setUser(null);
         setIsAdmin(false);

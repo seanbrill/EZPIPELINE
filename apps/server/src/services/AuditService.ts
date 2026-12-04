@@ -1,3 +1,4 @@
+import { clientIp } from "./phone/desktopLink.js";
 import type { Request, Response, NextFunction } from "express";
 import { DatabaseService } from "./Database.js";
 
@@ -94,7 +95,7 @@ export class AuditService {
           username,
           action: `${req.method} ${full}`,
           target: targetOf(req),
-          ip: req.ip ?? null,
+          ip: clientIp(req),
           status: res.statusCode,
           detail: Object.keys(detail).length ? detail : null,
         });

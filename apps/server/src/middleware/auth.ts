@@ -12,6 +12,7 @@ import { AUTH_CONFIG } from "../config/index.js";
 import { lookupToken, grantOf, PREFIX as TOKEN_PREFIX } from '../services/apiTokens.js';
 import { grantAllows } from '../services/tokenScopes.js';
 import { DatabaseService } from "../services/Database.js";
+import { phonePaired, touchPhone } from "../services/phone/store.js";
 
 export const authenticateToken = (req: Request, res: Response, next: NextFunction) => {
     // 1. Check if auth is disabled globally
@@ -92,6 +93,15 @@ export const authenticateToken = (req: Request, res: Response, next: NextFunctio
                     res.status(403).json({ error: "Restricted access. Complete email setup first.", emailSetupRequired: true });
                     return;
                 }
+            }
+
+            // A phone's sign-in ends when the phone is removed (Settings › Your phone).
+            if (typeof decoded.pid === "string") {
+                if (!phonePaired(decoded.pid, user.id)) {
+                    res.status(401).json({ error: "session_expired", message: "This phone was removed. Scan a new code to sign it in." });
+                    return;
+                }
+                touchPhone(decoded.pid);
             }
 
             // Refresh user data from DB

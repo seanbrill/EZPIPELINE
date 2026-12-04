@@ -1,7 +1,11 @@
 // The updater's choices, in plain Node (no Electron): which version, which file, whether it can be checked.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkable, fileFor, newer, offered, pickUpdate, untranslocated } from "../electron/update.mjs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { checkable, createUpdater, fileFor, FILES, newer, notesOf, offered, pickUpdate, RELEASES, releaseIn, untranslocated } from "../electron/update.mjs";
+import { notesFrom } from "../../../scripts/release-notes.mjs";
 
 const sha = "a".repeat(64);
 const rel = (version, names) => ({ version, files: names.map((name) => ({ name, system: /mac/.test(name) ? "macOS" : /win/.test(name) ? "Windows" : "Linux", arch: /arm64/.test(name) ? "arm64" : "x64", url: `https://x/${name}`, sha256: sha })) });
@@ -48,4 +52,108 @@ test("the real app behind a translocated copy", () => {
   assert.equal(untranslocated("/Applications/EZPipeline.app", mounts), "/Applications/EZPipeline.app");
   assert.equal(untranslocated("/private/var/folders/ab/T/AppTranslocation/1234/d/EZPipeline.app", mounts), "/Users/x/Downloads/EZPipeline.app");
   assert.equal(untranslocated("/private/var/folders/ab/T/AppTranslocation/9999/d/EZPipeline.app", mounts), null);
+});
+
+test("a release's notes: the version commit's message, without its prefix, version and trailers", () => {
+  const msg = "feat: a calmer block, and phones (2.1.0)\n\nNew:\n- **Phones.** Scan a code.\n\nCo-Authored-By: Someone <x@example.com>\n";
+  assert.equal(notesFrom(msg, "2.1.0", new Date("2026-12-04T10:00:00Z")),
+    "# EZPipeline 2.1.0\n\n_2026-12-04_\n\nA calmer block, and phones\n\nNew:\n- **Phones.** Scan a code.\n");
+  assert.equal(notesFrom("fix(ui)!: Thing (v2.1.1-beta.1)", "2.1.1-beta.1", new Date("2026-12-04")), "# EZPipeline 2.1.1-beta.1\n\n_2026-12-04_\n\nThing\n");
+});
+
+// A release folder as FileFreak's public answers give it: v2.1.0 with an installer, NOTES.md and SHA256SUMS.txt.
+const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+function folder({ version = "2.1.0", notes = "# EZPipeline 2.1.0\n\nNew:\n- **Phones.**\n" } = {}) {
+  const zip = `ezpipeline-${version}-mac-arm64.zip`;
+  const answers = new Map([
+    [`${FILES}/api/public/files/${RELEASES}/items?offset=0&limit=200`, { items: [{ id: id(1), kind: "folder", name: `v${version}` }], nextOffset: null }],
+    [`${FILES}/api/public/files/${id(1)}/items?offset=0&limit=200`, { items: [
+      { id: id(2), kind: "file", name: zip, sizeBytes: 117440512 },
+      ...(notes ? [{ id: id(3), kind: "file", name: "NOTES.md" }] : []),
+      { id: id(4), kind: "file", name: "SHA256SUMS.txt" },
+    ], nextOffset: null }],
+    [`${FILES}/api/public/files/${id(3)}/raw`, notes],
+    [`${FILES}/api/public/files/${id(4)}/raw`, `${sha}  ${zip}\n`],
+  ]);
+  const asked = [];
+  const fetch = async (url) => {
+    asked.push(url);
+    if (!answers.has(url)) return { ok: false, status: 404 };
+    const v = answers.get(url);
+    return { ok: true, status: 200, json: async () => v, text: async () => String(v) };
+  };
+  return { fetch, asked };
+}
+
+test("a version's notes and file sizes come from its folder; a release without NOTES.md has none", async () => {
+  const r = await releaseIn(folder().fetch, { version: "2.1.0", id: id(1) });
+  assert.equal(r.finished, true);
+  assert.match(r.notes, /Phones/);
+  assert.equal(r.files[0].size, 117440512);
+  assert.equal(r.files[0].sha256, sha);
+  assert.equal((await releaseIn(folder({ notes: null }).fetch, { version: "2.1.0", id: id(1) })).notes, null);
+  assert.match(await notesOf(folder().fetch, "2.1.0"), /Phones/);
+  assert.equal(await notesOf(folder().fetch, "9.9.9"), null);
+  assert.equal(pickUpdate([{ ...all("2.1.0"), notes: "N" }], "2.0.0", "darwin", "arm64").notes, "N");
+});
+
+// The updater with a fake Electron: its own userData, a version, and FileFreak's answers.
+function updater({ version = "2.1.0", prefs, fetch = folder().fetch } = {}) {
+  const data = mkdtempSync(join(tmpdir(), "ezp-update-"));
+  if (prefs) writeFileSync(join(data, "updates.json"), JSON.stringify(prefs));
+  const states = [];
+  const app = { getPath: (k) => (k === "exe" ? join(data, "EZPipeline") : data), getVersion: () => version, isPackaged: true, relaunch() {} };
+  const u = createUpdater({ app, net: { fetch }, BrowserWindow: { getAllWindows: () => [] } }, { version, feed: "", onChange: (s) => states.push(s), quit() {} });
+  return { u, states, prefs: () => JSON.parse(readFileSync(join(data, "updates.json"), "utf8")) };
+}
+const settle = () => new Promise((r) => setTimeout(r, 20));
+
+test("the first start of a new version says so once, with its notes", async () => {
+  // Updated by this updater: the notes it kept.
+  let t = updater({ prefs: { auto: false, lastVersion: "2.0.5", updated: { from: "2.0.5", to: "2.1.0", notes: "kept" } } });
+  t.u.start();
+  assert.equal(t.u.state.phase, "updated");
+  assert.equal(t.u.state.from, "2.0.5");
+  assert.equal(t.u.state.notes, "kept");
+  assert.equal(t.prefs().lastVersion, "2.1.0");
+  assert.equal(t.prefs().updated, null);
+  t.u.dismiss();
+  assert.equal(t.u.state.phase, "idle");
+
+  // From a copy before 2.1.0 (it kept no lastVersion) or by hand: the notes come from the release.
+  t = updater({ prefs: { auto: false } });
+  t.u.start();
+  assert.equal(t.u.state.phase, "updated");
+  assert.equal(t.u.state.from, null);
+  await settle();
+  assert.match(t.u.state.notes, /Phones/);
+
+  // The same version again, a newly installed copy, or an older one: nothing to say.
+  for (const prefs of [{ auto: false, lastVersion: "2.1.0" }, undefined, { auto: false, lastVersion: "2.2.0" }]) {
+    t = updater({ prefs });
+    t.u.start();
+    assert.equal(t.u.state.phase, "idle", JSON.stringify(prefs));
+  }
+});
+
+test("a dismissed version stays hidden until a newer one, unless asked", async () => {
+  const t = updater({ version: "2.0.5", prefs: { auto: false, lastVersion: "2.0.5" } });
+  const s = await t.u.check();
+  // A copy that runs from no app bundle cannot replace itself: it is offered the Downloads page, with the notes.
+  assert.equal(s.phase, "manual");
+  assert.equal(s.version, "2.1.0");
+  assert.match(s.notes, /Phones/);
+  assert.equal(s.size, 117440512);
+  t.u.dismiss();
+  assert.equal(t.prefs().skipped, "2.1.0");
+  assert.equal((await t.u.check()).phase, "current");
+  assert.equal((await t.u.check({ manual: true })).phase, "manual");
+});
+
+test("the updated note stays up while it looks for a newer version", async () => {
+  const t = updater({ prefs: { auto: false, lastVersion: "2.0.5", updated: { to: "2.1.0", notes: "kept" } } });
+  t.u.start();
+  const s = await t.u.check();
+  assert.equal(s.phase, "updated");
+  assert.ok(!t.states.some((x) => x.phase === "checking"));
 });

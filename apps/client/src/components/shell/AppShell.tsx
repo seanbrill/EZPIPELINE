@@ -29,7 +29,9 @@ import { Menu } from '../ui/Menu';
 import { cx } from '../ui/cx';
 import { AssistantButton, AssistantPanel } from '../assistant/AssistantPanel';
 import { DesktopStateReporter, DesktopUpdateCard } from './Desktop';
-import { desktop } from '../../lib/desktop';
+import { ConnectionsTag } from './Connections';
+import { hasConnections } from '../../lib/connections';
+import { desktop, desktopMac } from '../../lib/desktop';
 import { CommandPalette } from './CommandPalette';
 import { NotificationBell } from './Notifications';
 import { ChromeProvider, useChrome } from './chrome';
@@ -193,6 +195,7 @@ function TopBar({ assistant }: { assistant?: ReactNode }) {
           <WifiOff className="size-3.5" />{connection === 'offline' ? 'Offline · retrying' : 'Reconnecting…'}
         </span>
       )}
+      {desktop && !desktopMac && hasConnections && <ConnectionsTag />}
       <NotificationBell />
       {assistant}
       {action}
@@ -267,7 +270,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const docked = enableAI && assistantOpen && wide && !phone;
   const folded = docked && !roomy && !keepSidebar;
   const rail = (collapsed ?? narrow) || folded;
-  useEffect(() => { if (!docked) setKeepSidebar(false); }, [docked]);
+  if (!docked && keepSidebar) setKeepSidebar(false);
   const toggle = useCallback(() => {
     if (folded && !(collapsed ?? narrow)) { setKeepSidebar(true); return; }
     const next = !rail;

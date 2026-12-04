@@ -21,9 +21,11 @@ interface PopoverProps {
   children: ReactNode;
   width?: number;
   align?: 'start' | 'end';
+  /** False: a click opens it, hovering does not (a dropdown). */
+  hover?: boolean;
 }
 
-export function Popover({ trigger, triggerLabel, triggerClassName, children, width = 360, align = 'start' }: PopoverProps) {
+export function Popover({ trigger, triggerLabel, triggerClassName, children, width = 360, align = 'start', hover = true }: PopoverProps) {
   const [open, setOpen] = useState(false);
   const [pinned, setPinned] = useState(false);
   const [pos, setPos] = useState<{ top: number; left: number; up: boolean } | null>(null);
@@ -71,16 +73,16 @@ export function Popover({ trigger, triggerLabel, triggerClassName, children, wid
     <>
       <button ref={btn} type="button" aria-label={triggerLabel} aria-expanded={open} aria-haspopup="dialog"
         className={triggerClassName}
-        onMouseEnter={() => show(250)} onMouseLeave={() => { if (!pinned) hide(); }}
+        onMouseEnter={hover ? () => show(250) : undefined} onMouseLeave={hover ? () => { if (!pinned) hide(); } : undefined}
         onClick={(e) => { e.stopPropagation(); e.preventDefault(); clear(); if (open && pinned) close(); else { setOpen(true); setPinned(true); } }}>
         {trigger}
       </button>
       {open && createPortal(
         <div ref={panel} role="dialog" aria-label={triggerLabel}
-          onMouseEnter={clear} onMouseLeave={() => { if (!pinned) hide(); }}
+          onMouseEnter={clear} onMouseLeave={hover ? () => { if (!pinned) hide(); } : undefined}
           onClick={(e) => e.stopPropagation()}
           style={{ position: 'fixed', top: pos?.top ?? -9999, left: pos?.left ?? -9999, width: Math.min(width, window.innerWidth - 16) }}
-          className={cx('z-[80] overflow-hidden rounded-box border border-line-2 bg-chrome text-fg shadow-e3', !pos && 'invisible')}>
+          className={cx('z-[150] overflow-hidden rounded-box border border-line-2 bg-chrome text-fg shadow-e3', !pos && 'invisible')}>
           {children}
         </div>,
         document.body,

@@ -2,12 +2,13 @@
  * .ezp bundles: export and import (design sheet f40–f80, format in f62).
  *
  *   manifest.json                       format, scope, counts, sha256 of every file
- *   groups/~/<sub>/group.json           a group's variables and credentials
+ *   groups/~/<sub>/group.json           a group's variables, credentials and own environments
  *   groups/~/<sub>/resources/…          its files
  *   pipelines/~/<group>/<folder>/pipeline.yaml   byte for byte
  *   pipelines/~/<group>/<folder>/settings.json   id, name, schedules, watches, variables
  *   pipelines/~/<group>/<folder>/resources/…
  *   global/settings.json, global/resources/…     an instance export only
+ *   environments.json                   everywhere's environments and colours (the ones its pipelines wear)
  *   history.jsonl                       optional: one run per line, with its commit
  *
  * "~" is the scope's root, so a group can be imported under another name.
@@ -26,6 +27,7 @@ import { DATA_DIR, PIPELINES_DIR } from "../config/index.js";
 import EZPipelineController from "../controllers/EZPipelineController.js";
 import { DatabaseService } from "./Database.js";
 import { globalLayer, groupLayer, listResources, pipelineLayer, readEnv, resourcePath, writeEnv } from "./EnvLayers.js";
+import { exportRows, importRows, rows as envRows } from "./environments.js";
 import { decryptCredential, encryptCredential, getCredential, listCredentials } from "./gitCredentials.js";
 import { fitName, readSetup, safeName } from "./setup.js";
 import { readZip, writeZip, type ZipEntry } from "./zip.js";
@@ -74,7 +76,7 @@ export function openSeal(s: Seal, pass: string): Buffer | null {
 // ── What is in scope ──────────────────────────────────────────────────────
 
 export type Scope = { type: "instance" } | { type: "group"; path: string } | { type: "pipeline"; id: string };
-interface Target { id: string; appName?: string; group?: string; filePath?: string }
+interface Target { id: string; appName?: string; group?: string; filePath?: string; environment?: string }
 
 /**
  * The pipelines as they are on disk now. The controller's list is read at boot and by the
@@ -222,7 +224,8 @@ export function buildExport(scope: Scope, opts: { include?: Partial<Include>; pa
       return { name: c.name, kind: c.kind, username: c.username, publicKey: c.publicKey, useForReads: c.useForReads, secret: plain && sealed ? seal(sealed.key, plain) : null };
     }) : [];
     const at = `groups/${tilde(rel(g, s.root))}`;
-    add(`${at}/group.json`, JSON.stringify({ env, credentials: creds }, null, 2));
+    const environments = envRows().filter((r) => r.scope === g).map(({ name, color }) => ({ name, color }));
+    add(`${at}/group.json`, JSON.stringify({ env, credentials: creds, environments }, null, 2));
     counts.groups++; counts.variables += env.length; counts.credentials += creds.length;
     counts.resources += addResources(at, l.resources);
   }
@@ -244,6 +247,10 @@ export function buildExport(scope: Scope, opts: { include?: Partial<Include>; pa
     if (inc.history !== "none") for (const r of runsOf(t.id, inc.history === "last50" ? 50 : null)) { history.push(JSON.stringify({ pipeline: key, ...r })); counts.runs++; }
   }
   if (history.length) add("history.jsonl", history.join("\n") + "\n");
+  // Everywhere's environments: all of them for an instance, else the ones its pipelines wear.
+  const worn = new Set(s.pipelines.map((t) => String(t.environment ?? "").toLowerCase()).filter(Boolean));
+  const everywhere = exportRows("").filter((r) => !r.scope && (scope.type === "instance" || worn.has(r.name.toLowerCase()))).map(({ name, color }) => ({ name, color }));
+  if (everywhere.length) add("environments.json", JSON.stringify({ everywhere }, null, 2));
 
   const instance = readSetup().instance.name;
   const manifest = {
@@ -275,8 +282,9 @@ interface Manifest {
 }
 interface EnvOut { key: string; secret: boolean; value: string | null }
 interface PipeIn { key: string; group: string; folder: string; id: string; appName: string; yaml: Buffer; env: EnvOut[]; schedules: { cron: string }[]; watches: { repoUrl: string; branch: string; pollSeconds: number; autoApprove: boolean }[]; resources: Map<string, Buffer> }
-interface GroupIn { rel: string; env: EnvOut[]; credentials: { name: string; kind: "ssh_key" | "token"; username: string | null; publicKey: string | null; useForReads: boolean; secret: string | null }[]; resources: Map<string, Buffer> }
-interface Parsed { manifest: Manifest; groups: GroupIn[]; pipelines: PipeIn[]; global: { env: EnvOut[]; resources: Map<string, Buffer> } | null; history: Record<string, unknown>[]; renames: { from: string; to: string }[] }
+interface EnvIn { name: string; color: string }
+interface GroupIn { rel: string; env: EnvOut[]; environments: EnvIn[]; credentials: { name: string; kind: "ssh_key" | "token"; username: string | null; publicKey: string | null; useForReads: boolean; secret: string | null }[]; resources: Map<string, Buffer> }
+interface Parsed { manifest: Manifest; groups: GroupIn[]; pipelines: PipeIn[]; global: { env: EnvOut[]; resources: Map<string, Buffer> } | null; environments: EnvIn[]; history: Record<string, unknown>[]; renames: { from: string; to: string }[] }
 
 function parse(buf: Buffer): Parsed {
   const files = readZip(buf);
@@ -307,8 +315,8 @@ function parse(buf: Buffer): Parsed {
   for (const n of files.keys()) {
     let m = /^groups\/~(?:\/(.+))?\/group\.json$/.exec(n);
     if (m) {
-      const g = json<{ env?: EnvOut[]; credentials?: GroupIn["credentials"] }>(n);
-      groups.push({ rel: (m[1] ?? "").split("/").filter(Boolean).map((x) => fitName(x, "group")).join("/"), env: Array.isArray(g.env) ? g.env : [], credentials: Array.isArray(g.credentials) ? g.credentials : [], resources: resUnder(n.slice(0, -"/group.json".length)) });
+      const g = json<{ env?: EnvOut[]; credentials?: GroupIn["credentials"]; environments?: EnvIn[] }>(n);
+      groups.push({ rel: (m[1] ?? "").split("/").filter(Boolean).map((x) => fitName(x, "group")).join("/"), env: Array.isArray(g.env) ? g.env : [], environments: Array.isArray(g.environments) ? g.environments : [], credentials: Array.isArray(g.credentials) ? g.credentials : [], resources: resUnder(n.slice(0, -"/group.json".length)) });
       continue;
     }
     m = /^pipelines\/~\/(.+)\/settings\.json$/.exec(n);
@@ -335,7 +343,8 @@ function parse(buf: Buffer): Parsed {
   const history = files.has("history.jsonl")
     ? files.get("history.jsonl")!.toString("utf8").split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean)
     : [];
-  return { manifest, groups, pipelines, global, history, renames: renames.filter((r, i) => renames.findIndex((x) => x.from === r.from) === i) };
+  const environments = files.has("environments.json") ? (json<{ everywhere?: EnvIn[] }>("environments.json").everywhere ?? []) : [];
+  return { manifest, groups, pipelines, global, environments: Array.isArray(environments) ? environments : [], history, renames: renames.filter((r, i) => renames.findIndex((x) => x.from === r.from) === i) };
 }
 
 // Uploaded bundles wait here, for the length of the import flow and a week after.
@@ -532,6 +541,8 @@ export function apply(id: string, dest: Dest, decisions: Record<string, Decision
     }
   };
 
+  // Environments already here keep their colours.
+  importRows("", parsed.environments);
   if (parsed.global) {
     envInto("env:global", globalLayer().envFile, parsed.global.env);
     resInto("global", globalLayer().resources, parsed.global.resources);
@@ -542,6 +553,7 @@ export function apply(id: string, dest: Dest, decisions: Record<string, Decision
     fs.mkdirSync(path.join(PIPELINES_DIR, ...gp.split("/")), { recursive: true });
     const l = groupLayer(gp);
     envInto(`env:group:${g.rel}`, l.envFile, g.env);
+    importRows(gp, g.environments.map((e) => ({ ...e, scope: "" })));
     resInto(`group:${g.rel}`, l.resources, g.resources);
   }
 

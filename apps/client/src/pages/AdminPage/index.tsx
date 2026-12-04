@@ -5,7 +5,7 @@
  */
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
-import { Activity, Bot, ChevronLeft, ScrollText, ShieldCheck, SquareTerminal, Users } from 'lucide-react';
+import { Activity, Bot, ChevronLeft, ScrollText, ShieldCheck, SquareTerminal, Tag, Users, Waypoints } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useIsPhone } from '../../hooks/useMediaQuery';
 import { usePageChrome } from '../../components/shell/chrome';
@@ -20,8 +20,10 @@ const Health = lazy(() => import('./Health'));
 const Audit = lazy(() => import('./Audit'));
 const AgentTokens = lazy(() => import('./AgentTokens'));
 const Terminal = lazy(() => import('./Terminal'));
+const Environments = lazy(() => import('./Environments'));
+const WhereItRuns = lazy(() => import('./WhereItRuns'));
 
-const TITLES: Record<string, string> = { users: 'Users & roles', permissions: 'Permissions', health: 'System health', audit: 'Audit log', tokens: 'Agent & API tokens', terminal: 'Terminal' };
+const TITLES: Record<string, string> = { users: 'Users & roles', permissions: 'Permissions', health: 'System health', audit: 'Audit log', tokens: 'Agent & API tokens', terminal: 'Terminal', environments: 'Environments', where: 'Where it runs' };
 const MANAGER = new Set(['users', 'permissions']);
 
 export default function AdminPage() {
@@ -51,7 +53,9 @@ export default function AdminPage() {
     label: 'Admin', note: isAdmin ? 'Only admins see this area.' : undefined, items: [
       { id: 'users', label: 'Users & roles', icon: <Users />, count: people, hidden: !allowed('users') },
       { id: 'permissions', label: 'Permissions', icon: <ShieldCheck />, hidden: !allowed('permissions') },
+      { id: 'environments', label: 'Environments', icon: <Tag />, hidden: !allowed('environments') },
       { id: 'health', label: 'System health', icon: <Activity />, hidden: !allowed('health') },
+      { id: 'where', label: 'Where it runs', icon: <Waypoints />, hidden: !allowed('where') },
       { id: 'audit', label: 'Audit log', icon: <ScrollText />, hidden: !allowed('audit') },
       { id: 'tokens', label: 'Agent & API tokens', icon: <Bot />, hidden: !allowed('tokens') },
       { id: 'terminal', label: 'Terminal', icon: <SquareTerminal />, hidden: !allowed('terminal') },
@@ -73,6 +77,8 @@ export default function AdminPage() {
           {current === 'audit' && <Audit />}
           {current === 'tokens' && <AgentTokens />}
           {current === 'terminal' && <Terminal />}
+          {current === 'environments' && <Environments />}
+          {current === 'where' && <WhereItRuns />}
         </Suspense>
       </SplitLayout>
     </Page>

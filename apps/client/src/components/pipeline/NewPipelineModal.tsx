@@ -7,6 +7,7 @@
  * will be written, redrawn as you type. Under it, which variables the steps
  * use that nothing gives them yet. ↑↓ picks a template, ⌘↵ creates.
  */
+import { EnvSelect } from './EnvSelect';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -17,7 +18,6 @@ import { useToast } from '../../contexts/ToastContext';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
 import { Field, Input, Select } from '../ui/Field';
-import { Segmented } from '../ui/Tabs';
 import { Kbd } from '../ui/Badge';
 import { Skeleton } from '../ui/Feedback';
 import { cx } from '../ui/cx';
@@ -31,7 +31,6 @@ interface Template {
 type Source = { kind: 'template'; id: string } | { kind: 'copy' };
 
 const ICON: Record<string, ReactNode> = { 'static-site': <Cloud />, 'node-ssh': <Server />, docker: <Box />, terraform: <Layers />, blank: <SquareTerminal /> };
-const BASE_ENVS = ['dev', 'staging', 'prod'];
 /** The server's rule (services/setup.ts safeName). */
 /** The server's rule (services/setup.ts NAME_RE). */
 const NAME_OK = /^[\p{L}\p{N}_][\p{L}\p{N}_ .()[\]+,&@#-]*$/u;
@@ -143,12 +142,6 @@ export function NewPipelineModal({ open, onClose, groups, defaultGroup, onCreate
         : null;
   const canCreate = !!trimmed && !nameErr && !busy && (source.kind === 'template' ? !!template : !!copySrc);
 
-  const envs = useMemo(() => {
-    const used = [...new Set(pipelines.map((p) => p.environment).filter((e): e is string => !!e))];
-    const extra = used.filter((e) => !BASE_ENVS.includes(e)).sort();
-    return ['', ...BASE_ENVS, ...extra].slice(0, 6).concat(environment && ![...BASE_ENVS, ...extra].slice(0, 5).includes(environment) ? [environment] : []);
-  }, [pipelines, environment]);
-
   // Which variables its steps read that nothing gives it yet.
   const hint = useMemo(() => {
     if (!file || !layers) return null;
@@ -255,10 +248,8 @@ export function NewPipelineModal({ open, onClose, groups, defaultGroup, onCreate
                 {groups.filter(Boolean).map((g) => <option key={g} value={g}>{g.split('/').join(' / ')}</option>)}
               </Select>
             </Field>
-            <Field label="Environment">
-              <Segmented label="Environment" className="h-9 [&>button]:h-full [&>button]:font-mono [&>button]:text-[12.5px]"
-                value={environment} onChange={(v) => { setEnvironment(v); setEnvTouched(true); }}
-                items={envs.map((e) => ({ id: e, label: e || 'none' }))} />
+            <Field label="Environment" className="sm:w-[200px]">
+              <EnvSelect value={environment} group={group} onChange={(v) => { setEnvironment(v); setEnvTouched(true); }} />
             </Field>
           </div>
           <div className="flex min-h-0 flex-1 flex-col gap-2">

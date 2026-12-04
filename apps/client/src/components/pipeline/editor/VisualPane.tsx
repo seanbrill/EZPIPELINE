@@ -20,6 +20,8 @@ import type { Parsed, Problem, StepView } from './model';
 import { deletePath, duplicateStep, moveStep, problemsIn, removable, removeStep, setRootField, setStepField } from './model';
 import { VariablePicker } from './VariablePicker';
 import { typeInto } from './YamlPane';
+import { useLive } from '../../../contexts/LiveContext';
+import { EnvSelect } from '../EnvSelect';
 
 export type Selection = number | 'settings';
 
@@ -150,7 +152,7 @@ export function VisualPane({ text, parsed, problems, readOnly, pipelineId, selec
       {/* The form */}
       <div className="min-h-0 overflow-y-auto px-6 py-5 max-md:border-t max-md:border-line">
         {selected === 'settings' || !steps[selected]
-          ? <SettingsForm text={text} parsed={parsed} readOnly={readOnly} onChange={onChange} />
+          ? <SettingsForm text={text} parsed={parsed} readOnly={readOnly} pipelineId={pipelineId} onChange={onChange} />
           : <StepForm key={selected} text={text} step={steps[selected]} total={steps.length} problems={problemsIn(steps[selected], problems)}
             readOnly={readOnly} pipelineId={pipelineId} onChange={onChange} onOpenYaml={onOpenYaml}
             onRemoved={() => onSelect(steps.length > 1 ? Math.max(0, (selected as number) - 1) : 'settings')}
@@ -176,8 +178,10 @@ function Label({ children, extra }: { children: ReactNode; extra?: ReactNode }) 
   );
 }
 
-function SettingsForm({ text, parsed, readOnly, onChange }: { text: string; parsed: Parsed; readOnly: boolean; onChange: (n: string | null) => void }) {
+function SettingsForm({ text, parsed, readOnly, pipelineId, onChange }: { text: string; parsed: Parsed; readOnly: boolean; pipelineId: string; onChange: (n: string | null) => void }) {
   const s = parsed.settings;
+  const { pipelines } = useLive();
+  const group = pipelines.find((p) => p.id === pipelineId)?.group;
   const set = (k: string, v: string | boolean) => onChange(setRootField(text, k, v));
   return (
     <div className="flex max-w-[640px] flex-col gap-4">
@@ -193,8 +197,8 @@ function SettingsForm({ text, parsed, readOnly, onChange }: { text: string; pars
         <Input value={s.description} disabled={readOnly} placeholder="What it does, in a sentence" onChange={(e) => set('description', e.target.value)} />
       </Field>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Environment" hint="prod, staging, dev, or any short word">
-          <Input mono value={s.environment} disabled={readOnly} placeholder="none" onChange={(e) => set('environment', e.target.value.replace(/\s/g, ''))} />
+        <Field label="Environment" hint="Its groups' first, then everywhere's. Admin › Environments has the list.">
+          <EnvSelect value={s.environment} group={group} disabled={readOnly} onChange={(v) => set('environment', v)} />
         </Field>
         <Field label="Version"><Input mono value={s.version} disabled={readOnly} placeholder="1.0.0" onChange={(e) => set('version', e.target.value)} /></Field>
       </div>

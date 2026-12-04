@@ -8,7 +8,7 @@ import type { KeyboardEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import Fuse from 'fuse.js';
-import { ArrowRight, Book, GitBranch, LayoutDashboard, Moon, Play, Plus, Search, Settings, Shield, Sun, Workflow, Activity, LogOut } from 'lucide-react';
+import { ArrowRight, Book, Cloud, GitBranch, Laptop, LayoutDashboard, Moon, Play, Plus, Search, Settings, Settings2, Shield, Sun, Workflow, Activity, LogOut } from 'lucide-react';
 import { useLive } from '../../contexts/LiveContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../contexts/ThemeContext';
@@ -17,6 +17,7 @@ import { cx } from '../ui/cx';
 import { RunStatusBadge, runState } from '../run/status';
 import { sortRuns } from './useRuns';
 import { useRunActions } from '../run/useRunActions';
+import { hasConnections, openConnections, switchConnection, useConnections } from '../../lib/connections';
 
 interface Item {
   id: string;
@@ -37,6 +38,8 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   const { isAdmin, logout } = useAuth();
   const { setTheme } = useTheme();
   const { run: runPipeline } = useRunActions();
+  const conns = useConnections();
+  const connList = conns?.list, connCurrent = conns?.current;
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
   const input = useRef<HTMLInputElement>(null);
@@ -101,8 +104,19 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
       { id: 'a:light', section: 'Actions', title: 'Theme: Light', icon: <Sun />, run: () => { setTheme('light'); onClose(); } },
       { id: 'a:logout', section: 'Actions', title: 'Sign out', icon: <LogOut />, run: () => { onClose(); logout(); } },
     );
+    // In the desktop app (2.1.0, f185): switch to another connection, or manage them.
+    if (hasConnections) {
+      for (const c of connList ?? []) {
+        if (c.id === connCurrent) continue;
+        out.push({ id: `k:${c.id}`, section: 'Actions', title: `Switch to ${c.label}`, hint: c.host, keywords: `connection server switch ${c.host ?? ''}`, icon: c.kind === 'local' ? <Laptop /> : <Cloud />, run: () => { onClose(); switchConnection(c.id); } });
+      }
+      out.push(
+        { id: 'k:add', section: 'Actions', title: 'Add a connection…', keywords: 'connection server sign in another', icon: <Plus />, run: () => { onClose(); openConnections(true); } },
+        { id: 'k:manage', section: 'Actions', title: 'Manage connections…', keywords: 'connection server switch rename launch remove', icon: <Settings2 />, run: () => { onClose(); openConnections(); } },
+      );
+    }
     return out;
-  }, [pipelines, history, isAdmin, nav, onClose, setTheme, logout, runPipeline]);
+  }, [pipelines, history, isAdmin, nav, onClose, setTheme, logout, runPipeline, connList, connCurrent]);
 
   const fuse = useMemo(() => new Fuse(items, { keys: [{ name: 'title', weight: 3 }, 'hint', 'keywords'], threshold: 0.38, ignoreLocation: true }), [items]);
 

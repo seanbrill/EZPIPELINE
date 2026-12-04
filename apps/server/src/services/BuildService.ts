@@ -1,3 +1,4 @@
+import { emitRunEvent } from "./runEvents.js";
 import type { Substep } from "./substeps.js";
 import { DatabaseService } from "./Database.js";
 import { Build } from "../types/other/index.js";
@@ -44,6 +45,9 @@ export function statusToWrite(updates: Record<string, any>): string | undefined 
     return undefined;
 }
 
+/** How a person started a run: in the app, with an API token, through an agent over MCP, or from the assistant's Run it. */
+export type TriggerVia = "app" | "api" | "mcp" | "assistant";
+
 export class BuildService {
     private static instance: BuildService;
     private db = DatabaseService.getInstance();
@@ -67,6 +71,7 @@ export class BuildService {
 
         const stmt = db.prepare("INSERT INTO builds (id, target, status, active_step, percentage, version, started_at, build_number, triggered_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
         stmt.run(id, target, 'running', 'Initializing', 0, version, new Date().toISOString(), nextBuildNumber, triggeredBy ?? null);
+        emitRunEvent({ id, status: 'running', prior: null });
         return id;
     }
 
@@ -145,6 +150,11 @@ export class BuildService {
         return JSON.stringify(timings);
     }
 
+    /** How a run was started, and the token's or agent's name (2.1.0). */
+    public setTrigger(id: string, via: TriggerVia, label?: string | null) {
+        this.db.getDb().prepare("UPDATE builds SET trigger_via = ?, trigger_label = ? WHERE id = ?").run(via, label ? String(label).slice(0, 80) : null, id);
+    }
+
     public updateBuild(id: string, updates: Partial<Build>) {
         const db = this.db.getDb();
 
@@ -177,9 +187,15 @@ export class BuildService {
 
         if (fields.length === 0) return;
 
+        // What it was, to say when it changes (phone alerts: services/runEvents.ts).
+        const prior = status !== undefined
+            ? (db.prepare("SELECT status FROM builds WHERE id = ?").get(id) as { status: string } | undefined)?.status ?? null
+            : null;
+
         values.push(id);
         const sql = `UPDATE builds SET ${fields.join(", ")} WHERE id = ?`;
-        db.prepare(sql).run(...values);
+        const changed = db.prepare(sql).run(...values).changes;
+        if (status !== undefined && changed > 0) emitRunEvent({ id, status, prior });
     }
 
     /**

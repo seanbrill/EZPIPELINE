@@ -4,10 +4,15 @@
 //   node scripts/launch.mjs --prod          the staged server (stage/server), as an installed app runs it
 //   node scripts/launch.mjs --prod --smoke  start, load the page, ask the server, print, exit
 //
-// Two ways to run, chosen at first launch and changed with EZPipeline › Change Server…:
+// Connections (2.1.0, f185): this computer and any servers, switched from the tag at the
+// top of the window (or Connections in the menu, ⌘1–⌘9). This computer's server keeps
+// running behind while another is shown, unless Manage connections says not to.
+// Each one is set up as one of two kinds, the first chosen at first launch:
 //   On this computer   the app starts its own server (server.mjs) on 127.0.0.1, with its
 //                      data in userData. Closing the window leaves it running in the menu
-//                      bar or tray, so schedules and watches still run.
+//                      bar or tray, so schedules and watches still run. Natively (the
+//                      server this app carries), or in a container (2.1.0, f183): the
+//                      release image on Docker or Podman, its data in a volume (engines.mjs).
 //   Connect to a server  the window shows an EZPipeline that runs elsewhere. The app is a
 //                      window onto it; quitting stops nothing there.
 
@@ -16,7 +21,11 @@ import { createWriteStream, mkdirSync, mkdtempSync, readFileSync, renameSync, wr
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createLocalServer } from "./server.mjs";
+import { hostOf, labelOf, launchTarget, normalize, toConfig, withoutServer, withServer } from "./connections.mjs";
+import { containerPlan, detectEngines, engineLabel, startHint } from "./engines.mjs";
+import { createLan, renderTrust } from "./lan.mjs";
+import { createMover } from "./move.mjs";
+import { createLocalServer, loginPath } from "./server.mjs";
 import { createTray } from "./tray.mjs";
 import { createUpdater } from "./update.mjs";
 
@@ -79,16 +88,24 @@ let origin = "";         // what the window shows: http://127.0.0.1:<port>, or t
 let win = null;
 let tray = null;
 let poll = null;
+let lan = null;          // phones on the Wi-Fi reaching the local server (lan.mjs), when Settings › Your phone asks
+let lanTried = 0;
 let quitting = false, quitWhenDone = null;
 
-const mode = () => (smoke ? "local" : config.mode);
-const where = () => (mode() === "local" ? "This computer" : (() => { try { return new URL(origin).host; } catch { return "a server"; } })());
+const conns = () => normalize(config);
+/** What the window shows: "local", a server's URL, or null (the first launch). */
+const showing = () => (smoke ? "local" : conns().current);
+const mode = () => (showing() === "local" ? "local" : showing() ? "remote" : null);
+const reports = new Map();   // url -> what that server's page last told the tray (waiting, running), for the tag
+/** On this computer: "native" (the server this app carries) or "container" (config.engine runs the image). */
+const runtime = () => (!smoke && config.runtime === "container" ? "container" : "native");
+const where = () => (showing() ? labelOf(conns(), showing()) : "This computer");
 
 const updater = createUpdater({ app, net, BrowserWindow }, {
   version: VERSION,
   quit: () => void reallyQuit(),
   busy: () => tray?.busy ?? 0,
-  onChange: (s) => { for (const w of BrowserWindow.getAllWindows()) w.webContents.send("ezp:update", s); tray?.refresh(); },
+  onChange: (s) => { for (const w of BrowserWindow.getAllWindows()) w.webContents.send("ezp:update", s); tray?.refresh(); void report(); },
 });
 
 /** Requests from a page the app trusts: its own pages, or the EZPipeline the window shows. */
@@ -132,6 +149,7 @@ async function openWindow(path) {
     win.on("focus", () => tray?.seen());
     win.on("closed", () => { win = null; });
     if (!origin) { await win.loadFile(join(UI, "first-run.html")); return; }
+    pageConnections = false;
     await win.loadURL(origin + (path ?? "/"));
   } else if (path && origin) {
     // In the page, without a reload: React Router listens for popstate.
@@ -148,10 +166,29 @@ async function openWindow(path) {
 // Running on this computer.
 function starting(step) { win?.webContents.send("ezp:starting", step); }
 
+/** The engine named, ready to run the image; or why not, in words. */
+async function containerFor(engine = config.engine) {
+  const engines = await detectEngines(await loginPath());
+  const e = engines.find((x) => x.engine === engine);
+  if (!e) throw Object.assign(new Error(`no ${engine} on this computer`), { say: `EZPipeline runs in a container on ${engineLabel(engine)}, which is not on this computer any more. Install it again, or choose to run natively.` });
+  if (!e.running) throw Object.assign(new Error(`${e.engine} is not running`), { say: `EZPipeline runs in a container on ${e.label}, which is not running. ${startHint(e)} Then try again.` });
+  return containerPlan({ engine: e.engine, bin: e.bin, socket: e.socket, userData, version: VERSION });
+}
+
 async function startLocal() {
   const fresh = !readConfig().started;
   starting({ step: "data" });
+  await launch({ runtime: runtime(), engine: config.engine });
+  if (fresh) saveConfig({ started: new Date().toISOString() });
+  starting({ step: "done" });
+}
+
+/** Starts the server on this computer, natively or in a container, and makes it the one the window and tray use. */
+async function launch({ runtime: how, engine }) {
+  const container = how === "container" ? await containerFor(engine) : null;
   server = createLocalServer({
+    container,
+    onPull: (p) => starting({ step: "image", ...p }),
     dir: packaged ? join(process.resourcesPath, "server") : join(here, "../stage/server"),
     dev: !prod,
     repo,
@@ -160,26 +197,96 @@ async function startLocal() {
     log,
     onState: (s, err) => {
       log(`server ${s}`);
+      if (s === "running") reported = "";   // a new server process knows nothing yet
       tray?.server(s === "running" ? "running" : s === "crashed" ? "stopped" : s);
       if (s === "starting") starting({ step: "server" });
       if (s === "crashed") void failed(err);
     },
   });
-  starting({ step: "database" });
+  if (!container) starting({ step: "database" });
+  await lan?.stop();
+  lan = lanFor(server);
   await server.start();
-  origin = server.origin;
-  if (fresh) saveConfig({ started: new Date().toISOString() });
-  starting({ step: "done" });
+  if (showing() === "local") origin = server.origin;
   // The tray asks the server every few seconds, with the token only this app has.
   clearInterval(poll);
   poll = setInterval(async () => {
     if (!server?.running) return;
     try {
-      const r = await fetch(`${origin}/api/desktop/state`, { headers: { "x-ezp-desktop-token": server.token }, signal: AbortSignal.timeout(4000) });
-      if (r.ok) tray?.set(await r.json());
+      const r = await fetch(`${server.origin}/api/desktop/state`, { headers: { "x-ezp-desktop-token": server.token }, signal: AbortSignal.timeout(4000) });
+      if (!r.ok) return;
+      const state = await r.json();
+      tray?.set(state);
+      follow(state.requests);
+      void report();
     } catch { /* restarting */ }
   }, 2500);
 }
+
+// ---------------------------------------------------------------------------
+// Phones (2.1.0, f186): what a page asked for, done here; and what only the app knows, told
+// to the server (POST /desktop/report), which shows it in Settings › Your phone and on a phone.
+const TRUST = (() => { try { return readFileSync(join(UI, "trust.html"), "utf8"); } catch { return "<!doctype html><p>EZPipeline</p><script>var EZP=/*EZP*/null</script>"; } })();
+
+function lanFor(s) {
+  return createLan({
+    target: () => Number(new URL(s.origin).port),
+    token: s.token,
+    tls: async (names) => {
+      const r = await fetch(`${s.origin}/api/desktop/tls`, { method: "POST", headers: { "x-ezp-desktop-token": s.token, "content-type": "application/json" }, body: JSON.stringify({ names }), signal: AbortSignal.timeout(20_000) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw Object.assign(new Error(j.error ?? `the server answered ${r.status}`), { say: j.error });
+      return j;
+    },
+    trustPage: (v) => renderTrust(TRUST, v),
+    portFile: join(userData, "lan-port"),
+    log,
+    onChange: () => void report(),
+  });
+}
+
+/** Asked for from a page (GET /desktop/state's requests): phones on the Wi-Fi, an update. */
+function follow(req) {
+  if (!req || !lan) return;
+  if (req.lan && !lan.running && Date.now() - lanTried > (lan.state.error ? 30_000 : 0)) {
+    lanTried = Date.now();
+    void lan.start();
+  } else if (!req.lan && (lan.running || lan.state.error)) {
+    void lan.stop();
+  }
+  if (req.update) {
+    log("update: asked for from a page");
+    if (updater.state.phase === "ready") updater.restart({ whenIdle: true });
+    else void updater.download({ restart: true });
+  }
+}
+
+let reported = "", reportedAt = 0;
+/** What changed, or once a minute: a server that restarted has forgotten. */
+async function report() {
+  const s = server;
+  if (!s?.running) return;
+  const body = JSON.stringify({ lan: lan ? lan.state : null, update: { ...updater.state, os: process.platform } });
+  if (body === reported && Date.now() - reportedAt < 60_000) return;
+  reported = body;
+  reportedAt = Date.now();
+  try {
+    const r = await fetch(`${s.origin}/api/desktop/report`, { method: "POST", headers: { "x-ezp-desktop-token": s.token, "content-type": "application/json" }, body, signal: AbortSignal.timeout(4000) });
+    if (!r.ok) reported = "";
+  } catch { reported = ""; }
+}
+
+// Moving between natively and a container (f184): Admin › Where it runs asks, the app does it.
+const mover = createMover({
+  userData, version: VERSION, log,
+  config: () => config,
+  saveConfig,
+  current: () => server,
+  stop: async () => { const s = server; clearInterval(poll); await lan?.stop(); await s?.stop(); if (server === s) server = null; },
+  start: ({ runtime: how, engine }) => launch({ runtime: how, engine }),
+  open: async (path) => { if (win && !win.isDestroyed() && origin) await win.loadURL(origin + path); },
+  onChange: (s) => { for (const w of BrowserWindow.getAllWindows()) w.webContents.send("ezp:move", s); },
+});
 
 /** Connect: is there an EZPipeline at this address? */
 async function probe(raw) {
@@ -199,6 +306,125 @@ async function probe(raw) {
     const cert = /CERT|SSL|certificate/i.test(String(e?.message ?? e) + String(e?.cause ?? ""));
     return { ok: false, message: cert ? `${at} answered, but its HTTPS certificate is not valid.` : `Nothing answered at ${at}. Check the address, and that this computer can reach it.` };
   }
+}
+
+// ---------------------------------------------------------------------------
+// Connections (f185): switching what the window shows.
+let pageConnections = false;   // the page shown draws the tag and Manage connections (2.1 and later)
+
+async function loadIn(url) {
+  if (!win || win.isDestroyed()) {
+    win = makeWindow();
+    win.on("focus", () => tray?.seen());
+    win.on("closed", () => { win = null; });
+  }
+  pageConnections = false;
+  await win.loadURL(url);
+  win.show();
+  win.focus();
+}
+
+async function stopLocal() {
+  const s = server;
+  clearInterval(poll);
+  server = null;
+  await s?.stop().catch(() => {});
+  tray?.server("stopped");
+}
+
+/** This computer's server, started behind a server the window shows (keepLocal). */
+function startBehind() {
+  if (server || !conns().local || !conns().keepLocal) return;
+  startLocal().catch((e) => { log(`this computer, behind: ${e?.stack ?? e}`); tray?.server("stopped"); });
+}
+
+/** Show a server: kept (with what its probe said, if it was probed), made current, at its sign-in if new. */
+async function showServer(p) {
+  const c0 = conns();
+  const isNew = !c0.servers.some((x) => x.url === p.origin);
+  const info = p.name !== undefined ? { name: p.name, version: p.version ?? null, lastSeen: new Date().toISOString() } : {};
+  const c = { ...withServer(c0, { url: p.origin, ...info }), current: p.origin };
+  saveConfig({ ...toConfig(c), choose: false });
+  origin = p.origin;
+  if (server && !c.keepLocal) await stopLocal();
+  if (!server) tray?.server("running");
+  appMenu();
+  await loadIn(origin + (isNew ? "/login" : "/"));
+}
+
+/** Switch what the window shows: "local" or a server's URL. Each stays signed in. */
+async function switchTo(id) {
+  const c = conns();
+  if (id === showing() && win && !win.isDestroyed()) return void openWindow();
+  if (id === "local") {
+    if (!c.local) return;
+    saveConfig(toConfig({ ...c, current: "local" }));
+    if (!server) {
+      if (win && !win.isDestroyed()) void win.loadFile(join(UI, "first-run.html"), { query: { view: "starting", ...(runtime() === "container" ? { engine: engineLabel(config.engine) } : {}) } });
+      try { await startLocal(); } catch (e) { await failed(e); return; }
+    }
+    origin = server.origin;
+    appMenu();
+    await loadIn(origin + "/");
+    return;
+  }
+  if (!c.servers.some((x) => x.url === id)) return;
+  await showServer({ origin: id });
+}
+
+/** What the tag lists (f185): each connection, whether it answers, what is going and waiting there. */
+async function connectionsView() {
+  const c = conns();
+  const ask = async (url) => {
+    try {
+      const r = await net.fetch(`${url}/api/instance`, { signal: AbortSignal.timeout(2500), headers: { accept: "application/json" } });
+      const j = r.ok ? await r.json() : null;
+      return j && (j.app === "ezpipeline" || typeof j.name === "string") ? j : null;
+    } catch { return null; }
+  };
+  const servers = await Promise.all(c.servers.map(async (s) => {
+    const j = await ask(s.url);
+    // A server elsewhere says what runs and waits only while it is shown: kept a while after.
+    const rep0 = reports.get(s.url);
+    const rep = rep0 && (s.url === showing() || Date.now() - rep0.at < 15 * 60_000) ? rep0 : null;
+    return {
+      id: s.url, kind: "remote", label: labelOf(c, s.url), host: hostOf(s.url), url: s.url, renamed: !!s.label,
+      reachable: !!j, name: j?.name ?? s.name ?? null, version: j?.version ?? s.version ?? null,
+      lastSeen: j ? new Date().toISOString() : s.lastSeen ?? null, running: rep?.running ?? null, waiting: rep?.waiting ?? null, reportedAt: rep?.at ?? null,
+    };
+  }));
+  const seen = servers.filter((v) => v.reachable);
+  if (seen.length) {
+    let next = conns();
+    for (const v of seen) next = withServer(next, { url: v.url, name: v.name, version: v.version, lastSeen: v.lastSeen });
+    saveConfig(toConfig(next));
+  }
+  let local = null;
+  if (c.local) {
+    let pipelines = null;
+    if (server?.running) {
+      try {
+        const r = await fetch(`${server.origin}/api/desktop/inventory`, { headers: { "x-ezp-desktop-token": server.token }, signal: AbortSignal.timeout(2500) });
+        if (r.ok) pipelines = (await r.json()).pipelines;
+      } catch { /* starting */ }
+    }
+    local = {
+      id: "local", kind: "local", label: "This computer", how: runtime() === "container" ? `In a container on ${engineLabel(config.engine)}` : "Natively",
+      reachable: !!server?.running, running: server ? tray?.state.running.length ?? 0 : null, waiting: server ? tray?.state.waiting.length ?? 0 : null, pipelines,
+    };
+  }
+  const byId = new Map([local, ...servers].filter(Boolean).map((x) => [x.id, x]));
+  return { current: showing(), launch: launchTarget(c), launchChosen: c.launch, keepLocal: c.keepLocal, list: c.order.map((id) => byId.get(id)).filter(Boolean) };
+}
+
+/** Connections ▸ Manage / Add from the menu: the page's own, or the first-launch page for an older one. */
+function openManage(add = false) {
+  if (win && !win.isDestroyed() && pageConnections) { win.webContents.send("ezp:connections-open", { add }); win.show(); win.focus(); return; }
+  void (async () => {
+    if (!win || win.isDestroyed()) { win = makeWindow({ width: 1040, height: 700 }); win.on("closed", () => { win = null; }); }
+    await win.loadFile(join(UI, "first-run.html"), { query: { view: "add" } });
+    win.show();
+  })();
 }
 
 async function failed(e) {
@@ -222,12 +448,13 @@ async function changeServer(skipAsk = false) {
     const local = mode() === "local";
     const { response } = await dialog.showMessageBox(win ?? undefined, {
       type: "question", message: "Change where EZPipeline runs?",
-      detail: local ? "The server on this computer stops. Its pipelines and history stay in its data folder, and come back if you choose this computer again." : `This window stops showing ${where()}. Nothing on that server changes.`,
+      detail: local ? `The server on this computer stops. Its pipelines and history stay in its ${runtime() === "container" ? `${engineLabel(config.engine)} volume` : "data folder"}, and come back if you choose this computer again.` : `This window stops showing ${where()}. Nothing on that server changes.`,
       buttons: ["Change…", "Cancel"], defaultId: 0, cancelId: 1, noLink: true,
     });
     if (response !== 0) return;
   }
-  saveConfig({ mode: null, url: null });
+  // The next launch asks again (first-run.html); the connections stay.
+  saveConfig({ choose: true });
   app.relaunch();
   await reallyQuit(0);
 }
@@ -240,6 +467,7 @@ async function reallyQuit(code = 0) {
   clearInterval(poll);
   clearInterval(quitWhenDone);
   tray?.destroy();
+  await lan?.stop().catch(() => {});
   await server?.stop().catch(() => {});
   updater.finish();
   // A smoke run's data was made for it, in the system's temp folder.
@@ -251,7 +479,12 @@ app.on("before-quit", (e) => {
   if (quitting) return;
   e.preventDefault();
   void (async () => {
-    const busy = mode() === "local" ? (tray?.busy ?? 0) : 0;
+    // Half moved is the one state this app cannot put right on the next launch.
+    if (mover.state.phase === "moving") {
+      await dialog.showMessageBox(win ?? undefined, { type: "warning", message: "EZPipeline is moving", detail: "Quit once the move in Admin › Where it runs is done: it takes about a minute, and quitting in the middle could leave it half moved.", buttons: ["OK"], noLink: true });
+      return;
+    }
+    const busy = server ? (tray?.busy ?? 0) : 0;
     if (busy && !smoke) {
       const r = tray.state.running[0];
       const { response } = await dialog.showMessageBox(win ?? undefined, {
@@ -275,7 +508,7 @@ app.on("before-quit", (e) => {
 // elsewhere, a Mac keeps the app in the Dock and other systems quit.
 app.on("window-all-closed", () => {
   if (quitting || smoke) return;
-  if (mode() === "local" && origin) {
+  if (server) {
     if (!config.toldTray && Notification.isSupported()) {
       saveConfig({ toldTray: true });
       new Notification({ title: "EZPipeline is still running", body: `Schedules and auto deploys keep going. It is in the ${mac ? "menu bar" : "tray"}; Quit is there.` }).show();
@@ -290,33 +523,58 @@ app.on("activate", () => void openWindow());
 // What the pages may ask (preload.cjs).
 ipcMain.handle("ezp:info", (e) => {
   if (!trusted(e)) return null;
+  const c = server?.container;
   return {
     version: VERSION, electron: process.versions.electron, node: process.versions.node, platform: process.platform,
-    mode: mode() ?? null, where: where(), server: mode() === "local" ? (origin ? origin.replace("http://", "") : null) : origin || null,
+    mode: mode() ?? null, where: where(), server: mode() === "local" ? (server ? server.origin.replace("http://", "") : null) : origin || null,
     dataDir: server?.dataDir ?? null, logsDir: server?.logsDir ?? null, instance: tray?.state.instance ?? null, update: updater.state,
+    runtime: mode() === "local" ? runtime() : null,
+    container: c ? { engine: c.engine, label: c.label, image: c.image, name: c.name, volume: c.data } : null,
   };
 });
 ipcMain.handle("ezp:probe", (e, url) => (trusted(e) ? probe(url) : null));
+/** Admin › Where it runs (f183): how this computer runs it, the copies kept here, and a move under way. */
+ipcMain.handle("ezp:where", (e) => {
+  if (!trusted(e) || mode() !== "local") return null;
+  const c = server?.container;
+  return {
+    runtime: runtime(), engine: c?.engine ?? null, label: c?.label ?? null, image: c?.image ?? null, volume: c?.data ?? null,
+    dataDir: server?.dataDir ?? null, address: origin ? origin.replace("http://", "") : null, version: VERSION,
+    kept: config.kept ?? [], move: mover.state,
+  };
+});
+ipcMain.handle("ezp:move", (e, what, arg) => {
+  if (!trusted(e) || mode() !== "local") return null;
+  if (what === "start") { void mover.start(arg); return mover.state; }
+  if (what === "check-image") return mover.checkImage(String(arg));
+  if (what === "delete-kept") return mover.deleteKept(String(arg));
+  if (what === "clear") mover.clear();
+  return mover.state;
+});
+/** Docker and Podman on this computer, for the first launch and Admin › Where it runs. */
+ipcMain.handle("ezp:engines", async (e) => (trusted(e) ? (await detectEngines(await loginPath())).map(({ engine, label, version, running, note }) => ({ engine, label, version, running, note })) : null));
 ipcMain.handle("ezp:choose", async (e, choice) => {
-  if (!trusted(e) || !e.senderFrame.url.startsWith(UI_URL) || mode()) return { ok: false };
+  if (!trusted(e) || !e.senderFrame.url.startsWith(UI_URL)) return { ok: false };
+  saveConfig({ choose: false });
   if (choice?.mode === "remote") {
     const p = await probe(choice.url);
     if (!p.ok) return p;
-    saveConfig({ mode: "remote", url: p.origin });
-    origin = p.origin;
     tray.start();
-    appMenu();
-    tray?.server("running");
-    await win.loadURL(origin + "/login");
+    await showServer(p);
     return { ok: true };
   }
-  saveConfig({ mode: "local" });
+  const inContainer = choice?.runtime === "container" && ["docker", "podman"].includes(choice?.engine);
+  const before = { ...config };
+  // A server already running here keeps its runtime: choosing this computer again opens it.
+  if (!server) saveConfig({ runtime: inContainer ? "container" : "native", engine: inContainer ? choice.engine : null });
+  saveConfig(toConfig({ ...normalize({ ...config, local: true }), current: "local" }));
   tray.start();
   try {
-    await startLocal();
+    if (!server) await startLocal();
+    origin = server.origin;
     appMenu();
   } catch (err) {
-    saveConfig({ mode: null });
+    saveConfig({ ...toConfig(normalize(before)), runtime: before.runtime ?? null, engine: before.engine ?? null, local: before.local });
     await failed(err);
     return { ok: false };
   }
@@ -325,8 +583,10 @@ ipcMain.handle("ezp:choose", async (e, choice) => {
 });
 ipcMain.handle("ezp:update", async (e, what) => {
   if (!trusted(e)) return null;
-  if (what === "check") return updater.check();
+  if (what === "check") return updater.check({ manual: true });
   if (what === "download") void updater.download();
+  // Update: one press downloads, checks and restarts once no run is going (design f182).
+  if (what === "update") void updater.download({ restart: true });
   if (what === "cancel") updater.cancel();
   if (what === "restart") updater.restart();
   if (what === "restart-idle") updater.restart({ whenIdle: true });
@@ -337,10 +597,58 @@ ipcMain.on("ezp:state", (e, s) => {
   // Only the page of a server elsewhere reports; on this computer the server is asked directly.
   if (!trusted(e) || mode() !== "remote" || !s || typeof s !== "object") return;
   const list = (v) => (Array.isArray(v) ? v.slice(0, 20).map((r) => ({ id: String(r.id ?? ""), pipeline: String(r.pipeline ?? "").slice(0, 120), number: Number(r.number) || 0, step: r.step ? String(r.step).slice(0, 120) : null, percent: Math.max(0, Math.min(100, Number(r.percent) || 0)), endedAt: r.endedAt ? String(r.endedAt) : null })) : []);
+  reports.set(origin, { running: list(s.running).length, waiting: list(s.waiting).length, at: Date.now() });
+  // While this computer's server runs behind, the menu bar shows its runs.
+  if (server) return;
   tray?.set({ instance: typeof s.instance === "string" ? s.instance.slice(0, 80) : undefined, running: list(s.running), waiting: list(s.waiting), failed: list(s.failed) });
 });
 ipcMain.handle("ezp:change-server", (e) => (trusted(e) ? changeServer() : null));
-ipcMain.handle("ezp:show-data", (e) => (trusted(e) && server ? shell.openPath(server.dataDir) : null));
+ipcMain.handle("ezp:connections", async (e, what, arg) => {
+  if (!trusted(e)) return null;
+  const c = conns();
+  if (what === "list") { pageConnections = true; return connectionsView(); }
+  if (what === "switch") { void switchTo(String(arg)); return { ok: true }; }
+  if (what === "probe") return probe(String(arg ?? ""));
+  if (what === "add") {
+    const p = await probe(String(arg ?? ""));
+    if (!p.ok) return p;
+    void showServer(p);
+    return p;
+  }
+  // The self-host wizard's new server (f185): kept, not shown; it is EZPipeline before it is kept.
+  if (what === "remember") {
+    const p = await probe(String(arg ?? ""));
+    if (p.ok) saveConfig(toConfig(withServer(conns(), { url: p.origin, name: p.name, version: p.version ?? null, lastSeen: new Date().toISOString() })));
+  }
+  if (what === "rename" && arg && typeof arg.id === "string") {
+    const label = String(arg.label ?? "").trim().slice(0, 60);
+    saveConfig(toConfig({ ...c, servers: c.servers.map((x) => (x.url === arg.id ? { ...x, label: label || undefined } : x)) }));
+  }
+  if (what === "launch") {
+    const id = String(arg ?? "last");
+    if (id === "last" || id === "local" ? (id !== "local" || c.local) : c.servers.some((x) => x.url === id)) saveConfig({ launch: id });
+  }
+  if (what === "order" && Array.isArray(arg) && arg.length === c.order.length && c.order.every((id) => arg.includes(id))) saveConfig({ order: arg.map(String) });
+  if (what === "keep-local") {
+    saveConfig({ keepLocal: !!arg });
+    if (!arg && server && showing() !== "local") await stopLocal();
+    if (arg) startBehind();
+  }
+  if (what === "remove" && typeof arg === "string" && arg !== "local" && c.servers.some((x) => x.url === arg)) {
+    // Forgets its sign-in here; nothing changes on the server.
+    await session.defaultSession.clearStorageData({ origin: arg }).catch(() => {});
+    reports.delete(arg);
+    const next = withoutServer(c, arg);
+    saveConfig(toConfig(next));
+    if (showing() === null || c.current === arg) {
+      if (next.current) void switchTo(next.current);
+      else { origin = ""; void openManage(true); }
+    }
+  }
+  appMenu();
+  return connectionsView();
+});
+ipcMain.handle("ezp:show-data", (e) => (trusted(e) && server?.dataDir ? shell.openPath(server.dataDir) : null));
 ipcMain.handle("ezp:show-log", (e) => (trusted(e) && logFile ? shell.showItemInFolder(logFile) : null));
 ipcMain.handle("ezp:open-external", (e, url) => (trusted(e) && /^https:\/\//.test(String(url)) ? shell.openExternal(String(url)) : null));
 
@@ -357,25 +665,33 @@ function appMenu() {
   const sep = { type: "separator" };
   const go = (path) => () => void openWindow(path);
   const updates = { label: "Check for Updates…", click: () => void checkNow() };
+  const c = conns();
+  const connections = { label: "Connections", submenu: [
+    ...c.order.map((id, i) => ({ label: labelOf(c, id), type: "checkbox", checked: id === showing(), accelerator: i < 9 ? `CmdOrCtrl+${i + 1}` : undefined, click: () => void switchTo(id) })),
+    ...(c.order.length ? [sep] : []),
+    { label: "Add a Connection…", click: () => openManage(true) },
+    { label: "Manage Connections…", click: () => openManage(false) },
+  ] };
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(mac ? [{ label: "EZPipeline", submenu: [
       { label: "About EZPipeline", click: openAbout }, updates, sep,
       { label: "Settings…", accelerator: "Cmd+,", click: go("/settings") },
-      { label: "Change Server…", click: () => void changeServer() }, sep,
+      { label: "Manage Connections…", click: () => openManage(false) }, sep,
       { role: "services" }, sep, { role: "hide" }, { role: "hideOthers" }, { role: "unhide" }, sep, { role: "quit" },
     ] }] : []),
     { label: "File", submenu: [
       { label: "Open EZPipeline", accelerator: "CmdOrCtrl+O", click: go() },
       { label: "Run a Pipeline…", accelerator: "CmdOrCtrl+R", click: go("/pipelines") },
       { label: "Import a Bundle…", click: go("/import") }, sep,
-      ...(mac ? [{ role: "close" }] : [{ label: "Settings", click: go("/settings") }, { label: "Change Server…", click: () => void changeServer() }, sep, { role: "quit" }]),
+      ...(mac ? [{ role: "close" }] : [{ label: "Settings", click: go("/settings") }, { label: "Manage Connections…", click: () => openManage(false) }, sep, { role: "quit" }]),
     ] },
     { role: "editMenu" },
+    connections,
     { label: "View", submenu: [{ role: "reload" }, ...(prod ? [] : [{ role: "toggleDevTools" }]), sep, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, sep, { role: "togglefullscreen" }] },
     { role: "windowMenu" },
     { role: "help", submenu: [
       { label: "Documentation", click: go("/docs") },
-      ...(server ? [{ label: "Show Data Folder", click: () => void shell.openPath(server.dataDir) }] : []),
+      ...(server?.dataDir ? [{ label: "Show Data Folder", click: () => void shell.openPath(server.dataDir) }] : []),
       ...(logFile ? [{ label: "Show the Log", click: () => shell.showItemInFolder(logFile) }] : []),
       { label: "EZPipeline on GitHub", click: () => void shell.openExternal("https://github.com/seanbrill/EZPIPELINE") },
       ...(mac ? [] : [sep, updates, { label: "About EZPipeline", click: openAbout }]),
@@ -385,9 +701,9 @@ function appMenu() {
 
 /** Check for Updates… from a menu: every outcome gets an answer. */
 async function checkNow() {
-  const s = await updater.check();
-  if (s.phase === "available" || s.phase === "ready") { await openWindow(); return; }
-  const msg = s.phase === "current" ? { type: "info", message: "EZPipeline is up to date.", detail: `You have ${s.current}, the newest version.` }
+  const s = await updater.check({ manual: true });
+  if (["available", "downloading", "ready"].includes(s.phase)) { await openWindow(); return; }
+  const msg = s.phase === "current" || s.phase === "updated" ? { type: "info", message: "EZPipeline is up to date.", detail: `You have ${s.current}, the newest version.` }
     : { type: s.phase === "failed" ? "warning" : "info", message: s.version ? `EZPipeline ${s.version} is out.` : "EZPipeline could not check for updates.", detail: `${s.message ?? ""}`, page: s.page };
   const { response } = await dialog.showMessageBox(win ?? undefined, { ...msg, buttons: msg.page ? ["Open the Downloads Page", "Close"] : ["OK"], defaultId: 0, noLink: true });
   if (msg.page && response === 0) void shell.openExternal(msg.page);
@@ -417,8 +733,10 @@ app.whenReady().then(async () => {
   });
 
   try {
-    if (!mode()) {
-      // First launch (f149): the page asks, and ezp:choose does the rest.
+    const c = conns();
+    const target = smoke ? "local" : config.choose ? null : launchTarget(c);
+    if (!target) {
+      // First launch (f149, f183), or Change Server…: the page asks, and ezp:choose does the rest.
       appMenu();
       win = makeWindow({ width: 1040, height: 700 });
       win.on("closed", () => { win = null; });
@@ -426,17 +744,20 @@ app.whenReady().then(async () => {
       return;
     }
     if (!smoke) tray.start();
-    if (mode() === "remote") {
-      origin = config.url;
+    if (!smoke && target !== showing()) saveConfig(toConfig({ ...c, current: target }));
+    if (target !== "local") {
+      origin = target;
       appMenu();
       await openWindow("/");
+      // This computer keeps running behind, so its schedules and auto deploys go on.
+      startBehind();
     } else {
       // The window first, saying it is starting (f150), then the server.
       if (!smoke) {
         win = makeWindow({ width: 1360, height: 860 });
         win.on("focus", () => tray?.seen());
         win.on("closed", () => { win = null; });
-        void win.loadFile(join(UI, "first-run.html"), { query: { view: "starting" } });
+        void win.loadFile(join(UI, "first-run.html"), { query: { view: "starting", ...(runtime() === "container" ? { engine: engineLabel(config.engine) } : {}) } });
       }
       await startLocal();
       appMenu();

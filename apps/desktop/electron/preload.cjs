@@ -16,6 +16,35 @@ contextBridge.exposeInMainWorld("ezpDesktop", {
 
   // First launch.
   probe: (url) => ipcRenderer.invoke("ezp:probe", url),
+  /** Docker and Podman here: [{ engine, label, version, running, note }] */
+  engines: () => ipcRenderer.invoke("ezp:engines"),
+
+  // Connections (2.1.0, f185): the tag at the top, switching, Manage connections.
+  connections: {
+    list: () => ipcRenderer.invoke("ezp:connections", "list"),
+    switchTo: (id) => ipcRenderer.invoke("ezp:connections", "switch", id),
+    probe: (url) => ipcRenderer.invoke("ezp:connections", "probe", url),
+    add: (url) => ipcRenderer.invoke("ezp:connections", "add", url),
+    remember: (url) => ipcRenderer.invoke("ezp:connections", "remember", url),
+    rename: (id, label) => ipcRenderer.invoke("ezp:connections", "rename", { id, label }),
+    launch: (id) => ipcRenderer.invoke("ezp:connections", "launch", id),
+    order: (ids) => ipcRenderer.invoke("ezp:connections", "order", ids),
+    keepLocal: (on) => ipcRenderer.invoke("ezp:connections", "keep-local", on),
+    remove: (id) => ipcRenderer.invoke("ezp:connections", "remove", id),
+    /** Connections ▸ Manage / Add in the app's menu. */
+    onOpen: (cb) => on("ezp:connections-open", cb),
+  },
+
+  // Admin › Where it runs (2.1.0): how this computer runs it, and moving it.
+  where: () => ipcRenderer.invoke("ezp:where"),
+  move: {
+    start: (opts) => ipcRenderer.invoke("ezp:move", "start", opts),
+    state: () => ipcRenderer.invoke("ezp:move", "state"),
+    checkImage: (engine) => ipcRenderer.invoke("ezp:move", "check-image", engine),
+    deleteKept: (runtime) => ipcRenderer.invoke("ezp:move", "delete-kept", runtime),
+    clear: () => ipcRenderer.invoke("ezp:move", "clear"),
+    onChange: (cb) => on("ezp:move", cb),
+  },
   choose: (choice) => ipcRenderer.invoke("ezp:choose", choice),
   onStarting: (cb) => on("ezp:starting", cb),
 
@@ -24,6 +53,8 @@ contextBridge.exposeInMainWorld("ezpDesktop", {
     state: () => ipcRenderer.invoke("ezp:update", "state"),
     check: () => ipcRenderer.invoke("ezp:update", "check"),
     download: () => ipcRenderer.invoke("ezp:update", "download"),
+    // Update: download, check, and restart once no run is going.
+    install: () => ipcRenderer.invoke("ezp:update", "update"),
     cancel: () => ipcRenderer.invoke("ezp:update", "cancel"),
     restart: (whenIdle) => ipcRenderer.invoke("ezp:update", whenIdle ? "restart-idle" : "restart"),
     dismiss: () => ipcRenderer.invoke("ezp:update", "dismiss"),

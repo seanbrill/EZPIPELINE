@@ -44,7 +44,11 @@ import setupRouter from "./setup.js";
 import meRouter from "./me.js";
 import bundleRouter from "./bundle.js";
 import desktopRouter from "./desktop.js";
+import phoneRouter from "./phone.js";
+import { clientIp } from "../services/phone/desktopLink.js";
 import selfhostRouter from "./selfhost.js";
+import environmentsRouter from "./environments.js";
+import { dropScope, moveScope } from "../services/environments.js";
 import { safeEnvironment, safeName, TEMPLATES, withEnvironment, writeSetup } from "../services/setup.js";
 import { DATA_DIR, PORT, PUBLIC_DIR, EMAIL_CONFIG, PIPELINES_DIR, AUTH_CONFIG } from "../config/index.js";
 
@@ -372,7 +376,9 @@ const sameCode = (a: unknown, b: unknown) => {
 router.use(setupRouter);
 router.use(bundleRouter);
 router.use(desktopRouter);
+router.use(phoneRouter);
 router.use(selfhostRouter);
+router.use(environmentsRouter);
 router.use(meRouter);
 router.use(mcpRouter); // POST /mcp: authenticates itself with a personal API token
 
@@ -482,7 +488,8 @@ router.post("/login", async (req, res) => {
         const user = (db.prepare("SELECT * FROM users WHERE username = ?").get(who)
             ?? (who.includes("@") ? db.prepare("SELECT * FROM users WHERE lower(email) = lower(?)").get(who) : undefined)) as any;
 
-        const address = req.ip ?? "unknown";
+        // A phone on the Wi-Fi is counted as itself, not as this computer (services/phone/desktopLink.ts).
+        const address = clientIp(req);
         const wait = loginLimiter.wait(who, address);
         if (wait) {
             res.setHeader("Retry-After", String(wait));
@@ -1174,6 +1181,7 @@ router.post("/run-pipeline", authenticateToken, (req, res) => {
       // The person, not the word "manual". Every row said manual before,
       // including the ones nobody started.
       triggeredBy: user?.username ? String(user.username) : 'manual',
+      ...triggerOfRequest(req),
       fromStep,
     }).catch(e => {
         Logger.getInstance().error(`Pipeline run failed for ${pipelineTarget}`, e);
@@ -1184,6 +1192,22 @@ router.post("/run-pipeline", authenticateToken, (req, res) => {
         buildId: build.id
     });
 });
+
+/**
+ * How a person started a run (2.1.0, f181). A token's request is an API call,
+ * or an agent's when it came through this server's MCP endpoint (its loopback
+ * says so); in the app, the assistant's Run it says so in the body. Only a
+ * label for the Runs list: what may run is decided by the person's rights.
+ */
+function triggerOfRequest(req: Request): { triggerVia: "app" | "api" | "mcp" | "assistant"; triggerLabel?: string | null } {
+    const tok = (req as any).user?.viaToken as { id: number } | undefined;
+    if (tok) {
+        let name: string | null = null;
+        try { name = (DatabaseService.getInstance().getDb().prepare("SELECT name FROM api_tokens WHERE id = ?").get(tok.id) as { name?: string } | undefined)?.name ?? null; } catch { /* unnamed */ }
+        return { triggerVia: String(req.headers["x-ezp-via"] ?? "").toLowerCase() === "mcp" ? "mcp" : "api", triggerLabel: name };
+    }
+    return { triggerVia: req.body?.via === "assistant" ? "assistant" : "app" };
+}
 
 // Config Management Routes
 router.get("/config/files", authenticateToken, (req, res) => {
@@ -1531,6 +1555,7 @@ router.post("/config/delete-folder", authenticateToken, (req, res) => {
             }
         }
         configController.deleteFolder(type, path);
+        if (type === 'yaml') dropScope(String(path ?? '').split('/').filter(Boolean).join('/'));
         EZPipelineController.instance.refreshTargets();
         res.json({ message: "Folder deleted successfully" });
     } catch (e: any) {
@@ -1710,6 +1735,7 @@ router.post("/config/rename-folder", authenticateToken, (req, res) => {
                 `UPDATE ${table} SET group_path = ? || substr(group_path, ?) WHERE group_path = ? OR substr(group_path, 1, ?) = ?`,
             ).run(to, from.length + 1, from, from.length + 1, `${from}/`);
             db.transaction(() => { move("git_credentials"); move("git_watches"); })();
+            if (type === "yaml") moveScope(from, to);
         }
         EZPipelineController.instance.refreshTargets();
         res.json({ message: "Folder renamed successfully" });
