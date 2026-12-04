@@ -1,17 +1,19 @@
 /**
  * The v2 app shell (design sheet f3; phone f118, f130).
  *
- * Desktop: a 240px black sidebar (logo, ⌘K, the four places, then Settings,
- * Admin and the account) that collapses to a 64px rail. Groups are not in it:
- * they live on Pipelines, where they are defined and configured (R3, f158); a 56px top bar with breadcrumbs, the bell and the page's one
- * primary action; and, when it is open, the assistant docked on the right (R9,
- * f165), ⌘J. Phone: an app bar, a tab bar (Overview, Pipelines, Runs,
- * More) and sheets instead of popovers.
+ * Desktop: a 240px black sidebar (logo, ⌘K, the three places, what you
+ * starred, then Settings, Admin and the account) that collapses to a 64px
+ * rail. Groups live on Pipelines, where they are defined and configured (R3,
+ * f158); the ones you star are listed here (Phase 14, f168). A 56px top bar
+ * with breadcrumbs, the bell and the page's one primary action; and, when it
+ * is open, the assistant docked on the right (R9, f165), ⌘J. Phone: an app
+ * bar, a tab bar (Dashboard, Pipelines, Docs, More) and sheets instead of
+ * popovers.
  */
 import { useCallback, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { Activity, Book, ChevronsLeft, ChevronsRight, LayoutDashboard, LogOut, Menu as MenuIcon, MoreHorizontal, Search, Settings, Shield, Workflow, WifiOff } from 'lucide-react';
+import { Book, ChevronsLeft, ChevronsRight, FolderOpen, LayoutDashboard, LogOut, Menu as MenuIcon, MoreHorizontal, Search, Settings, Shield, Star, Workflow, WifiOff } from 'lucide-react';
 import appVersion from 'virtual:app-version';
 import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../contexts/ThemeContext';
@@ -32,6 +34,9 @@ import { CommandPalette } from './CommandPalette';
 import { NotificationBell } from './Notifications';
 import { ChromeProvider, useChrome } from './chrome';
 import { useRunsSummary } from './useRuns';
+import { useStarred } from '../../hooks/useStarred';
+import { runDot, runState } from '../run/status';
+import type { RunState } from '../run/status';
 
 function SideLink({ to, icon, label, count, rail, end, live, also }: { to: string; icon: ReactNode; label: string; count?: ReactNode; rail: boolean; end?: boolean; live?: boolean; also?: boolean }) {
   // Where you are is green (R1, f156): a tint and a 2px bar, not 2.0.0's gray.
@@ -51,6 +56,67 @@ function SideLink({ to, icon, label, count, rail, end, live, also }: { to: strin
   );
 }
 
+/** The worst state among some runs: failed, then waiting, then running, then fine. */
+function worst(states: (RunState | null)[]): RunState | null {
+  const rank = (x: RunState | null) => (x === 'failed' ? 4 : x === 'approval' ? 3 : x === 'running' || x === 'starting' ? 2 : x ? 1 : 0);
+  return states.reduce<RunState | null>((a, b) => (rank(b) > rank(a) ? b : a), null);
+}
+
+/** What you starred (f168): groups and pipelines, where the groups used to be. */
+function Starred({ rail }: { rail: boolean }) {
+  const { stars } = useStarred();
+  const { pipelines } = useLive();
+  const { lastByPipeline } = useRunsSummary();
+  const { pathname, search } = useLocation();
+  const here = pathname + search;
+  const stateOf = (id: string) => { const r = lastByPipeline.get(id); return r ? runState(r) : null; };
+  const items = stars.flatMap((s) => {
+    if (s.kind === 'pipeline') {
+      const p = pipelines.find((x) => x.id === s.id);
+      if (!p) return [];
+      return [{ key: `p:${s.id}`, to: `/pipelines/${encodeURIComponent(p.id)}`, label: p.appName, sub: p.group ?? '', icon: <Workflow />, state: stateOf(p.id) }];
+    }
+    const inside = pipelines.filter((p) => (p.group ?? '') === s.id || (p.group ?? '').startsWith(`${s.id}/`));
+    if (!inside.length && !pipelines.some((p) => (p.group ?? '').startsWith(s.id))) {
+      // A group with no pipeline yet still shows; a deleted one would 404 on Pipelines, which says so.
+    }
+    return [{ key: `g:${s.id}`, to: `/pipelines?group=${encodeURIComponent(s.id)}`, label: s.id.split('/').pop() ?? s.id, sub: s.id.includes('/') ? s.id.split('/').slice(0, -1).join(' / ') : '', icon: <FolderOpen />, state: worst(inside.map((p) => stateOf(p.id))) }];
+  });
+  if (rail) {
+    return items.length ? (
+      <div className="mt-3 flex flex-col gap-0.5 border-t border-chrome-line px-2 pt-3" aria-label="Starred">
+        {items.map((i) => (
+          <Link key={i.key} to={i.to} title={i.label} className={cx('relative flex h-9 items-center justify-center rounded-ctl text-fg-3 hover:bg-[color-mix(in_srgb,var(--fg)_6%,transparent)] hover:text-fg [&>svg]:size-4', here === i.to && 'bg-primary-soft text-fg')}>
+            {i.icon}<span className={cx('absolute right-2.5 top-2 size-1.5 rounded-full', runDot(i.state))} />
+          </Link>
+        ))}
+      </div>
+    ) : null;
+  }
+  return (
+    <div className="mt-5 flex min-h-0 flex-col px-3">
+      <h2 className="mb-1 flex items-center gap-1.5 px-2.5 font-mono text-[10.5px] font-medium uppercase tracking-[0.1em] text-fg-3"><Star className="size-3" />Starred</h2>
+      {items.length === 0 ? (
+        <p className="px-2.5 py-1 text-[12px] leading-relaxed text-fg-3">Star a group or a pipeline (☆ or ⋯ › Star) to keep it here.</p>
+      ) : (
+        <ul className="-mr-1 flex min-h-0 flex-col gap-0.5 overflow-y-auto pr-1">
+          {items.map((i) => (
+            <li key={i.key}>
+              <Link to={i.to} title={i.sub ? `${i.sub} / ${i.label}` : i.label}
+                className={cx('flex h-8 items-center gap-2.5 rounded-ctl px-2.5 text-[13px] transition-colors [&>svg]:size-[15px] [&>svg]:shrink-0',
+                  here === i.to ? 'bg-primary-soft text-fg [&>svg]:text-primary-hi' : 'text-fg-2 hover:bg-[color-mix(in_srgb,var(--fg)_6%,transparent)] hover:text-fg [&>svg]:text-fg-3')}>
+                {i.icon}
+                <span className="min-w-0 flex-1 truncate">{i.label}</span>
+                <span className={cx('size-2 shrink-0 rounded-full', runDot(i.state))} aria-label={i.state ?? 'never run'} />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function Sidebar({ rail, onToggle, onSearch }: { rail: boolean; onToggle: () => void; onSearch: () => void }) {
   const { user, isAdmin, logout } = useAuth();
   const { theme, setTheme } = useTheme();
@@ -60,8 +126,8 @@ function Sidebar({ rail, onToggle, onSearch }: { rail: boolean; onToggle: () => 
   const { pathname } = useLocation();
   return (
     <aside className={cx('flex h-full shrink-0 flex-col border-r border-chrome-line bg-chrome transition-[width] duration-[var(--dur-base)]', rail ? 'w-16' : 'w-[240px]')}>
-      <div className={cx('flex h-14 items-center gap-2 px-4', rail && 'justify-center px-0')}>
-        <Link to="/" aria-label="EZPipeline, Overview">{rail ? <LogoMark size={28} /> : <Logo size={28} />}</Link>
+      <div className={cx('flex h-16 items-center gap-2 px-4', rail && 'justify-center px-0')}>
+        <Link to="/" aria-label="EZPipeline, Dashboard">{rail ? <LogoMark size={34} /> : <Logo size={34} />}</Link>
         {!rail && <span className="ml-auto rounded-full border border-chrome-line px-2 py-0.5 font-mono text-[10.5px] text-fg-3" title={`${appVersion.version} · ${appVersion.branch}@${appVersion.commit}`}>{appVersion.version}</span>}
       </div>
       <div className={cx('px-3', rail && 'px-2')}>
@@ -72,11 +138,12 @@ function Sidebar({ rail, onToggle, onSearch }: { rail: boolean; onToggle: () => 
         </button>
       </div>
       <nav className={cx('mt-3 flex flex-col gap-0.5 px-3', rail && 'px-2')} aria-label="Main">
-        <SideLink to="/" end rail={rail} icon={<LayoutDashboard />} label="Overview" count={waiting ? `${waiting} waiting` : undefined} />
+        <SideLink to="/" end rail={rail} icon={<LayoutDashboard />} label="Dashboard" also={pathname.startsWith('/runs/')}
+          count={waiting ? `${waiting} waiting` : live ? `${live} live` : undefined} live={!waiting && live > 0} />
         <SideLink to="/pipelines" rail={rail} icon={<Workflow />} label="Pipelines" count={pipelines.length || undefined} also={pathname.startsWith('/groups/')} />
-        <SideLink to="/runs" rail={rail} icon={<Activity />} label="Runs" count={live ? `${live} live` : undefined} live={live > 0} />
         <SideLink to="/docs" rail={rail} icon={<Book />} label="Docs" />
       </nav>
+      <Starred rail={rail} />
       <div className="flex-1" />
       {desktop && <DesktopUpdateCard rail={rail} running={live} />}
       <div className={cx('flex flex-col gap-0.5 border-t border-chrome-line px-3 py-3', rail && 'px-2')}>
@@ -134,9 +201,9 @@ function TopBar({ assistant }: { assistant?: ReactNode }) {
 }
 
 const TABS = [
-  { to: '/', label: 'Overview', icon: <LayoutDashboard />, end: true },
+  { to: '/', label: 'Dashboard', icon: <LayoutDashboard />, end: true },
   { to: '/pipelines', label: 'Pipelines', icon: <Workflow /> },
-  { to: '/runs', label: 'Runs', icon: <Activity /> },
+  { to: '/docs', label: 'Docs', icon: <Book /> },
   { to: '/more', label: 'More', icon: <MenuIcon /> },
 ];
 
@@ -148,7 +215,7 @@ function PhoneChrome({ onSearch, assistant, children }: { onSearch: () => void; 
   return (
     <div className="flex h-dvh flex-col bg-bg">
       <header className="flex h-14 shrink-0 items-center gap-1 border-b border-line bg-bg px-2 pt-[env(safe-area-inset-top)]">
-        <Link to="/" aria-label="Overview" className="grid size-11 place-items-center"><LogoMark size={26} /></Link>
+        <Link to="/" aria-label="Dashboard" className="grid size-11 place-items-center"><LogoMark size={28} /></Link>
         <h1 className="min-w-0 flex-1 truncate text-[18px] font-semibold">{title}</h1>
         <button type="button" aria-label="Search" onClick={onSearch} className="grid size-11 place-items-center text-fg-2"><Search className="size-5" /></button>
         <NotificationBell />
@@ -159,9 +226,9 @@ function PhoneChrome({ onSearch, assistant, children }: { onSearch: () => void; 
       <nav aria-label="Main" className="grid shrink-0 grid-cols-4 border-t border-line bg-bg-2 pb-[env(safe-area-inset-bottom)]">
         {TABS.map((t) => (
           <NavLink key={t.to} to={t.to} end={t.end}
-            className={({ isActive }) => cx('relative flex h-16 flex-col items-center justify-center gap-1 text-[11.5px] font-medium [&>svg]:size-[22px]', isActive || (t.to === '/pipelines' && pathname.startsWith('/groups/')) ? 'text-primary-hi' : 'text-fg-3')}>
+            className={({ isActive }) => cx('relative flex h-16 flex-col items-center justify-center gap-1 text-[11.5px] font-medium [&>svg]:size-[22px]', isActive || (t.to === '/pipelines' && pathname.startsWith('/groups/')) || (t.to === '/' && pathname.startsWith('/runs/')) ? 'text-primary-hi' : 'text-fg-3')}>
             {t.icon}{t.label}
-            {t.to === '/runs' && (waiting || live) > 0 && (
+            {t.to === '/' && (waiting || live) > 0 && (
               <span className={cx('absolute left-1/2 top-2 ml-2 grid min-w-4 place-items-center rounded-full px-1 text-[10px] font-bold leading-4 text-bg', waiting ? 'bg-warn' : 'bg-run')}>{waiting || live}</span>
             )}
           </NavLink>
@@ -209,7 +276,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     void api('/me/state/sidebar.collapsed', { method: 'PUT', body: { value: next } }).catch(() => {});
   }, [rail, folded, collapsed, narrow]);
 
-  // ⌘K / Ctrl+K anywhere; "/" when not typing; G then O/P/R to go places.
+  // ⌘K / Ctrl+K anywhere; "/" when not typing; G then O/P/D/S to go places (R, for the old Runs page, is the Dashboard too).
   useEffect(() => {
     let g = false;
     const onKey = (e: KeyboardEvent) => {
@@ -220,7 +287,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       if (e.key === '/') { e.preventDefault(); setPaletteOpen(true); return; }
       if (g) {
         g = false;
-        const to = { o: '/', p: '/pipelines', r: '/runs', d: '/docs', s: '/settings' }[e.key.toLowerCase()];
+        const to = { o: '/', r: '/', p: '/pipelines', d: '/docs', s: '/settings' }[e.key.toLowerCase()];
         if (to) { e.preventDefault(); nav(to); }
         return;
       }

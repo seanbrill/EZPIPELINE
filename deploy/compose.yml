@@ -18,9 +18,15 @@
 #   EZP_VERSION   the release to run, e.g. 2.0.2. Never "latest": an upgrade
 #                 should be something you did, on a day you chose.
 #   JWT_SECRET    at least 32 characters: openssl rand -hex 32. Keep the one
-#                 you have and nobody is signed out.
+#                 you have: it signs logins AND encrypts the stored git
+#                 credentials, which a different secret cannot read. (The
+#                 development stack uses a public throwaway; moving its data
+#                 here means re-encrypting them under a real one.)
 #   EZP_PORT      this machine's port (default 5001). The UI and the API are
 #                 both on it.
+#   EZP_BIND      the address it listens on (default 0.0.0.0, every network
+#                 this machine is on). 127.0.0.1 for this machine only, e.g.
+#                 when you use it through the desktop app on the same Mac.
 #   EZP_VOLUME    the data volume (default ezpipeline_data). It must exist:
 #                 docker volume create ezpipeline_data. To take over the
 #                 development stack's data, name its volume instead
@@ -46,11 +52,16 @@ services:
       PORT: ${EZP_PORT:-5001}
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env (openssl rand -hex 32)}
     ports:
-      - "${EZP_PORT:-5001}:${EZP_PORT:-5001}"
+      - "${EZP_BIND:-0.0.0.0}:${EZP_PORT:-5001}:${EZP_PORT:-5001}"
     volumes:
       - data:/app/apps/server/data
       # For steps that build and push images: the host's Docker.
       - /var/run/docker.sock:/var/run/docker.sock
+      # What steps leave in the home folder and expect next time: the Azure
+      # CLI's settings and its bicep compiler (az bicep install), and Docker's
+      # registry logins. In volumes of their own, so an upgrade keeps them.
+      - azure:/root/.azure
+      - docker-config:/root/.docker
     restart: unless-stopped
     # Long enough for Node to close the database cleanly.
     stop_grace_period: 30s
@@ -59,3 +70,5 @@ volumes:
   data:
     external: true
     name: ${EZP_VOLUME:-ezpipeline_data}
+  azure:
+  docker-config:

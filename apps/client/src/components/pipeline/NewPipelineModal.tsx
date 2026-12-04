@@ -33,7 +33,8 @@ type Source = { kind: 'template'; id: string } | { kind: 'copy' };
 const ICON: Record<string, ReactNode> = { 'static-site': <Cloud />, 'node-ssh': <Server />, docker: <Box />, terraform: <Layers />, blank: <SquareTerminal /> };
 const BASE_ENVS = ['dev', 'staging', 'prod'];
 /** The server's rule (services/setup.ts safeName). */
-const NAME_OK = /^[\w][\w .-]*$/;
+/** The server's rule (services/setup.ts NAME_RE). */
+const NAME_OK = /^[\p{L}\p{N}_][\p{L}\p{N}_ .()[\]+,&@#-]*$/u;
 const q = (s: string) => JSON.stringify(s);
 /** Variables a file reads: $NAME and ${NAME}. */
 const usedVars = (text: string) => [...new Set([...text.matchAll(/\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?/g)].map((m) => m[1]))];
@@ -137,7 +138,7 @@ export function NewPipelineModal({ open, onClose, groups, defaultGroup, onCreate
 
   const trimmed = name.trim();
   const nameErr = !trimmed ? null
-    : trimmed.length > 80 || !NAME_OK.test(trimmed) || trimmed.includes('..') ? 'Letters, digits, spaces, dots, dashes and underscores.'
+    : trimmed.length > 100 || !NAME_OK.test(trimmed) || trimmed.includes('..') || trimmed.endsWith('.') ? 'Letters, digits, spaces and . _ - ( ) [ ] + , & @ #, starting with a letter or digit.'
       : pipelines.some((p) => (p.group ?? '') === group && p.appName.toLowerCase() === trimmed.toLowerCase()) ? `${group || 'Ungrouped'} already has a pipeline called ${trimmed}.`
         : null;
   const canCreate = !!trimmed && !nameErr && !busy && (source.kind === 'template' ? !!template : !!copySrc);

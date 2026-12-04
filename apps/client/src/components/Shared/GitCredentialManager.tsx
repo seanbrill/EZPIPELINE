@@ -1,5 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Key, Plus, Trash2, CheckCircle2, XCircle, AlertTriangle, Loader2, HelpCircle, KeyRound, Copy } from 'lucide-react';
+import { Key, Plus, Trash2, CheckCircle2, XCircle, AlertTriangle, HelpCircle, KeyRound, Copy, MoreHorizontal, PlugZap, ChevronDown } from 'lucide-react';
+import { Button, IconButton } from '../ui/Button';
+import { Input, Select, Textarea } from '../ui/Field';
+import { Switch } from '../ui/Toggle';
+import { Menu } from '../ui/Menu';
+import { cx } from '../ui/cx';
 import { useAuth } from '../../contexts/AuthContext';
 import { useConfirm } from '../../contexts/ConfirmationContext';
 import { useToast } from '../../contexts/ToastContext';
@@ -66,6 +71,7 @@ const GitCredentialManager: React.FC<{ group: string }> = ({ group }) => {
     // watch, which is right once there is one and impossible before: a key is
     // made, added to the forge and tested BEFORE the watch that will use it.
     const [testRepo, setTestRepo] = useState('');
+    const [shown, setShown] = useState<number | null>(null);
 
     const load = useCallback(async () => {
         if (!token) return;
@@ -202,269 +208,127 @@ const GitCredentialManager: React.FC<{ group: string }> = ({ group }) => {
     };
 
     /** Three states, not two. "Never tested" is the one that bit. */
-    const Verdict: React.FC<{ c: Cred }> = ({ c }) => {
-        if (c.test.at === null) {
-            return (
-                <span className="inline-flex items-center gap-1.5 text-xs text-amber-400">
-                    <HelpCircle className="w-3.5 h-3.5" />
-                    Never tested
-                </span>
-            );
-        }
-        if (c.test.canWrite) {
-            return (
-                <span className="inline-flex items-center gap-1.5 text-xs text-emerald-400">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    Can read and write
-                </span>
-            );
-        }
-        if (c.test.canRead && c.useForReads) {
-            // Read only is the RIGHT answer for a key that is read with, and
-            // amber would say otherwise.
-            return (
-                <span className="inline-flex items-center gap-1.5 text-xs text-emerald-400">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    Can read - all a clone and a watch need. It cannot push.
-                </span>
-            );
-        }
-        if (c.test.canRead) {
-            return (
-                <span className="inline-flex items-center gap-1.5 text-xs text-amber-400">
-                    <AlertTriangle className="w-3.5 h-3.5" />
-                    Read only - a merge or a push will fail
-                </span>
-            );
-        }
-        return (
-            <span className="inline-flex items-center gap-1.5 text-xs text-red-400">
-                <XCircle className="w-3.5 h-3.5" />
-                Cannot reach the repository
-            </span>
-        );
+    const verdict = (c: Cred) => {
+        if (c.test.at === null) return { tone: 'text-warn', icon: <HelpCircle className="size-3.5" />, text: 'Never tested' };
+        if (c.test.canWrite) return { tone: 'text-primary-hi', icon: <CheckCircle2 className="size-3.5" />, text: 'Can read and write' };
+        // Read only is the RIGHT answer for a key that is read with, and amber would say otherwise.
+        if (c.test.canRead && c.useForReads) return { tone: 'text-primary-hi', icon: <CheckCircle2 className="size-3.5" />, text: 'Can read: all a clone and a watch need. It cannot push.' };
+        if (c.test.canRead) return { tone: 'text-warn', icon: <AlertTriangle className="size-3.5" />, text: 'Read only: a merge or a push will fail' };
+        return { tone: 'text-fail', icon: <XCircle className="size-3.5" />, text: 'Cannot reach the repository' };
     };
+    const name = group.split('/').pop();
 
     return (
         <div className="flex flex-col gap-3">
-            <p className="text-xs text-slate-400 leading-relaxed">
-                What this group authenticates to git with. A key switched on for reading is
-                what its pipelines clone with and its watches poll with, here and in the
-                folders inside it. The merge action uses a credential stored on its own
-                group. Without one, git uses whatever the server host happens to have, which
-                is unnamed, unreadable from here, and how a read-only deploy key went
-                unnoticed for months.
+            <p className="text-[13px] text-fg-2">
+                What this group&rsquo;s pipelines and watches use to read git, here and in the groups inside it.
+                Without one, git uses whatever the server host happens to have: unnamed, and unreadable from here.
             </p>
 
-            <div>
-                <label htmlFor="cred-test-repo" className="block text-[11px] text-slate-500 mb-1">
-                    Repository to test against (blank uses this group&rsquo;s watch)
-                </label>
-                <input
-                    id="cred-test-repo"
-                    className="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1.5 text-xs text-white font-mono"
-                    placeholder="git@github.com:owner/repo.git"
-                    value={testRepo}
-                    onChange={(e) => setTestRepo(e.target.value)}
-                />
-            </div>
+            <div className="overflow-hidden rounded-box border border-line">
+                <div className="flex h-[46px] items-center gap-2 border-b border-line bg-surface-2 pl-3.5 pr-2">
+                    <b className="truncate text-[13.5px] font-semibold">Keys on {name}</b>
+                    <span className="font-mono text-[11.5px] text-fg-3">{creds?.length ?? ''}</span>
+                    <span className="flex-1" />
+                    <Button size="sm" icon={<Plus className="size-3.5" />} onClick={() => { setAdding(true); setGenerating(false); }}>Add one you have</Button>
+                    <Button size="sm" variant="primary" icon={<KeyRound className="size-3.5" />} onClick={() => { setGenerating(true); setAdding(false); }}>Generate a key</Button>
+                </div>
 
-            {creds === null ? (
-                <p className="text-xs text-slate-500">Loading&hellip;</p>
-            ) : creds.length === 0 ? (
-                <p className="text-xs text-slate-500">
-                    None yet. Pipelines here fall back to the host&rsquo;s own git configuration.
-                </p>
-            ) : (
-                <ul className="flex flex-col gap-2">
-                    {creds.map((c) => (
-                        <li key={c.id} className="border border-slate-700 rounded-lg p-3 bg-slate-900/40">
-                            <div className="flex items-start justify-between gap-3">
-                                <div className="min-w-0">
-                                    <div className="flex items-center gap-2">
-                                        <Key className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                                        <span className="text-sm font-semibold text-white truncate">{c.name}</span>
-                                        <span className="text-[10px] uppercase tracking-wider text-slate-500">
-                                            {c.kind === 'ssh_key' ? 'SSH key' : 'Token'}
-                                        </span>
-                                    </div>
-                                    <div className="mt-1.5"><Verdict c={c} /></div>
-                                    {/* The greeting is what identified the incident: GitHub
-                                        names a REPOSITORY for a deploy key and a USER for a
-                                        personal one, and the difference is the whole story. */}
-                                    {c.test.identity && (
-                                        <p className="mt-1 text-[11px] text-slate-500 font-mono truncate">
-                                            {c.test.identity}
-                                        </p>
-                                    )}
-                                    {c.test.error && !(c.useForReads && c.test.canRead) && (
-                                        <p className="mt-1 text-[11px] text-amber-300/90 leading-relaxed">
-                                            {c.test.error}
-                                        </p>
-                                    )}
-                                    {c.kind === 'ssh_key' && (
-                                        <label className="mt-2 flex items-start gap-2 text-[11px] text-slate-300 leading-relaxed cursor-pointer">
-                                            <input
-                                                type="checkbox"
-                                                className="mt-0.5"
-                                                checked={c.useForReads}
-                                                onChange={(e) => void setReads(c, e.target.checked)}
-                                            />
-                                            <span>
-                                                Pipelines and watches in this group, and in the folders inside it,
-                                                read with this key. Leave it off for a key that can push.
-                                            </span>
-                                        </label>
-                                    )}
-                                    {c.publicKey && (
-                                        <div className="mt-2">
-                                            <div className="flex items-center justify-between gap-2">
-                                                <span className="text-[11px] text-slate-500">
-                                                    Public key. Add it to the repository as a deploy key.
-                                                </span>
-                                                <button
-                                                    onClick={() => void copyPublicKey(c)}
-                                                    className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded border border-slate-600 text-slate-300 hover:text-white hover:border-slate-400"
-                                                    aria-label={`Copy the public key of ${c.name}`}
-                                                >
-                                                    <Copy className="w-3 h-3" />
-                                                    Copy
-                                                </button>
+                {generating && (
+                    <div className="flex flex-col gap-2 border-b border-line bg-bg-2 p-3.5">
+                        <Input autoFocus aria-label="Name for the new key" placeholder="Name you will recognise, e.g. FileFreak.io deploy key"
+                            value={generateName} onChange={(e) => setGenerateName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && generateName.trim() && void generate()} />
+                        <p className="text-[12px] leading-relaxed text-fg-3">
+                            A new key is made on this server. Its private half is encrypted and stored without ever being shown; its public half
+                            appears on the row, for you to add to the repository (GitHub: the repository&rsquo;s Settings › Deploy keys). Leave
+                            &ldquo;Allow write access&rdquo; unticked for a key that pipelines only clone with.
+                        </p>
+                        <div className="flex gap-2">
+                            <Button size="sm" variant="primary" loading={busy} loadingText="Making it…" disabled={generateName.trim() === ''} onClick={() => void generate()}>Generate</Button>
+                            <Button size="sm" variant="ghost" onClick={() => setGenerating(false)}>Cancel</Button>
+                        </div>
+                    </div>
+                )}
+
+                {adding && (
+                    <div className="flex flex-col gap-2 border-b border-line bg-bg-2 p-3.5">
+                        <Input autoFocus placeholder="Name you will recognise, e.g. notch.fm deploy key" aria-label="Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+                        <Select aria-label="Kind" value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as Cred['kind'] })}>
+                            <option value="ssh_key">SSH key (a deploy key, or your own)</option>
+                            <option value="token">Token (a personal access token)</option>
+                        </Select>
+                        {form.kind === 'token' && <Input placeholder="Username (GitHub ignores it; other hosts do not)" aria-label="Username" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} />}
+                        <Textarea mono rows={5} aria-label="Secret" value={form.secret} onChange={(e) => setForm({ ...form, secret: e.target.value })}
+                            placeholder={form.kind === 'ssh_key' ? '-----BEGIN OPENSSH PRIVATE KEY-----\n...\nThe PRIVATE half: the file without .pub' : 'ghp_... or github_pat_...'} />
+                        <p className="text-[12px] text-fg-3">Encrypted before it is stored and never shown again. To change it, delete this one and add another.</p>
+                        <div className="flex gap-2">
+                            <Button size="sm" variant="primary" disabled={!form.name.trim() || !form.secret.trim()} onClick={() => void save()}>Save</Button>
+                            <Button size="sm" variant="ghost" onClick={() => setAdding(false)}>Cancel</Button>
+                        </div>
+                    </div>
+                )}
+
+                {creds === null ? (
+                    <p className="px-4 py-5 text-center text-[13px] text-fg-3">Loading…</p>
+                ) : creds.length === 0 ? (
+                    <p className="px-4 py-5 text-center text-[13px] text-fg-3">None yet. Pipelines here fall back to the host&rsquo;s own git configuration.</p>
+                ) : (
+                    <ul>
+                        {creds.map((c) => {
+                            const v = verdict(c);
+                            const open = shown === c.id;
+                            return (
+                                <li key={c.id} className="border-t border-line px-3.5 py-3 first:border-t-0">
+                                    <div className="flex items-start gap-3">
+                                        <span className="grid size-8 shrink-0 place-items-center rounded-ctl bg-surface-3 text-fg-2"><Key className="size-4" /></span>
+                                        <div className="min-w-0 flex-1">
+                                            <div className="flex min-w-0 items-baseline gap-2">
+                                                <b className="truncate text-[13.5px] font-medium">{c.name}</b>
+                                                <span className="shrink-0 font-mono text-[10.5px] uppercase tracking-[0.08em] text-fg-3">{c.kind === 'ssh_key' ? 'SSH key' : 'Token'}</span>
                                             </div>
-                                            <pre
-                                                className="mt-1 text-[11px] text-slate-300 font-mono bg-slate-800 border border-slate-700 rounded p-2 whitespace-pre-wrap break-all select-all"
-                                                data-testid={`public-key-${c.id}`}
-                                            >
-                                                {c.publicKey}
-                                            </pre>
+                                            <p className={cx('mt-0.5 flex items-center gap-1.5 text-[12.5px]', v.tone)}>{v.icon}{v.text}</p>
+                                            {/* The greeting is what identified the incident: GitHub names a REPOSITORY
+                                                for a deploy key and a USER for a personal one. */}
+                                            {c.test.identity && <p className="mt-0.5 truncate font-mono text-[11.5px] text-fg-3">{c.test.identity}</p>}
+                                            {c.test.error && !(c.useForReads && c.test.canRead) && <p className="mt-0.5 text-[12px] leading-relaxed text-warn">{c.test.error}</p>}
+                                        </div>
+                                        {c.kind === 'ssh_key' && (
+                                            <label className="flex shrink-0 cursor-pointer items-center gap-2 pt-1 text-[12.5px] text-fg-2" title="Pipelines and watches in this group, and in the groups inside it, read with this key. Leave it off for a key that can push.">
+                                                <Switch checked={c.useForReads} onChange={(on) => void setReads(c, on)} />Used for reads
+                                            </label>
+                                        )}
+                                        <Button size="sm" variant="secondary" loading={testing === c.id} icon={<PlugZap className="size-3.5" />} onClick={() => void test(c)}>Test</Button>
+                                        <Menu title={c.name} trigger={<IconButton size="sm" label={`More for ${c.name}`}><MoreHorizontal className="size-4" /></IconButton>}
+                                            items={[
+                                                ...(c.publicKey ? [{ label: 'Copy the public key', icon: <Copy className="size-4" />, onSelect: () => void copyPublicKey(c) }] : []),
+                                                { label: 'Delete', icon: <Trash2 className="size-4" />, danger: true, onSelect: () => void remove(c) },
+                                            ]} />
+                                    </div>
+                                    {c.publicKey && (
+                                        <div className="mt-2 pl-11">
+                                            <button type="button" onClick={() => setShown(open ? null : c.id)} className="inline-flex items-center gap-1 text-[12px] text-fg-2 hover:text-fg">
+                                                <ChevronDown className={cx('size-3.5 transition-transform', !open && '-rotate-90')} />Public key: add it to the repository as a deploy key
+                                            </button>
+                                            {open && (
+                                                <div className="mt-1.5 flex items-start gap-2">
+                                                    <pre data-testid={`public-key-${c.id}`} className="min-w-0 flex-1 select-all whitespace-pre-wrap break-all rounded-ctl border border-line bg-log-bg p-2 font-mono text-[11.5px] text-log-fg">{c.publicKey}</pre>
+                                                    <IconButton size="sm" label={`Copy the public key of ${c.name}`} onClick={() => void copyPublicKey(c)}><Copy className="size-3.5" /></IconButton>
+                                                </div>
+                                            )}
                                         </div>
                                     )}
-                                </div>
-                                <div className="flex items-center gap-2 shrink-0">
-                                    <button
-                                        onClick={() => void test(c)}
-                                        disabled={testing === c.id}
-                                        className="text-xs px-2.5 py-1 rounded border border-slate-600 text-slate-300 hover:text-white hover:border-slate-400 disabled:opacity-50"
-                                    >
-                                        {testing === c.id ? (
-                                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                        ) : 'Test'}
-                                    </button>
-                                    <button
-                                        onClick={() => void remove(c)}
-                                        className="text-slate-500 hover:text-red-400 p-1"
-                                        aria-label={`Delete ${c.name}`}
-                                    >
-                                        <Trash2 className="w-3.5 h-3.5" />
-                                    </button>
-                                </div>
-                            </div>
-                        </li>
-                    ))}
-                </ul>
-            )}
+                                </li>
+                            );
+                        })}
+                    </ul>
+                )}
 
-            {adding ? (
-                <div className="border border-slate-700 rounded-lg p-3 flex flex-col gap-2 bg-slate-900/40">
-                    <input
-                        className="bg-slate-800 border border-slate-700 rounded px-2 py-1.5 text-sm text-white"
-                        placeholder="Name you will recognise, e.g. notch.fm deploy key"
-                        value={form.name}
-                        onChange={(e) => setForm({ ...form, name: e.target.value })}
-                    />
-                    <select
-                        className="bg-slate-800 border border-slate-700 rounded px-2 py-1.5 text-sm text-white"
-                        value={form.kind}
-                        onChange={(e) => setForm({ ...form, kind: e.target.value as Cred['kind'] })}
-                    >
-                        <option value="ssh_key">SSH key (a deploy key, or your own)</option>
-                        <option value="token">Token (a personal access token)</option>
-                    </select>
-                    {form.kind === 'token' && (
-                        <input
-                            className="bg-slate-800 border border-slate-700 rounded px-2 py-1.5 text-sm text-white"
-                            placeholder="Username (GitHub ignores it; other hosts do not)"
-                            value={form.username}
-                            onChange={(e) => setForm({ ...form, username: e.target.value })}
-                        />
-                    )}
-                    <textarea
-                        className="bg-slate-800 border border-slate-700 rounded px-2 py-1.5 text-sm text-white font-mono min-h-[7rem]"
-                        placeholder={form.kind === 'ssh_key'
-                            ? '-----BEGIN OPENSSH PRIVATE KEY-----\n...\nThe PRIVATE half - the file without .pub'
-                            : 'ghp_... or github_pat_...'}
-                        value={form.secret}
-                        onChange={(e) => setForm({ ...form, secret: e.target.value })}
-                    />
-                    <p className="text-[11px] text-slate-500 leading-relaxed">
-                        Encrypted before it is stored and never shown again. To change it,
-                        delete this one and add another.
-                    </p>
-                    <div className="flex items-center gap-2">
-                        <button
-                            onClick={() => void save()}
-                            className="text-xs px-3 py-1.5 rounded bg-blue-600 hover:bg-blue-500 text-white font-semibold"
-                        >
-                            Save
-                        </button>
-                        <button
-                            onClick={() => setAdding(false)}
-                            className="text-xs px-3 py-1.5 rounded border border-slate-600 text-slate-300 hover:text-white"
-                        >
-                            Cancel
-                        </button>
-                    </div>
+                <div className="flex items-center gap-2.5 border-t border-line bg-bg-2 px-3.5 py-2.5">
+                    <label htmlFor="cred-test-repo" className="shrink-0 text-[12.5px] text-fg-2">Test against</label>
+                    <Input id="cred-test-repo" mono className="flex-1" placeholder="Blank uses this group's watch · git@github.com:owner/repo.git" value={testRepo} onChange={(e) => setTestRepo(e.target.value)} />
                 </div>
-            ) : generating ? (
-                <div className="border border-slate-700 rounded-lg p-3 flex flex-col gap-2 bg-slate-900/40">
-                    <input
-                        className="bg-slate-800 border border-slate-700 rounded px-2 py-1.5 text-sm text-white"
-                        placeholder="Name you will recognise, e.g. FileFreak.io deploy key"
-                        aria-label="Name for the new key"
-                        value={generateName}
-                        onChange={(e) => setGenerateName(e.target.value)}
-                    />
-                    <p className="text-[11px] text-slate-500 leading-relaxed">
-                        A new key is made on this server. Its private half is encrypted and
-                        stored without ever being shown. Its public half appears on the row,
-                        for you to add to the repository: on GitHub, the repository&rsquo;s
-                        Settings, Deploy keys, Add deploy key. Leave &ldquo;Allow write
-                        access&rdquo; unticked for a key that pipelines only clone with.
-                    </p>
-                    <div className="flex items-center gap-2">
-                        <button
-                            onClick={() => void generate()}
-                            disabled={busy || generateName.trim() === ''}
-                            className="text-xs px-3 py-1.5 rounded bg-blue-600 hover:bg-blue-500 text-white font-semibold disabled:opacity-50"
-                        >
-                            {busy ? 'Making it...' : 'Generate'}
-                        </button>
-                        <button
-                            onClick={() => setGenerating(false)}
-                            className="text-xs px-3 py-1.5 rounded border border-slate-600 text-slate-300 hover:text-white"
-                        >
-                            Cancel
-                        </button>
-                    </div>
-                </div>
-            ) : (
-                <div className="flex flex-wrap items-center gap-2">
-                    <button
-                        onClick={() => setGenerating(true)}
-                        className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded bg-blue-600 hover:bg-blue-500 text-white font-semibold"
-                    >
-                        <KeyRound className="w-3.5 h-3.5" />
-                        Generate a key
-                    </button>
-                    <button
-                        onClick={() => setAdding(true)}
-                        className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded border border-slate-600 text-slate-300 hover:text-white hover:border-slate-400"
-                    >
-                        <Plus className="w-3.5 h-3.5" />
-                        Add one you already have
-                    </button>
-                </div>
-            )}
+            </div>
+            <p className="text-[12px] text-fg-3">Keys are encrypted on the server. Only the public half is ever shown. The merge action uses a credential stored on its own group.</p>
         </div>
     );
 };

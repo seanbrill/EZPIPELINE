@@ -1,5 +1,5 @@
 /**
- * Getting started, on the Overview (design sheet f16). Each item is read from
+ * Getting started, on the Dashboard (design sheet f16). Each item is read from
  * what is really there, so it un-ticks if the thing goes away. The first open
  * item is expanded with the one action that does it. Hidden per person.
  */

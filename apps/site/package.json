@@ -1,6 +1,6 @@
 {
   "name": "ezpipeline-site",
-  "version": "2.0.3",
+  "version": "2.0.4",
   "private": true,
   "type": "module",
   "description": "ezpipeline: the public site (landing, downloads, docs). A static export served by FileFreak Sites.",

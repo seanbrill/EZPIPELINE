@@ -17,7 +17,8 @@ import { useToast } from '../../contexts/ToastContext';
 import { Drawer } from '../ui/Drawer';
 import { Tabs } from '../ui/Tabs';
 import { Button, IconButton } from '../ui/Button';
-import { Field, Input } from '../ui/Field';
+import { Input } from '../ui/Field';
+import { cx } from '../ui/cx';
 import { ExportModal } from '../data/ExportModal';
 import GitCredentialManager from '../Shared/GitCredentialManager';
 import { EnvPanel } from './EnvPanel';
@@ -115,33 +116,59 @@ function General({ group, pipelines, onMoved, onNewSubgroup }: { group: string; 
     } catch (e) { toast.error('Could not delete it', { description: (e as Error).message }); }
   };
 
+  const card = 'overflow-hidden rounded-box border border-line';
+  const head = 'flex h-[44px] items-center gap-2 border-b border-line bg-surface-2 px-3.5 text-[13.5px] font-semibold';
   return (
-    <div className="flex flex-col gap-6">
-      <section className="flex flex-col gap-3">
-        <h3 className="text-[14px] font-semibold">Name and place</h3>
-        <Field label="Group path" hint={isAdmin ? 'Rename it, or move it under another group with a slash: Clients/Acme.' : 'Only an admin can rename a group.'}>
-          <Input mono value={path} disabled={!isAdmin} onChange={(e) => setPath(e.target.value)} />
-        </Field>
-        <div><Button disabled={!isAdmin || !target || target === group} loading={busy} onClick={() => void rename()}>Rename</Button></div>
-      </section>
-      <section className="flex flex-col gap-3 border-t border-line pt-5">
-        <h3 className="text-[14px] font-semibold">Subgroups and bundles</h3>
-        <div className="flex flex-wrap gap-2">
-          <Button icon={<FolderPlus className="size-4" />} onClick={() => onNewSubgroup(group)}>New subgroup</Button>
-          {isAdmin && <Button icon={<FileArchive className="size-4" />} onClick={() => setExporting(true)}>Export group…</Button>}
-          {isAdmin && <Button icon={<Upload className="size-4" />} onClick={() => nav(`/import?into=${encodeURIComponent(group)}`)}>Import into {group.split('/').pop()}…</Button>}
+    <div className="flex flex-col gap-4">
+      <section className={card}>
+        <h3 className={head}>Name and place</h3>
+        <div className="flex flex-col gap-2 p-3.5">
+          <label htmlFor="group-path" className="text-[12.5px] font-medium text-fg-2">Group path</label>
+          <div className="flex gap-2">
+            <Input id="group-path" mono className="flex-1" value={path} disabled={!isAdmin} onChange={(e) => setPath(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && isAdmin && target && target !== group && void rename()} />
+            <Button disabled={!isAdmin || !target || target === group} loading={busy} onClick={() => void rename()}>Rename</Button>
+          </div>
+          <p className="text-[12px] text-fg-3">{isAdmin ? 'Rename it, or move it under another group with a slash: Clients/Acme. Its pipelines, environment, files, credentials and watches go with it.' : 'Only an admin can rename a group.'}</p>
+          {parent && <p className="text-[12px] text-fg-3">Inside {parent}: it gets {parent}&rsquo;s environment, files and credentials too, and its own win.</p>}
         </div>
-        {parent && <p className="text-[12.5px] text-fg-3">Inside {parent}: it gets {parent}&rsquo;s environment, files and credentials too, and its own win.</p>}
       </section>
-      <section className="flex flex-col gap-3 border-t border-line pt-5">
-        <h3 className="text-[14px] font-semibold text-fail">Delete</h3>
-        {pipelines > 0 ? (
-          <p className="text-[13px] text-fg-2">It holds {pipelines} pipeline{pipelines === 1 ? '' : 's'}. Move or delete {pipelines === 1 ? 'it' : 'them'} first (⋯ on a pipeline), so no run history is lost by accident.</p>
-        ) : (
-          <div><Button variant="danger" icon={<Trash2 className="size-4" />} disabled={!isAdmin} onClick={() => void remove()}>Delete {group.split('/').pop()}</Button></div>
-        )}
+      <section className={card}>
+        <h3 className={head}>Subgroups and bundles</h3>
+        <ul>
+          <Row icon={<FolderPlus className="size-4" />} title="New subgroup" text={`A group inside ${group.split('/').pop()}, which inherits what this one shares.`}
+            action={<Button size="sm" onClick={() => onNewSubgroup(group)}>New subgroup</Button>} />
+          {isAdmin && <Row icon={<FileArchive className="size-4" />} title="Export" text="A bundle of its pipelines, environment and files, to keep or to move to another instance."
+            action={<Button size="sm" onClick={() => setExporting(true)}>Export…</Button>} />}
+          {isAdmin && <Row icon={<Upload className="size-4" />} title="Import" text={`Pipelines from a bundle, into ${group.split('/').pop()}.`}
+            action={<Button size="sm" onClick={() => nav(`/import?into=${encodeURIComponent(group)}`)}>Import…</Button>} />}
+        </ul>
+      </section>
+      <section className={cx(card, 'border-fail-line')}>
+        <h3 className={cx(head, 'border-fail-line bg-fail-soft text-fail')}>Delete</h3>
+        <div className="flex items-center gap-3 p-3.5">
+          <p className="flex-1 text-[13px] text-fg-2">
+            {pipelines > 0
+              ? <>It holds {pipelines} pipeline{pipelines === 1 ? '' : 's'}. Move or delete {pipelines === 1 ? 'it' : 'them'} first (⋯ on a pipeline), so no run history is lost by accident.</>
+              : <>Its environment, files and credentials are deleted with it.</>}
+          </p>
+          <Button variant="danger" icon={<Trash2 className="size-4" />} disabled={!isAdmin || pipelines > 0} onClick={() => void remove()}>Delete {group.split('/').pop()}</Button>
+        </div>
       </section>
       <ExportModal open={exporting} onClose={() => setExporting(false)} initial={{ type: 'group', group }} />
     </div>
+  );
+}
+
+function Row({ icon, title, text, action }: { icon: React.ReactNode; title: string; text: string; action: React.ReactNode }) {
+  return (
+    <li className="flex items-center gap-3 border-t border-line px-3.5 py-3 first:border-t-0">
+      <span className="grid size-8 shrink-0 place-items-center rounded-ctl bg-surface-3 text-fg-2">{icon}</span>
+      <div className="min-w-0 flex-1">
+        <b className="text-[13.5px] font-medium">{title}</b>
+        <p className="text-[12.5px] text-fg-3">{text}</p>
+      </div>
+      {action}
+    </li>
   );
 }

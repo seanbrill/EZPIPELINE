@@ -14,8 +14,8 @@ import { Badge } from '../../components/ui/Badge';
 import { Card, Skeleton } from '../../components/ui/Feedback';
 import { format } from 'date-fns';
 
-interface DataResp { dataDir: string; volume: { name: string; bytes: number }[]; database: { bytes: number }; exports: ExportRecord[] }
-const LABEL: Record<string, string> = { workspace: 'Workspaces', versions: 'Archived versions', plugins: 'Plugins', logs: 'Logs', 'git-cache': 'Git cache', pipelines: 'Pipelines and env files', global: 'Global resources', exports: 'Exports', imports: 'Imports waiting' };
+interface DataResp { dataDir: string; volume: { name: string; bytes: number }[]; total: number; database: { bytes: number }; exports: ExportRecord[] }
+const LABEL: Record<string, string> = { workspaces: 'Workspaces', history: 'Run history', database: 'Database', backups: 'Backups', plugins: 'Plugins', gitCache: 'Git cache', exports: 'Exports', logs: 'Server logs', config: 'Pipeline settings and files', other: 'Other' };
 
 export default function Data() {
   const toast = useToast();
@@ -37,7 +37,7 @@ export default function Data() {
     try { await api(`/exports/${encodeURIComponent(r.file)}`, { method: 'DELETE' }); await load(); } catch (e) { toast.error((e as Error).message); }
   };
   const dl = (f: string) => { downloadExport(f).catch((e) => toast.error((e as Error).message)); };
-  const total = d ? d.volume.reduce((a, v) => a + v.bytes, 0) + d.database.bytes : 0;
+  const total = d?.total ?? 0;
 
   return (
     <>
@@ -78,12 +78,11 @@ export default function Data() {
         <Card pad={false}>
           <div className="flex flex-wrap items-baseline gap-x-3 border-b border-line px-4 py-3"><code className="min-w-0 truncate font-mono text-[13px]">{d.dataDir}</code><span className="ml-auto text-[13px] text-fg-2">{bytes(total)}</span></div>
           <ul className="px-4 py-2 text-[13px]">
-            <li className="flex justify-between py-1"><span>Database <span className="font-mono text-fg-3">app.db</span></span><span className="text-fg-2">{bytes(d.database.bytes)}</span></li>
             {d.volume.filter((v) => v.bytes > 0).map((v) => <li key={v.name} className="flex justify-between py-1"><span>{LABEL[v.name] ?? v.name}</span><span className="text-fg-2">{bytes(v.bytes)}</span></li>)}
           </ul>
         </Card>
       )}
-      <p className="mt-3 text-[12.5px] text-fg-3">Moving the whole instance to a cloud? <Link to="/settings/self-hosting" className="text-fg-2 underline-offset-2 hover:underline">Self-hosting</Link> will carry this data across.</p>
+      <p className="mt-3 text-[12.5px] text-fg-3">To free space (old runs, idle workspaces, backups), go to <Link to="/admin/health" className="text-fg-2 underline-offset-2 hover:underline">Admin › System health</Link>. Moving the whole instance to a cloud? <Link to="/settings/self-hosting" className="text-fg-2 underline-offset-2 hover:underline">Self-hosting</Link> will carry this data across.</p>
 
       <ExportModal open={exporting} onClose={() => { setExporting(false); if (params.get('export')) { params.delete('export'); setParams(params, { replace: true }); } }} onMade={() => void load()} />
     </>

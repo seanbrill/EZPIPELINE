@@ -1,50 +1,16 @@
 import fs from "fs";
 import os from "os";
-import path from "path";
 import { execFile } from "child_process";
 import { promisify } from "util";
-import { DATA_DIR, DB_PATH, LOGS_DIR } from "../config/index.js";
+import { DATA_DIR, DB_PATH } from "../config/index.js";
 import { DatabaseService } from "./Database.js";
 import { runningVersion } from "./version.js";
 
 const execFileAsync = promisify(execFile);
 const STARTED_AT = new Date();
 
-async function dirSize(dir: string, budget = { files: 200_000 }): Promise<number> {
-  let total = 0;
-  let entries: fs.Dirent[];
-  try {
-    entries = await fs.promises.readdir(dir, { withFileTypes: true });
-  } catch {
-    return 0;
-  }
-  for (const e of entries) {
-    if (budget.files-- <= 0) break; // a huge workspace must not stall the page
-    const p = path.join(dir, e.name);
-    if (e.isDirectory()) total += await dirSize(p, budget);
-    else if (e.isFile()) {
-      try { total += (await fs.promises.stat(p)).size; } catch { /* vanished */ }
-    }
-  }
-  return total;
-}
-
 function fileSize(p: string): number {
   try { return fs.statSync(p).size; } catch { return 0; }
-}
-
-let volumeCache: { at: number; value: { name: string; bytes: number }[] } | null = null;
-
-/** What is using the data volume, biggest first. Cached for a minute: it walks the disk. */
-async function volume(): Promise<{ name: string; bytes: number }[]> {
-  if (volumeCache && Date.now() - volumeCache.at < 60_000) return volumeCache.value;
-  let names: string[] = [];
-  try { names = (await fs.promises.readdir(DATA_DIR, { withFileTypes: true })).filter((d) => d.isDirectory()).map((d) => d.name); } catch { /* none */ }
-  const value = (await Promise.all(names.map(async (name) => ({ name, bytes: await dirSize(path.join(DATA_DIR, name)) }))))
-    .concat([{ name: "logs", bytes: await dirSize(LOGS_DIR) }])
-    .sort((a, b) => b.bytes - a.bytes);
-  volumeCache = { at: Date.now(), value };
-  return value;
 }
 
 async function docker(): Promise<{ inContainer: boolean; cli: string | null }> {
@@ -83,7 +49,6 @@ export async function systemHealth() {
     canRestart: fs.existsSync("/.dockerenv") || process.env.EZP_SUPERVISED === "1",
     database: { bytes: fileSize(DB_PATH) + fileSize(DB_PATH + "-wal") },
     disk,
-    volume: await volume(),
     jobs,
   };
 }

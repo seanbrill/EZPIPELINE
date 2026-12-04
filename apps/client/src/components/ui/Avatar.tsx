@@ -1,4 +1,5 @@
 import { cx } from './cx';
+import { useAvatar } from '../../hooks/useAvatars';
 
 /** Initials from a display name: "Sean Brill" → "SB", "github-actions[bot]" → "GA". */
 export function initials(name: string): string {
@@ -17,9 +18,20 @@ const HUES = [
   'from-[#fda4af] to-[#f43f5e]',
 ];
 
-export function Avatar({ name, size = 28, className }: { name: string; size?: number; className?: string }) {
+/**
+ * A person's picture (Phase 14, f174), or their initials on their colour when
+ * they have none. `src` overrides the lookup (Account's preview); `plain`
+ * skips it, for names that are not people here (a commit's author).
+ */
+export function Avatar({ name, size = 28, className, src, plain }: { name: string; size?: number; className?: string; src?: string | null; plain?: boolean }) {
+  const found = useAvatar(plain ? undefined : name);
+  const pic = src === undefined ? found : src ?? undefined;
   let h = 0;
   for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  if (pic) {
+    return <img src={pic} alt="" title={name} aria-hidden="true" width={size} height={size} draggable={false}
+      className={cx('shrink-0 rounded-full bg-surface-3 object-cover', className)} style={{ width: size, height: size }} />;
+  }
   return (
     <span
       title={name}

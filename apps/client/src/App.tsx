@@ -1,6 +1,6 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { api } from './lib/api';
-import { BrowserRouter, Routes, Route, Navigate, Outlet, useParams } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation, useParams } from 'react-router-dom';
 import { groupUrl } from './lib/urls';
 import type { GroupTab } from './lib/urls';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
@@ -13,10 +13,9 @@ import { ShellRoot } from './components/shell/AppShell';
 import { BootSplash, NotFound } from './components/shell/states';
 import LoginPage from './pages/LoginPage';
 import SetupPage from './pages/SetupPage';
-import OverviewPage from './pages/OverviewPage';
+import DashboardPage from './pages/DashboardPage';
 import PipelinesPage from './pages/PipelinesPage';
 import PipelinePage from './pages/PipelinePage';
-import RunsPage from './pages/RunsPage';
 import RunPage from './pages/RunPage';
 import MorePage from './pages/MorePage';
 import './styles/index.css';
@@ -80,6 +79,12 @@ const SetupCheck: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   return <>{children}</>;
 };
 
+/** Runs became part of the Dashboard (Phase 14): /runs?status=failed lands on /?status=failed. */
+function RunsRedirect() {
+  const { search } = useLocation();
+  return <Navigate to={`/${search}`} replace />;
+}
+
 /** v1 linked runs as /builds/:id. */
 function LegacyBuild() {
   const { id } = useParams();
@@ -117,11 +122,11 @@ function App() {
                   <Route path="/selfhost/:id?" element={<SetupCheck><ProtectedRoute><Suspense fallback={<BootSplash label="Opening the wizard…" />}><SelfHostPage /></Suspense></ProtectedRoute></SetupCheck>} />
                   {DevKit && <Route path="/dev/kit" element={<Suspense fallback={null}><LiveProvider><DevKit /></LiveProvider></Suspense>} />}
                   <Route element={<Shell />}>
-                    <Route index element={<OverviewPage />} />
+                    <Route index element={<DashboardPage />} />
                     <Route path="pipelines" element={<PipelinesPage />} />
                     <Route path="pipelines/:id/:tab?" element={<PipelinePage />} />
                     <Route path="groups/*" element={<GroupRedirect />} />
-                    <Route path="runs" element={<RunsPage />} />
+                    <Route path="runs" element={<RunsRedirect />} />
                     <Route path="runs/:buildId" element={<RunPage />} />
                     <Route path="builds/:id" element={<LegacyBuild />} />
                     <Route path="settings/:section?" element={<SettingsPage />} />

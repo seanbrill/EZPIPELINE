@@ -158,7 +158,7 @@ export default function PipelinePage() {
             {shownRuns.map((r, i) => <PipelineBlock key={r.id} of="run" pipeline={p} run={r} open={opened.isOpen(r.id, i === 0)} onToggle={() => opened.toggle(r.id, i === 0)} />)}
           </div>
         )}
-        {runs.length > 60 && <Link to={`/runs?pipeline=${encodeURIComponent(id)}`} className="text-[13px] text-fg-2 hover:text-fg">All {runs.length} runs →</Link>}
+        {runs.length > 60 && <Link to={`/?pipeline=${encodeURIComponent(id)}`} className="text-[13px] text-fg-2 hover:text-fg">All {runs.length} runs →</Link>}
       </div>}
       {menu.dialogs}
     </Page>

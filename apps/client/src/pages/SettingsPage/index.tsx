@@ -6,7 +6,7 @@
  */
 import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react';
 import { Link, Navigate, useLocation, useParams } from 'react-router-dom';
-import { ChevronLeft, Database, FileText, KeyRound, Palette, Plug, Server, Settings2, UserCircle, Variable } from 'lucide-react';
+import { Bot, ChevronLeft, Database, FileText, KeyRound, Palette, Plug, Server, Settings2, UserCircle, Variable } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useIsPhone } from '../../hooks/useMediaQuery';
@@ -22,13 +22,14 @@ import { installsSnapshot, subscribeInstalls } from '../../lib/pluginInstall';
 const Account = lazy(() => import('./Account'));
 const Appearance = lazy(() => import('./Appearance'));
 const Tokens = lazy(() => import('./Tokens'));
+const Agents = lazy(() => import('./Agents'));
 const General = lazy(() => import('./General'));
 const Plugins = lazy(() => import('./Plugins'));
 const Data = lazy(() => import('./Data'));
 const SelfHosting = lazy(() => import('./SelfHosting'));
 
 const LEGACY: Record<string, string> = { account: 'account', general: 'general', env: 'environment', resources: 'resources', plugins: 'plugins', users: '/admin/users', system: '/admin/health' };
-const TITLES: Record<string, string> = { account: 'Account', appearance: 'Appearance', tokens: 'API tokens', general: 'General', environment: 'Environment', resources: 'Resources', plugins: 'Plugins', data: 'Data', 'self-hosting': 'Self-hosting' };
+const TITLES: Record<string, string> = { account: 'Account', appearance: 'Appearance', tokens: 'API tokens', agents: 'Connect an agent', general: 'General', environment: 'Environment', resources: 'Resources', plugins: 'Plugins', data: 'Data', 'self-hosting': 'Self-hosting' };
 const ADMIN_ONLY = new Set(['general', 'environment', 'resources', 'data', 'self-hosting']);
 
 export default function SettingsPage() {
@@ -61,6 +62,7 @@ export default function SettingsPage() {
       { id: 'account', label: 'Account', icon: <UserCircle /> },
       { id: 'appearance', label: 'Appearance', icon: <Palette />, value: theme[0].toUpperCase() + theme.slice(1) },
       { id: 'tokens', label: 'API tokens', icon: <KeyRound />, count: tokens || undefined, value: tokens ? String(tokens) : undefined },
+      { id: 'agents', label: 'Connect an agent', icon: <Bot /> },
     ] },
   ];
   if (isAdmin) groups.push({ label: phone ? 'Instance · admins' : 'Instance', items: [
@@ -94,6 +96,7 @@ function Section({ id }: { id: string }) {
     case 'account': return <Account />;
     case 'appearance': return <Appearance />;
     case 'tokens': return <Tokens />;
+    case 'agents': return <Agents />;
     case 'general': return <General />;
     case 'plugins': return <Plugins />;
     case 'environment':

@@ -79,7 +79,9 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
       }
     }
     const pages: [string, string, ReactNode, string?][] = [
-      ['Overview', '/', <LayoutDashboard />], ['Pipelines', '/pipelines', <Workflow />], ['Runs', '/runs', <Activity />], ['Docs', '/docs', <Book />],
+      ['Dashboard', '/', <LayoutDashboard />, 'overview runs home'], ['Pipelines', '/pipelines', <Workflow />], ['Docs', '/docs', <Book />, 'help documentation'],
+      ['Failed runs', '/?status=failed', <Activity />, 'runs errors'], ['Runs waiting for approval', '/?status=approval', <Activity />, 'runs approve gate'],
+      ['Settings · Connect an agent', '/settings/agents', <Settings />, 'mcp claude cursor agent connect'], ['Settings · Profile picture', '/settings/account', <Settings />, 'avatar photo picture'],
       ['Settings · Account', '/settings/account', <Settings />, 'password codes mfa email profile'], ['Settings · Appearance', '/settings/appearance', <Settings />, 'theme dark light motion'],
       ['Settings · API tokens', '/settings/tokens', <Settings />, 'token ci script'], ['Settings · Plugins', '/settings/plugins', <Settings />, 'filefreak cli aws azure gcloud kubectl'],
     ];

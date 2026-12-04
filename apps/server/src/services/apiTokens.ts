@@ -54,12 +54,17 @@ export function lookupToken(raw: string): ApiTokenRow | null {
 }
 
 const RUN_ROUTES = [/^\/api\/run-pipeline$/, /^\/api\/builds\/[^/]+\/(approve|abort|action|rollback)$/];
+/** POSTs that only read: a read token may make them. */
+const READ_POSTS = [/^\/api\/config\/content$/, /^\/api\/config\/validate$/];
+/** The MCP endpoint takes every level: each of its tools calls the API with the same token, and is checked there. */
+const ANY_LEVEL = [/^\/api\/mcp$/];
 const NEVER = [/^\/api\/me\/tokens/, /^\/api\/change-password$/, /^\/api\/auth\//, /^\/api\/users(\/|$)/, /^\/api\/agent-tokens/, /^\/api\/admin\/api-tokens/, /^\/api\/setup/];
 
 /** May a token at this level make this request? `path` is the path without the query. */
 export function levelAllows(level: TokenLevel, method: string, path: string): boolean {
   if (NEVER.some((r) => r.test(path)) && !(method === "GET" && path === "/api/users/me")) return false;
   if (method === "GET" || method === "HEAD") return true;
+  if (ANY_LEVEL.some((r) => r.test(path)) || READ_POSTS.some((r) => r.test(path))) return true;
   if (level === "read") return false;
   if (level === "run") return RUN_ROUTES.some((r) => r.test(path));
   return true;

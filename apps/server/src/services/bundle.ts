@@ -27,7 +27,7 @@ import EZPipelineController from "../controllers/EZPipelineController.js";
 import { DatabaseService } from "./Database.js";
 import { globalLayer, groupLayer, listResources, pipelineLayer, readEnv, resourcePath, writeEnv } from "./EnvLayers.js";
 import { decryptCredential, encryptCredential, getCredential, listCredentials } from "./gitCredentials.js";
-import { readSetup, safeName } from "./setup.js";
+import { fitName, readSetup, safeName } from "./setup.js";
 import { readZip, writeZip, type ZipEntry } from "./zip.js";
 
 export const FORMAT = "ezp/1";
@@ -276,7 +276,7 @@ interface Manifest {
 interface EnvOut { key: string; secret: boolean; value: string | null }
 interface PipeIn { key: string; group: string; folder: string; id: string; appName: string; yaml: Buffer; env: EnvOut[]; schedules: { cron: string }[]; watches: { repoUrl: string; branch: string; pollSeconds: number; autoApprove: boolean }[]; resources: Map<string, Buffer> }
 interface GroupIn { rel: string; env: EnvOut[]; credentials: { name: string; kind: "ssh_key" | "token"; username: string | null; publicKey: string | null; useForReads: boolean; secret: string | null }[]; resources: Map<string, Buffer> }
-interface Parsed { manifest: Manifest; groups: GroupIn[]; pipelines: PipeIn[]; global: { env: EnvOut[]; resources: Map<string, Buffer> } | null; history: Record<string, unknown>[] }
+interface Parsed { manifest: Manifest; groups: GroupIn[]; pipelines: PipeIn[]; global: { env: EnvOut[]; resources: Map<string, Buffer> } | null; history: Record<string, unknown>[]; renames: { from: string; to: string }[] }
 
 function parse(buf: Buffer): Parsed {
   const files = readZip(buf);
@@ -303,11 +303,12 @@ function parse(buf: Buffer): Parsed {
   };
   const groups: GroupIn[] = [];
   const pipelines: PipeIn[] = [];
+  const renames: { from: string; to: string }[] = [];
   for (const n of files.keys()) {
     let m = /^groups\/~(?:\/(.+))?\/group\.json$/.exec(n);
     if (m) {
       const g = json<{ env?: EnvOut[]; credentials?: GroupIn["credentials"] }>(n);
-      groups.push({ rel: m[1] ?? "", env: Array.isArray(g.env) ? g.env : [], credentials: Array.isArray(g.credentials) ? g.credentials : [], resources: resUnder(n.slice(0, -"/group.json".length)) });
+      groups.push({ rel: (m[1] ?? "").split("/").filter(Boolean).map((x) => fitName(x, "group")).join("/"), env: Array.isArray(g.env) ? g.env : [], credentials: Array.isArray(g.credentials) ? g.credentials : [], resources: resUnder(n.slice(0, -"/group.json".length)) });
       continue;
     }
     m = /^pipelines\/~\/(.+)\/settings\.json$/.exec(n);
@@ -317,9 +318,14 @@ function parse(buf: Buffer): Parsed {
       const yaml = files.get(`${dir}/pipeline.yaml`);
       if (!yaml) throw err(400, `${dir} has no pipeline.yaml.`);
       const key = m[1];
-      const folder = key.split("/").pop()!;
+      // A folder or group name this server can't use as it is (one made by
+      // hand, or by another version) is adjusted, and the report says so.
+      const parts = key.split("/");
+      const fitted = parts.map((x, i) => fitName(x, i === parts.length - 1 ? "pipeline" : "group"));
+      fitted.forEach((x, i) => { if (x !== parts[i]) renames.push({ from: parts[i], to: x }); });
+      const folder = fitted[fitted.length - 1];
       pipelines.push({
-        key, folder, group: key.split("/").slice(0, -1).join("/"), id: String(sj.id ?? ""), appName: String(sj.appName ?? folder), yaml,
+        key, folder, group: fitted.slice(0, -1).join("/"), id: String(sj.id ?? ""), appName: String(sj.appName ?? parts[parts.length - 1]), yaml,
         env: Array.isArray(sj.env) ? sj.env : [], schedules: Array.isArray(sj.schedules) ? sj.schedules : [], watches: Array.isArray(sj.watches) ? sj.watches : [],
         resources: resUnder(dir),
       });
@@ -329,7 +335,7 @@ function parse(buf: Buffer): Parsed {
   const history = files.has("history.jsonl")
     ? files.get("history.jsonl")!.toString("utf8").split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean)
     : [];
-  return { manifest, groups, pipelines, global, history };
+  return { manifest, groups, pipelines, global, history, renames: renames.filter((r, i) => renames.findIndex((x) => x.from === r.from) === i) };
 }
 
 // Uploaded bundles wait here, for the length of the import flow and a week after.
@@ -400,6 +406,14 @@ const stepsIn = (yaml: string) => { try { const d = YAML.parse(yaml); return Arr
 
 function findHere(group: string, folder: string): Target | undefined {
   return targets().find((t) => (t.group ?? "") === group && folderOf(t) === folder);
+}
+
+/** "Keep both": the copy's name, "X (imported)", or "X (imported 2)" and on while that is taken too. */
+export function importedName(base: string, taken: Set<string>): string {
+  let name = `${base} (imported)`;
+  for (let i = 2; taken.has(name); i++) name = `${base} (imported ${i})`;
+  taken.add(name);
+  return name;
 }
 
 export function plan(id: string, dest: Dest) {
@@ -476,6 +490,7 @@ export function apply(id: string, dest: Dest, decisions: Record<string, Decision
   const plainOf = (v: string | null): string | null => (v && key ? unseal(key, v) : null);
   const want = (k: string): Decision => decisions[k] ?? "skip";
   const rep: Report = { added: 0, replaced: 0, both: 0, skipped: 0, secrets: !s.sealed ? "none" : key ? "unlocked" : "left-sealed", sealedSkipped: 0, pausedSchedules: 0, pausedWatches: 0, runs: 0, credentialsWithoutKey: [], renamed: [], group: root, pipelines: [] };
+  rep.renamed.push(...(parsed.renames ?? []));
 
   // Everything is checked before anything is written.
   for (const p of parsed.pipelines) {
@@ -533,6 +548,13 @@ export function apply(id: string, dest: Dest, decisions: Record<string, Decision
   // Pipelines: files now; their schedules, watches and runs in one transaction after.
   const later: { id: string; p: PipeIn; replace: boolean }[] = [];
   const ids = new Set(targets().map((t) => t.id));
+  // The pipeline names in each group, so a kept copy never takes one already there.
+  const namesIn = new Map<string, Set<string>>();
+  const names = (g: string): Set<string> => {
+    const n = namesIn.get(g) ?? new Set(targets().filter((t) => (t.group ?? "") === g && t.appName).map((t) => t.appName!));
+    namesIn.set(g, n);
+    return n;
+  };
   for (const p of parsed.pipelines) {
     const gp = join(root, p.group);
     const here = findHere(gp, p.folder);
@@ -546,11 +568,12 @@ export function apply(id: string, dest: Dest, decisions: Record<string, Decision
       if (here) {
         let i = 2;
         while (fs.existsSync(path.join(PIPELINES_DIR, ...gp.split("/").filter(Boolean), `${p.folder}-${i}`))) i++;
-        folder = `${p.folder}-${i}`; name = `${p.appName} (imported)`;
+        folder = `${p.folder}-${i}`; name = importedName(p.appName, names(gp));
         rep.renamed.push({ from: p.appName, to: name });
       }
     }
     ids.add(newId);
+    names(gp).add(name);
     if (doc.get("id") !== newId) doc.set("id", newId);
     if (name !== p.appName) doc.set("appName", name);
     const text = doc.get("id") === p.id && name === p.appName ? p.yaml.toString("utf8") : String(doc);
@@ -601,7 +624,7 @@ export function apply(id: string, dest: Dest, decisions: Record<string, Decision
           const d = want(`cred:${g.rel}:${c.name}`);
           if (d === "skip") { rep.skipped++; continue; }
           if (d === "replace") { conn.prepare("DELETE FROM git_credentials WHERE id = ?").run(same.id); rep.replaced++; }
-          else { name = `${c.name} (imported)`; rep.both++; }
+          else { name = importedName(c.name, new Set(existing.map((e) => e.name))); existing.push({ ...same, name }); rep.both++; }
         } else rep.added++;
         conn.prepare("INSERT INTO git_credentials (group_path, name, kind, secret, username, created_by, public_key, use_for_reads) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
           .run(gp, name, c.kind, encryptCredential(plain), c.username || null, userId, c.publicKey || null, c.useForReads && c.kind === "ssh_key" ? 1 : 0);

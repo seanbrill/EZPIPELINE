@@ -4,7 +4,7 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import zlib from "zlib";
 import { readZip, safeEntryName, writeZip } from "../src/services/zip.js";
-import { newSeal, openSeal } from "../src/services/bundle.js";
+import { importedName, newSeal, openSeal } from "../src/services/bundle.js";
 
 describe("zip", () => {
   test("what is written reads back byte for byte", () => {
@@ -69,5 +69,14 @@ describe("sealing", () => {
   test("a seal that asks for absurd memory is not tried", () => {
     const { seal } = newSeal("correct horse battery");
     assert.equal(openSeal({ ...seal, N: 2 ** 24 }, "correct horse battery"), null);
+  });
+});
+
+describe("keeping both", () => {
+  test("a kept copy never takes a name already in the group", () => {
+    const taken = new Set(["E2E groundwork", "E2E groundwork (imported)"]);
+    assert.equal(importedName("E2E groundwork", taken), "E2E groundwork (imported 2)");
+    assert.equal(importedName("E2E groundwork", taken), "E2E groundwork (imported 3)");
+    assert.equal(importedName("Deploy (dev)", taken), "Deploy (dev) (imported)");
   });
 });

@@ -43,7 +43,7 @@ export function NotFound() {
   usePageChrome([{ label: 'Not found' }]);
   return (
     <Page>
-      <EmptyState icon={<Compass />} title="There is nothing at this address" action={<Link to="/" className={buttonClass('primary')}>Go to Overview</Link>}>
+      <EmptyState icon={<Compass />} title="There is nothing at this address" action={<Link to="/" className={buttonClass('primary')}>Go to the Dashboard</Link>}>
         The link may be old, or the pipeline or run it pointed to was deleted.
       </EmptyState>
     </Page>

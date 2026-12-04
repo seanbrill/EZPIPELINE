@@ -3,16 +3,15 @@
  *
  * What the server recorded about the failed step (services/stepFailure.ts): the exit code
  * and what it usually means, where and how the command ran, variables it uses that no
- * layer sets, and the last lines it printed. Enough to see the reason without opening
- * the server. The log below has the rest; "Jump to the error" takes it there.
+ * layer sets. Enough to see the reason without opening the server. It prints no log
+ * lines of its own (P2, f169): the page has ONE log, below, which shows whatever step
+ * is selected; "Show the error" selects the failed step and opens the log at its error.
  */
 import { Link } from 'react-router-dom';
 import { AlertTriangle, ChevronDown, CircleX, Play, RotateCcw } from 'lucide-react';
-import Ansi from 'ansi-to-react';
 import type { BuildHistoryEntry, LogLine, RunStep } from '../../types/build';
 import { formatDurationCompact } from '../../helpers/formatDuration';
 import { Button } from '../ui/Button';
-import { cx } from '../ui/cx';
 
 const outcome = (s: RunStep) => {
   const f = s.failure;
@@ -51,7 +50,7 @@ export function FailureCard({ run, index, lines, canRun, onRerunFrom, onRerunAll
   const passed = before.length > 0 && before.every((s) => s.status === 'success' || s.status === 'skipped');
   const ran = f?.durationMs ?? step.duration;
   const where = f?.substep ? `${f.substepName ?? f.substep}` : step.name;
-  const { excerpt, first } = failureExcerpt(lines, index, f?.substep);
+  const { first } = failureExcerpt(lines, index, f?.substep);
   const lastPassed = [...before].reverse().find((s) => s.status === 'success');
   const fallback = !f && run.error ? run.error : null;
 
@@ -71,7 +70,7 @@ export function FailureCard({ run, index, lines, canRun, onRerunFrom, onRerunAll
         </div>
         {first && (
           <button type="button" onClick={() => onJump(first)} className="flex shrink-0 items-center gap-1 text-[13px] font-medium text-primary-hi hover:underline max-sm:hidden">
-            Jump to the error<ChevronDown className="size-3.5" />
+            Show the error<ChevronDown className="size-3.5" />
           </button>
         )}
       </div>
@@ -96,21 +95,6 @@ export function FailureCard({ run, index, lines, canRun, onRerunFrom, onRerunAll
           <Link to={`/pipelines/${encodeURIComponent(run.pipelineId)}/environment`} className="text-[13px] font-medium text-primary-hi hover:underline">Open Environment</Link>
         </div>
       )}
-
-      {excerpt.length > 0 ? (
-        <div className="border-y border-line bg-log-bg py-2 font-mono text-[12.5px] leading-[1.6] text-log-fg">
-          {excerpt.map((l, i) => (
-            <div key={l.id ?? i} className={cx('px-4 sm:px-[18px] whitespace-pre-wrap break-words',
-              l.level === 'error' || l === first ? 'bg-fail-soft text-fail' : l.stream === 'stderr' ? 'text-warn' : l.stream === 'system' && 'text-fg-3')}>
-              <Ansi>{l.text}</Ansi>
-            </div>
-          ))}
-        </div>
-      ) : f && f.lastLines.length > 0 ? (
-        <div className="border-y border-line bg-log-bg py-2 font-mono text-[12.5px] leading-[1.6] text-fail">
-          {f.lastLines.map((t, i) => <div key={i} className="whitespace-pre-wrap break-words px-4 sm:px-[18px]">{t}</div>)}
-        </div>
-      ) : null}
 
       {canRun && (
         <div className="flex flex-wrap items-center gap-2 bg-bg-2 px-4 py-3 sm:px-[18px]">

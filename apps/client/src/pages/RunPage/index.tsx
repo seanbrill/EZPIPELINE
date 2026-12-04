@@ -63,7 +63,7 @@ export default function RunPage() {
   const subs = useStepTree(run, pipeline?.steps, onEvent);
 
   usePageChrome(
-    run ? [{ label: 'Runs', to: '/runs' }, { label: run.pipelineName, to: `/pipelines/${encodeURIComponent(run.pipelineId)}` }, { label: `#${run.buildNumber}` }] : [{ label: 'Runs', to: '/runs' }, { label: 'Run' }],
+    run ? [{ label: 'Dashboard', to: '/' }, { label: run.pipelineName, to: `/pipelines/${encodeURIComponent(run.pipelineId)}` }, { label: `#${run.buildNumber}` }] : [{ label: 'Dashboard', to: '/' }, { label: 'Run' }],
     undefined,
     [run?.id],
   );
@@ -107,7 +107,7 @@ export default function RunPage() {
         )}
 
         <div id="run-log" className="scroll-mt-4" />
-        <LogView className="h-[60vh] min-h-[320px]" lines={lines} error={error} step={step} scope={scope} focus={jump}
+        <LogView lines={lines} error={error} step={step} scope={scope} focus={jump}
           stepName={scopeName ?? (step !== null ? run.steps[step]?.name : undefined)} fileName={`${run.pipelineId}-${run.buildNumber}.log`} />
         {rerunFrom && (
           <div className="-mt-2 flex justify-end">

@@ -9,7 +9,11 @@ import crypto from "crypto";
 import EZPipelineController, { ApprovalError } from "../controllers/EZPipelineController.js";
 import { canOnPipeline, pathAccess } from "../services/access.js";
 import { AuditService } from "../services/AuditService.js";
+import mcpRouter from "./mcp.js";
 import { systemHealth } from "../services/SystemInfo.js";
+import { checkAvatar } from "../services/avatar.js";
+import { clearFolder, clearWorkspaces, compactDatabase, deleteBackup, deleteOrphans, deleteRuns, planRuns, storageReport } from "../services/storage.js";
+import { storageContext } from "../services/storageContext.js";
 import { CommitService, pendingFrom } from "../services/CommitService.js";
 import Logger from "../controllers/Logger.js";
 import { runActionChain } from "../services/ActionRunner.js";
@@ -370,6 +374,7 @@ router.use(bundleRouter);
 router.use(desktopRouter);
 router.use(selfhostRouter);
 router.use(meRouter);
+router.use(mcpRouter); // POST /mcp: authenticates itself with a personal API token
 
 router.get("/setup-status", (req, res) => {
     if (!AUTH_CONFIG.required) {
@@ -1515,6 +1520,16 @@ router.post("/config/delete-folder", authenticateToken, (req, res) => {
             res.status(400).json({ error: "Invalid type" });
             return;
         }
+        // A group with pipelines in it is refused, as the group drawer says: deleting
+        // the folder would leave their runs, schedules and watches behind, orphaned.
+        if (type === 'yaml') {
+            const g = String(path ?? '').split('/').filter(Boolean).join('/');
+            const inside = (EZPipelineController.instance?.targets ?? []).filter((t) => { const tg = String(t.group ?? ''); return tg === g || tg.startsWith(`${g}/`); });
+            if (inside.length) {
+                res.status(409).json({ error: `${g} holds ${inside.length} pipeline${inside.length === 1 ? '' : 's'}. Move or delete ${inside.length === 1 ? 'it' : 'them'} first, so no run history is lost by accident.` });
+                return;
+            }
+        }
         configController.deleteFolder(type, path);
         EZPipelineController.instance.refreshTargets();
         res.json({ message: "Folder deleted successfully" });
@@ -1859,7 +1874,7 @@ router.get("/pipelines/:targetName/pending-commits", authenticateToken, requireP
 
 // ── Per-user UI state ───────────────────────────────────────────────────────
 // A short allowlist of keys, each a small JSON value. Not a general store.
-const USER_STATE_KEYS = new Set(["notifications.seenAt", "sidebar.collapsed", "runs.filter", "checklist.hidden", "tour.done"]);
+const USER_STATE_KEYS = new Set(["notifications.seenAt", "sidebar.collapsed", "runs.filter", "checklist.hidden", "tour.done", "starred"]);
 
 router.get("/me/state", authenticateToken, (req, res) => {
     const rows = DatabaseService.getInstance().getDb()
@@ -1873,7 +1888,7 @@ router.put("/me/state/:key", authenticateToken, (req, res) => {
     const key = String(req.params.key);
     if (!USER_STATE_KEYS.has(key)) { res.status(400).json({ error: "Unknown key." }); return; }
     const value = JSON.stringify(req.body?.value ?? null);
-    if (value.length > 4000) { res.status(413).json({ error: "Too large." }); return; }
+    if (value.length > 16000) { res.status(413).json({ error: "Too large." }); return; }
     DatabaseService.getInstance().getDb().prepare(
         `INSERT INTO user_state (user_id, key, value, updated_at) VALUES (?, ?, ?, ?)
          ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
@@ -1897,6 +1912,65 @@ router.get("/system/health", authenticateToken, requireAdmin, async (_req, res) 
         res.json(await systemHealth());
     } catch (e: any) {
         res.status(500).json({ error: e.message });
+    }
+});
+
+// ── Storage: what uses the data volume, and freeing it (Phase 14, f173) ────
+
+router.get("/system/storage", authenticateToken, requireAdmin, async (req, res) => {
+    try {
+        res.json(await storageReport(storageContext(), { fresh: req.query.fresh === "1" }));
+    } catch (e: any) {
+        res.status(500).json({ error: e.message });
+    }
+});
+
+/** What "delete runs older than N days, keeping K per pipeline" would remove, before it does. */
+router.get("/system/storage/runs-plan", authenticateToken, requireAdmin, async (req, res) => {
+    try {
+        const p = await planRuns(storageContext(), { olderThanDays: Number(req.query.days ?? 30), keep: Number(req.query.keep ?? 10), keepImages: req.query.keepImages !== "0" });
+        res.json({ runs: p.ids.length, bytes: p.bytes, logLines: p.logLines, keptWithImages: p.keptWithImages });
+    } catch (e: any) {
+        res.status(500).json({ error: e.message });
+    }
+});
+
+/**
+ * One cleanup: { action: "workspace", pipelineId | rel } | { action: "workspaces" }
+ * | { action: "runs", days, keep, keepImages } | { action: "orphans" }
+ * | { action: "compact" } | { action: "backup", name }
+ * | { action: "exports" | "gitCache" | "logs" }. Audited with what it freed.
+ */
+router.post("/system/storage/clean", authenticateToken, requireAdmin, async (req, res) => {
+    const b = (req.body ?? {}) as Record<string, any>;
+    const ctx = storageContext();
+    try {
+        let r;
+        switch (b.action) {
+            case "workspace": r = await clearWorkspaces(ctx, { pipelineId: b.pipelineId ? String(b.pipelineId) : undefined, rel: b.rel ? String(b.rel) : undefined }); break;
+            case "workspaces": r = await clearWorkspaces(ctx, { all: true }); break;
+            case "runs": {
+                const days = Number(b.days);
+                const keep = Number(b.keep);
+                if (!Number.isFinite(days) || days < 0 || !Number.isFinite(keep) || keep < 0) { res.status(400).json({ error: "Say how old (days) and how many to keep per pipeline." }); return; }
+                r = await deleteRuns(ctx, { olderThanDays: days, keep, keepImages: b.keepImages !== false });
+                break;
+            }
+            case "orphans": r = await deleteOrphans(ctx); break;
+            case "compact": r = await compactDatabase(ctx); break;
+            case "backup": r = await deleteBackup(ctx, String(b.name ?? "")); break;
+            case "exports": case "gitCache": case "logs": r = await clearFolder(ctx, b.action); break;
+            default: res.status(400).json({ error: "Unknown cleanup." }); return;
+        }
+        const u = (req as any).user;
+        AuditService.getInstance().record({
+            userId: u?.id ?? null, username: u?.username ?? null, action: `storage.clean.${b.action}`,
+            target: b.pipelineId ?? b.rel ?? b.name ?? null, ip: req.ip ?? null, status: 200,
+            detail: { freed: r.freed, removed: r.removed, skipped: r.skipped.length, days: b.days, keep: b.keep },
+        });
+        res.json(r);
+    } catch (e: any) {
+        res.status(e.status ?? 500).json({ error: e.message });
     }
 });
 
@@ -1930,6 +2004,30 @@ router.delete("/clear-builds", authenticateToken, (req, res) => {
 });
 
 // User Management Routes
+// ── Profile pictures (Phase 14, f174) ───────────────────────────────────────
+
+/** Everyone's picture, for avatars across the app: names and pictures only. */
+router.get("/users/avatars", authenticateToken, (_req, res) => {
+    const rows = DatabaseService.getInstance().getDb()
+        .prepare("SELECT username, display_name AS displayName, avatar FROM users WHERE avatar IS NOT NULL").all() as { username: string; displayName: string | null; avatar: string }[];
+    res.json({ avatars: rows.map((r) => ({ username: r.username, displayName: r.displayName || r.username, src: r.avatar })) });
+});
+
+router.put("/me/avatar", authenticateToken, (req, res) => {
+    try {
+        const src = checkAvatar(req.body?.dataUrl);
+        DatabaseService.getInstance().getDb().prepare("UPDATE users SET avatar = ? WHERE id = ?").run(src, (req as any).user.id);
+        res.json({ ok: true });
+    } catch (e: any) {
+        res.status(e.status ?? 500).json({ error: e.message });
+    }
+});
+
+router.delete("/me/avatar", authenticateToken, (req, res) => {
+    DatabaseService.getInstance().getDb().prepare("UPDATE users SET avatar = NULL WHERE id = ?").run((req as any).user.id);
+    res.json({ ok: true });
+});
+
 router.get("/users", authenticateToken, (req, res) => {
     try {
         const me = (req as any).user;

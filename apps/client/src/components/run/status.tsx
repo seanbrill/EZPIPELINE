@@ -89,6 +89,9 @@ export function RunStatusBadge({ state, children }: { state: RunState; children?
 }
 
 /** The colour of a bar segment, a tile's bottom edge, a minimap cell. */
+/** A pipeline's last run as one dot (folded groups, the sidebar's starred list). */
+export const runDot = (s: RunState | null) => (s === 'failed' ? 'bg-fail' : s === 'approval' || s === 'warning' ? 'bg-warn' : s === 'running' || s === 'starting' ? 'bg-run' : s ? 'bg-primary' : 'border border-dashed border-line-3');
+
 export const STEP_FILL: Record<StepState, string> = {
   done: 'bg-primary',
   running: 'bg-run',

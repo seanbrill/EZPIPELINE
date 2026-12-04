@@ -14,7 +14,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {
-  ArrowRight, ArrowUp, Check, ChevronRight, ChevronsRight, CircleX, Copy, FileText, History, Info, MoreHorizontal,
+  ArrowRight, ArrowUp, Bot, Check, ChevronRight, ChevronsRight, CircleX, Copy, FileText, History, Info, MoreHorizontal,
   Plus, Power, Sparkles, Square, X,
 } from 'lucide-react';
 import { useLive } from '../../contexts/LiveContext';
@@ -219,6 +219,7 @@ function Tile({ size = 32 }: { size?: number }) {
 
 export function AssistantPanel({ open, layout, onClose }: { open: boolean; layout: 'dock' | 'overlay' | 'sheet'; onClose: () => void }) {
   const toast = useToast();
+  const nav = useNavigate();
   const { setEnableAI } = usePreferences();
   // Connects the first time it is opened, then stays: closing the panel keeps the conversation.
   const [woke, setWoke] = useState(open);
@@ -292,6 +293,7 @@ export function AssistantPanel({ open, layout, onClose }: { open: boolean; layou
           { label: 'Copy the conversation', icon: <Copy />, onSelect: () => { void navigator.clipboard?.writeText(transcript(a.items)); toast.success('Conversation copied'); } },
           { label: 'New conversation', icon: <Plus />, onSelect: () => { void a.reset(); setText(''); } },
           { separator: true },
+          { label: 'Connect another agent…', icon: <Bot />, onSelect: () => nav('/settings/agents') },
           { label: 'Turn the assistant off', icon: <Power />, onSelect: () => { setEnableAI(false); toast.info('Assistant turned off', { description: 'Turn it back on in Settings › Appearance.' }); } },
         ]} />
       <button type="button" aria-label="Close the assistant" title="Close (⌘J)" onClick={onClose}

@@ -28,10 +28,13 @@ interface TabsProps<T extends string> {
   label?: string;
 }
 
+// The on and off colours are never both applied: with both, whichever
+// Tailwind happened to emit later won, and the active tab had no underline.
 const TAB =
-  'relative inline-flex h-10 shrink-0 items-center gap-[7px] px-3 text-[13.5px] font-medium text-fg-2 ' +
-  'border-b-2 border-transparent -mb-px transition-colors duration-[var(--dur-fast)] hover:text-fg';
+  'relative inline-flex h-10 shrink-0 items-center gap-[7px] px-3 text-[13.5px] font-medium ' +
+  'border-b-2 -mb-px transition-colors duration-[var(--dur-fast)]';
 const TAB_ON = 'text-fg border-primary';
+const TAB_OFF = 'text-fg-2 border-transparent hover:text-fg';
 
 function Count({ n }: { n: number | string }) {
   return <span className="rounded-full bg-surface-3 px-1.5 py-0.5 font-mono text-[11px] text-fg-3">{n}</span>;
@@ -53,7 +56,7 @@ export function Tabs<T extends string>({ items, value, onChange, className, labe
     return (
       <nav aria-label={label} className={cx('flex gap-1 overflow-x-auto border-b border-line [scrollbar-width:none]', className)}>
         {visible.map((t) => (
-          <NavLink key={t.id} to={t.to ?? '#'} end className={({ isActive }) => cx(TAB, isActive && TAB_ON)}>
+          <NavLink key={t.id} to={t.to ?? '#'} end className={({ isActive }) => cx(TAB, isActive ? TAB_ON : TAB_OFF)}>
             {inner(t)}
           </NavLink>
         ))}
@@ -81,7 +84,7 @@ export function Tabs<T extends string>({ items, value, onChange, className, labe
       {visible.map((t) => {
         const on = t.id === value;
         return (
-          <button key={t.id} type="button" role="tab" data-tab={t.id} aria-selected={on} tabIndex={on ? 0 : -1} onClick={() => onChange?.(t.id)} className={cx(TAB, on && TAB_ON)}>
+          <button key={t.id} type="button" role="tab" data-tab={t.id} aria-selected={on} tabIndex={on ? 0 : -1} onClick={() => onChange?.(t.id)} className={cx(TAB, on ? TAB_ON : TAB_OFF)}>
             {inner(t)}
           </button>
         );

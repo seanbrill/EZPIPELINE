@@ -507,7 +507,7 @@ function Done({ s, me, cred, first, onEdit, onOpen, busy }: {
   return (
     <StepPage step={7} title={`${s.instance.name} is ready`} lede="Here is what you set up. All of it can be changed later in Settings."
       icon={<span className="mb-6 grid size-12 place-items-center rounded-card border border-primary/40 bg-primary/10 text-primary-hi"><Check className="size-6" /></span>}
-      footer={<><span className="hidden text-[13px] text-fg-3 sm:inline">The Getting started list on the Overview keeps track of these.</span><span className="flex-1" /><Next onClick={onOpen} loading={busy}>Open EZPipeline</Next></>}>
+      footer={<><span className="hidden text-[13px] text-fg-3 sm:inline">The Getting started list on the Dashboard keeps track of these.</span><span className="flex-1" /><Next onClick={onOpen} loading={busy}>Open EZPipeline</Next></>}>
       <Card pad={false} className="overflow-hidden">
         {rows.map(([k, v, edit]) => (
           <div key={k} className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-line px-4 py-3.5 last:border-0 sm:flex-nowrap">

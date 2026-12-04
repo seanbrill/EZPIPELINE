@@ -2,7 +2,7 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { parseDocument, parse } from "yaml";
-import { safeEnvironment, safeName, TEMPLATES, withEnvironment } from "../src/services/setup.js";
+import { fitName, safeEnvironment, safeName, TEMPLATES, withEnvironment } from "../src/services/setup.js";
 import { checkPipelineYaml } from "../src/services/substeps.js";
 
 describe("safeName", () => {
@@ -10,10 +10,20 @@ describe("safeName", () => {
     assert.equal(safeName("  4 Seasons Wharton release "), "4 Seasons Wharton release");
     assert.equal(safeName("api_v2.1-beta"), "api_v2.1-beta");
   });
-  test("anything that could be a path, or YAML, is refused", () => {
-    for (const bad of ["", "../x", "a/b", "..", ".hidden", "a\\b", "x\ny", "a..b", "name: evil", "x".repeat(81)]) {
+  test("folder names people make by hand pass (an export of them must import)", () => {
+    for (const ok of ["FileFreak deploy (dev)", "FileFreak provision (dev)", "Site [old]", "R&D", "a+b, c", "Café @home #2", "日本語"]) assert.equal(safeName(ok), ok);
+  });
+  test("anything that could be a path, or YAML, or shell, is refused", () => {
+    for (const bad of ["", "../x", "a/b", "..", ".hidden", "a\\b", "x\ny", "a..b", "name: evil", "x".repeat(101), "a$b", "a`b`", "it's", 'say "hi"', "a*", "a?", "a|b", "a<b>", "(dev)", "end."]) {
       assert.throws(() => safeName(bad), (e: any) => e.status === 400, JSON.stringify(bad));
     }
+  });
+  test("fitName turns any name into one safeName takes", () => {
+    for (const raw of ["../x", "a/b", ".hidden", "a$b", "(dev) site", "end.", "", "***", "x".repeat(300), "it's mine"]) {
+      const n = fitName(raw);
+      assert.equal(safeName(n), n, `${JSON.stringify(raw)} → ${JSON.stringify(n)}`);
+    }
+    assert.equal(fitName("FileFreak deploy (dev)"), "FileFreak deploy (dev)");
   });
 });
 

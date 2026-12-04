@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Check, Folder, Globe, Minus, RotateCcw, Search, Workflow } from 'lucide-react';
+import { Check, ChevronRight, ChevronsDownUp, ChevronsUpDown, Folder, FolderOpen, Globe, Minus, RotateCcw, Search, Workflow } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useLive } from '../../contexts/LiveContext';
 import { useToast } from '../../contexts/ToastContext';
@@ -79,12 +79,22 @@ export default function Permissions() {
   useUnsavedGuard(changed.length > 0);
 
   const groups = useMemo(() => allGroups(pipelines), [pipelines]);
-  const tree = useMemo(() => {
-    const needle = q.toLowerCase();
-    return groups.map((g) => ({ g, ps: pipelines.filter((p) => (p.group ?? '') === g && (!needle || p.appName.toLowerCase().includes(needle) || g.toLowerCase().includes(needle))) }))
-      .filter((x) => !needle || x.ps.length || x.g.toLowerCase().includes(needle));
-  }, [groups, pipelines, q]);
-  const loose = pipelines.filter((p) => !p.group && (!q || p.appName.toLowerCase().includes(q.toLowerCase())));
+  // The tree folds like Pipelines (Phase 14, f173): open is the selection's path, and what you open.
+  const [opened, setOpened] = useState<Set<string>>(() => new Set());
+  const needle = q.trim().toLowerCase();
+  const matches = useCallback((g: string): boolean => !needle || g.toLowerCase().includes(needle)
+    || pipelines.some((p) => ((p.group ?? '') === g || (p.group ?? '').startsWith(`${g}/`)) && p.appName.toLowerCase().includes(needle)), [needle, pipelines]);
+  const kidsOf = (g: string) => groups.filter((x) => x.startsWith(`${g}/`) && !x.slice(g.length + 1).includes('/'));
+  const tops = groups.filter((g) => !g.includes('/'));
+  const loose = pipelines.filter((p) => !p.group && (!needle || p.appName.toLowerCase().includes(needle)));
+  const selPath = sel.kind === 'group' ? sel.path : sel.kind === 'pipeline' ? sel.group ?? '' : '';
+  const isOpen = (g: string) => !!needle || opened.has(g) || (!!selPath && (selPath === g || selPath.startsWith(`${g}/`)) && !opened.has(`!${g}`));
+  const flip = (g: string) => setOpened((o) => {
+    const n = new Set(o);
+    if (isOpen(g)) { n.delete(g); n.add(`!${g}`); } else { n.add(g); n.delete(`!${g}`); }
+    return n;
+  });
+  const allOpen = groups.length > 0 && groups.every(isOpen);
 
   if (err) return <Banner tone="fail">{err}</Banner>;
   if (!people) return <div className="flex flex-col gap-3"><Skeleton className="h-8 w-48" /><Skeleton className="h-80 w-full" /></div>;
@@ -119,14 +129,49 @@ export default function Permissions() {
     : `Set a flag here to override what it inherits, for this ${sel.kind} only.`;
   const risky = FLAGS.filter((f) => f.risky && members.some((m) => { const g = here(draft[m.id] ?? [], sel) ?? inherited(draft[m.id] ?? [], sel).grant; return g?.[f.id] && !m.mfaEnabled; }));
 
-  const item = (s: Sel, label: string, icon: ReactNode, depth = 0) => {
+  const setBelow = (g: string) => members.some((m) => (draft[m.id] ?? []).some((p) => {
+    const t = p.target.toLowerCase();
+    const k = t.startsWith('group:') ? t.slice(6) : t.startsWith('pipeline:') ? (pipelines.find((x) => x.id.toLowerCase() === t.slice(9))?.group ?? '').toLowerCase() : t;
+    return k.startsWith(`${g.toLowerCase()}/`) || (t.startsWith('pipeline:') && k === g.toLowerCase());
+  }));
+
+  const item = (s: Sel, label: string, icon: ReactNode, fold?: { open: boolean; onFlip: () => void; below: boolean }) => {
     const on = keyOf(s) === keyOf(sel);
     const set = members.some((m) => here(draft[m.id] ?? [], s));
     return (
-      <button key={keyOf(s)} type="button" onClick={() => setSel(s)} aria-current={on ? 'true' : undefined} style={{ paddingLeft: 10 + depth * 14 }}
-        className={cx('flex h-8 w-full items-center gap-2 rounded-ctl pr-2.5 text-left text-[13.5px] [&>svg]:size-3.5 [&>svg]:shrink-0', on ? 'bg-surface-3 font-medium text-fg' : 'text-fg-2 hover:bg-surface-2 hover:text-fg')}>
-        {icon}<span className="min-w-0 flex-1 truncate">{label}</span>{set && <span title="Set here for someone" className="size-1.5 rounded-full bg-primary" />}
-      </button>
+      <div key={keyOf(s)} className={cx('group/row flex h-8 w-full items-center rounded-ctl text-[13.5px]', on ? 'bg-surface-3 font-medium text-fg' : 'text-fg-2 hover:bg-surface-2 hover:text-fg')}>
+        {fold ? (
+          <button type="button" onClick={fold.onFlip} aria-expanded={fold.open} aria-label={`${fold.open ? 'Fold' : 'Open'} ${label}`}
+            className="grid size-6 shrink-0 place-items-center rounded-[5px] text-fg-3 hover:bg-surface-3 hover:text-fg">
+            <ChevronRight className={cx('size-3.5 transition-transform duration-[var(--dur-fast)]', fold.open && 'rotate-90')} />
+          </button>
+        ) : <span className="w-6 shrink-0" />}
+        <button type="button" onClick={() => setSel(s)} aria-current={on ? 'true' : undefined}
+          className="flex h-full min-w-0 flex-1 items-center gap-2 pr-2.5 text-left [&>svg]:size-3.5 [&>svg]:shrink-0">
+          {icon}<span className="min-w-0 flex-1 truncate">{label}</span>
+          {set ? <span title="Set here for someone" className="size-1.5 rounded-full bg-primary" />
+            : fold && !fold.open && fold.below ? <span title="Set inside it for someone" className="size-1.5 rounded-full border border-primary" /> : null}
+        </button>
+      </div>
+    );
+  };
+
+  const branch = (g: string): ReactNode => {
+    if (!matches(g)) return null;
+    const open = isOpen(g);
+    const kids = kidsOf(g).filter(matches);
+    const ps = pipelines.filter((p) => (p.group ?? '') === g && (!needle || p.appName.toLowerCase().includes(needle) || g.toLowerCase().includes(needle)));
+    const has = kids.length > 0 || ps.length > 0;
+    return (
+      <div key={g}>
+        {item({ kind: 'group', path: g }, g.split('/').pop()!, open ? <FolderOpen /> : <Folder />, has ? { open, onFlip: () => flip(g), below: setBelow(g) } : undefined)}
+        {open && has && (
+          <div className="ml-3 border-l border-line pl-1.5">
+            {ps.map((p) => item({ kind: 'pipeline', id: p.id, name: p.appName, group: p.group ?? null }, p.appName, <Workflow />))}
+            {kids.map(branch)}
+          </div>
+        )}
+      </div>
     );
   };
 
@@ -140,17 +185,18 @@ export default function Permissions() {
 
       <div className="flex flex-col gap-5 lg:flex-row">
         <aside className="shrink-0 lg:w-[220px]">
-          <Input leading={<Search className="size-4" />} placeholder="Find a pipeline" value={q} onChange={(e) => setQ(e.target.value)} />
-          <div className="mt-3 flex max-h-[240px] flex-col gap-0.5 overflow-y-auto lg:max-h-[calc(100vh-260px)]">
+          <Input leading={<Search className="size-4" />} placeholder="Find a group or pipeline" value={q} onChange={(e) => setQ(e.target.value)} />
+          {groups.length > 0 && !needle && (
+            <button type="button" onClick={() => setOpened(allOpen ? new Set(groups.map((g) => `!${g}`)) : new Set(groups))}
+              className="mt-2 inline-flex items-center gap-1 px-1 text-[12px] text-fg-2 hover:text-fg">
+              {allOpen ? <ChevronsDownUp className="size-3.5" /> : <ChevronsUpDown className="size-3.5" />}{allOpen ? 'Collapse all' : 'Expand all'}
+            </button>
+          )}
+          <div className="mt-2 flex max-h-[280px] flex-col gap-0.5 overflow-y-auto lg:max-h-[calc(100vh-280px)]">
             {item({ kind: 'all' }, 'Everywhere', <Globe />)}
-            {tree.map(({ g, ps }) => {
-              const depth = g.split('/').length - 1;
-              return [
-                item({ kind: 'group', path: g }, g.split('/').pop()!, <Folder />, depth),
-                ...ps.map((p) => item({ kind: 'pipeline', id: p.id, name: p.appName, group: p.group ?? null }, p.appName, <Workflow />, depth + 1)),
-              ];
-            })}
+            {tops.map(branch)}
             {loose.map((p) => item({ kind: 'pipeline', id: p.id, name: p.appName, group: null }, p.appName, <Workflow />))}
+            {needle && !tops.some(matches) && loose.length === 0 && <p className="px-2 py-2 text-[12.5px] text-fg-3">Nothing called that.</p>}
           </div>
         </aside>
 

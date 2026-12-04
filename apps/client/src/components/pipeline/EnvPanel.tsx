@@ -3,13 +3,15 @@
  * pipeline's Environment tab, in a group's settings drawer and in
  * Settings › Environment.
  *
- * v1's editor, made calmer: a sticky add row at the top (KEY = value, Secret,
- * Add, and an optional description under it; paste a whole .env into KEY and
- * it becomes rows), then one row per variable set at this level, edited in
- * place (Enter saves, Esc cancels). Every variable may carry a one-line
- * description of what it is for, kept in the .env file as a comment
- * (services/EnvLayers.ts). Values that come from further up sit below,
- * read-only, struck through where this level overrides them. Saved per row.
+ * v1's editor, made calmer (P3, f170): what this level inherits sits at the
+ * TOP, folded ("From above", read-only, struck through where this level
+ * overrides it); then one card for this level: its header (count, Filter,
+ * Paste .env), the add row as its first row (KEY = value, Secret, Add, an
+ * optional description; paste a whole .env into KEY and it becomes rows; it
+ * scrolls with the list: 2.0.3's sticky add row covered the rows), then one
+ * row per variable, edited in place (Enter saves, Esc cancels). Every variable
+ * may carry a one-line description, kept in the .env file as a comment
+ * (services/EnvLayers.ts). Saved per row.
  *
  * Secrets are masked until someone who may change them reveals one (a POST,
  * so the reveal is audited).
@@ -139,78 +141,94 @@ export function EnvPanel({ scope, note = true, onChange }: { scope: EnvScope; /*
   const shown = all || f ? mine : mine.slice(0, SHOWN);
   const where = 'group' in scope ? scope.group : null;
 
+  const label = own.kind === 'pipeline' ? 'this pipeline' : own.kind === 'global' ? 'app-wide' : own.label.split('/').pop();
+  const inherited = above.map((l) => ({ l, vars: l.vars.filter(match).sort((a, b) => a.key.localeCompare(b.key)) })).filter((x) => x.vars.length > 0);
+  // Struck through where something nearer (this level, or a layer between) sets the same name.
+  const nearerFor = (l: Layer) => (key: string) => {
+    if (own.vars.some((v) => v.key === key)) return 'here';
+    const i = data.layers.indexOf(l);
+    const by = data.layers.slice(i + 1, -1).find((x) => x.vars.some((v) => v.key === key));
+    return by ? `by ${by.label}` : null;
+  };
+  const pasteFromClipboard = async () => {
+    try {
+      const rows = parseDotenv(await navigator.clipboard.readText());
+      if (rows.length) setPasted(rows); else toast.info('Nothing to paste', { description: 'Copy lines like KEY=value first.' });
+    } catch { toast.info('Paste it into the name box', { description: 'This browser does not let the page read the clipboard: press ⌘V in the NEW_KEY box instead.' }); }
+  };
+
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-start gap-3">
-        <p className="flex-1 text-[13px] text-fg-2">
-          {isPipeline ? <>What this pipeline&rsquo;s runs get, on top of its group&rsquo;s and the app-wide values below. Its own value wins, and a step&rsquo;s <code className="font-mono text-[12px]">env:</code> wins over all of them.</>
-            : where ? <>Every {where} pipeline gets these, and so does every subgroup. A pipeline&rsquo;s own value wins over the group&rsquo;s, and the group&rsquo;s over app-wide.</>
-              : <>Every pipeline on this instance gets these. A group&rsquo;s or pipeline&rsquo;s own value wins.</>}
-        </p>
-        {filtering ? (
-          <div className="flex w-[240px] items-center gap-1.5 rounded-ctl border border-line-2 bg-bg-2 px-2.5">
-            <Search className="size-3.5 shrink-0 text-fg-3" />
-            <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && (setQ(''), setFiltering(false))}
-              placeholder="Name or description" aria-label="Filter variables" className="h-8 min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-fg-3" />
-            <button type="button" aria-label="Stop filtering" onClick={() => { setQ(''); setFiltering(false); }} className="text-fg-3 hover:text-fg"><X className="size-3.5" /></button>
+      <p className="text-[13px] text-fg-2">
+        {isPipeline ? <>What this pipeline&rsquo;s runs get, on top of its group&rsquo;s and the app-wide values. Its own value wins, and a step&rsquo;s <code className="font-mono text-[12px]">env:</code> wins over all of them.</>
+          : where ? <>Every {where} pipeline gets these, and so does every subgroup. A pipeline&rsquo;s own value wins over the group&rsquo;s, and the group&rsquo;s over app-wide.</>
+            : <>Every pipeline on this instance gets these. A group&rsquo;s or pipeline&rsquo;s own value wins.</>}
+      </p>
+
+      {inherited.length > 0 && (
+        <FromAbove summary={inherited.map(({ l }) => `${l.kind === 'global' ? 'App-wide' : `${l.label} group`} · ${l.vars.length}`).join(' · ')} open={!!f}>
+          {inherited.map(({ l, vars }) => <Inherited key={l.id} layer={l} vars={vars} nearer={nearerFor(l)} revealed={revealed} onReveal={(k) => void reveal(l, k)} onHide={(k) => hide(l, k)} />)}
+        </FromAbove>
+      )}
+
+      <div className="overflow-hidden rounded-box border border-line">
+        <div className="flex h-[46px] items-center gap-2 border-b border-line bg-surface-2 pl-3.5 pr-2">
+          <b className="truncate text-[13.5px] font-semibold">Set on {label}</b>
+          <span className="font-mono text-[11.5px] text-fg-3">{own.vars.length}</span>
+          <span className="flex-1" />
+          {filtering ? (
+            <div className="flex w-[220px] items-center gap-1.5 rounded-ctl border border-line-2 bg-bg-2 px-2.5">
+              <Search className="size-3.5 shrink-0 text-fg-3" />
+              <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && (setQ(''), setFiltering(false))}
+                placeholder="Name or description" aria-label="Filter variables" className="h-7 min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-fg-3" />
+              <button type="button" aria-label="Stop filtering" onClick={() => { setQ(''); setFiltering(false); }} className="text-fg-3 hover:text-fg"><X className="size-3.5" /></button>
+            </div>
+          ) : (own.vars.length + above.reduce((n, l) => n + l.vars.length, 0)) > 6 && (
+            <Button size="sm" variant="ghost" icon={<Search className="size-3.5" />} onClick={() => setFiltering(true)}>Filter</Button>
+          )}
+          {own.editable && <Button size="sm" variant="ghost" icon={<ClipboardPaste className="size-3.5" />} onClick={() => void pasteFromClipboard()} title="Add every line of a .env you copied">Paste .env</Button>}
+        </div>
+
+        {own.editable ? (
+          <AddRow taken={new Set(own.vars.map((v) => v.key))}
+            onAdd={async (v) => { try { await put(own, v); load(); return true; } catch (e) { toast.error('Could not save it', { description: (e as Error).message }); return false; } }}
+            onPaste={setPasted} />
+        ) : (
+          <p className="flex items-center gap-2 border-b border-line bg-bg-2 px-3.5 py-2.5 text-[12.5px] text-fg-3"><Lock className="size-3.5" />You can read these. Changing them needs edit rights on {own.kind === 'global' ? 'the app-wide environment' : own.label}.</p>
+        )}
+
+        {pasted && <div className="border-b border-line p-3"><PasteReview rows={pasted} taken={new Set(own.vars.map((v) => v.key))} onCancel={() => setPasted(null)}
+          onAdd={async (rows) => {
+            let ok = 0;
+            for (const r of rows) { try { await put(own, r, true); ok++; } catch (e) { toast.error(`Could not save ${r.key}`, { description: (e as Error).message }); } }
+            if (ok) toast.success(`${ok} variable${ok === 1 ? '' : 's'} saved`, { description: 'The next run has them.' });
+            setPasted(null); load();
+          }} /></div>}
+
+        {mine.length > 0 ? (
+          <div>
+            {shown.map((v) => editing === v.key ? (
+              <EditRow key={v.key} v={v} initial={v.secret ? revealed[`${own.id}|${v.key}`] ?? '' : v.value ?? ''} needsReveal={v.secret && revealed[`${own.id}|${v.key}`] === undefined}
+                onReveal={() => reveal(own, v.key)}
+                onCancel={() => setEditing(null)}
+                onSave={async (next) => { try { await put(own, next); setEditing(null); load(); } catch (e) { toast.error('Could not save it', { description: (e as Error).message }); } }} />
+            ) : (
+              <VarRow key={v.key} v={v} value={revealed[`${own.id}|${v.key}`]} editable={own.editable}
+                note={where ? overrideNote(overriders(v.key)) : null}
+                onReveal={() => void reveal(own, v.key)} onHide={() => hide(own, v.key)} onCopy={() => void copy(own, v)}
+                onEdit={async () => { if (v.secret && (await reveal(own, v.key)) == null) return; setEditing(v.key); }}
+                onDelete={() => void remove(own, v)} />
+            ))}
+            {!all && !f && mine.length > SHOWN && (
+              <button type="button" onClick={() => setAll(true)} className="flex h-[38px] w-full items-center border-t border-line px-3.5 text-[12.5px] text-primary-hi hover:bg-surface-2">Show {mine.length - SHOWN} more</button>
+            )}
           </div>
-        ) : (own.vars.length + above.reduce((n, l) => n + l.vars.length, 0)) > 6 && (
-          <Button size="sm" variant="ghost" icon={<Search className="size-3.5" />} onClick={() => setFiltering(true)}>Filter</Button>
+        ) : (
+          <p className="px-4 py-5 text-center text-[13px] text-fg-3">
+            {f ? 'Nothing set here matches.' : own.editable ? 'Nothing set here yet. Add one above, or paste a whole .env into the name box.' : 'Nothing set here.'}
+          </p>
         )}
       </div>
-
-      {own.editable ? (
-        <AddRow taken={new Set(own.vars.map((v) => v.key))}
-          onAdd={async (v) => { try { await put(own, v); load(); return true; } catch (e) { toast.error('Could not save it', { description: (e as Error).message }); return false; } }}
-          onPaste={setPasted} />
-      ) : (
-        <p className="flex items-center gap-2 rounded-box border border-line bg-bg-2 px-3.5 py-2.5 text-[12.5px] text-fg-3"><Lock className="size-3.5" />You can read these. Changing them needs edit rights on {own.kind === 'global' ? 'the app-wide environment' : own.label}.</p>
-      )}
-
-      {pasted && <PasteReview rows={pasted} taken={new Set(own.vars.map((v) => v.key))} onCancel={() => setPasted(null)}
-        onAdd={async (rows) => {
-          let ok = 0;
-          for (const r of rows) { try { await put(own, r, true); ok++; } catch (e) { toast.error(`Could not save ${r.key}`, { description: (e as Error).message }); } }
-          if (ok) toast.success(`${ok} variable${ok === 1 ? '' : 's'} saved`, { description: 'The next run has them.' });
-          setPasted(null); load();
-        }} />}
-
-      {mine.length > 0 ? (
-        <div className="overflow-hidden rounded-box border border-line">
-          {shown.map((v) => editing === v.key ? (
-            <EditRow key={v.key} v={v} initial={v.secret ? revealed[`${own.id}|${v.key}`] ?? '' : v.value ?? ''} needsReveal={v.secret && revealed[`${own.id}|${v.key}`] === undefined}
-              onReveal={() => reveal(own, v.key)}
-              onCancel={() => setEditing(null)}
-              onSave={async (next) => { try { await put(own, next); setEditing(null); load(); } catch (e) { toast.error('Could not save it', { description: (e as Error).message }); } }} />
-          ) : (
-            <VarRow key={v.key} v={v} value={revealed[`${own.id}|${v.key}`]} editable={own.editable}
-              note={where ? overrideNote(overriders(v.key)) : null}
-              onReveal={() => void reveal(own, v.key)} onHide={() => hide(own, v.key)} onCopy={() => void copy(own, v)}
-              onEdit={async () => { if (v.secret && (await reveal(own, v.key)) == null) return; setEditing(v.key); }}
-              onDelete={() => void remove(own, v)} />
-          ))}
-          {!all && !f && mine.length > SHOWN && (
-            <button type="button" onClick={() => setAll(true)} className="flex h-[38px] w-full items-center border-t border-line px-3.5 text-[12.5px] text-primary-hi hover:bg-surface-2">Show {mine.length - SHOWN} more</button>
-          )}
-        </div>
-      ) : (
-        <p className="rounded-box border border-dashed border-line-2 px-4 py-5 text-center text-[13px] text-fg-3">
-          {f ? 'Nothing set here matches.' : own.editable ? 'Nothing set here yet. Add one above, or paste a whole .env into the name box.' : 'Nothing set here.'}
-        </p>
-      )}
-
-      {above.map((l) => {
-        // Struck through where something nearer (this level, or a layer between) sets the same name.
-        const nearer = (key: string) => {
-          if (own.vars.some((v) => v.key === key)) return 'here';
-          const i = data.layers.indexOf(l);
-          const by = data.layers.slice(i + 1, -1).find((x) => x.vars.some((v) => v.key === key));
-          return by ? `by ${by.label}` : null;
-        };
-        const vars = l.vars.filter(match).sort((a, b) => a.key.localeCompare(b.key));
-        if (vars.length === 0) return null;
-        return <Inherited key={l.id} layer={l} vars={vars} nearer={nearer} revealed={revealed} onReveal={(k) => void reveal(l, k)} onHide={(k) => hide(l, k)} />;
-      })}
 
       {isPipeline && (
         <p className="text-[12.5px] leading-relaxed text-fg-3">
@@ -292,8 +310,8 @@ function AddRow({ taken, onAdd, onPaste }: { taken: Set<string>; onAdd: (v: Pars
     onPaste(rows);
   };
   return (
-    <div className="sticky top-0 z-10 -mx-px flex flex-col gap-1.5 bg-surface pb-1">
-      <div className={cx(ROW, 'gap-y-2 rounded-box border border-line-2 bg-bg-2 p-2.5 shadow-e1')}>
+    <div className="flex flex-col gap-1.5 border-b border-line bg-bg-2 px-3 py-2.5">
+      <div className={cx(ROW, 'gap-y-2')}>
         <label className={cx(FIELD, 'font-mono text-[13px] text-primary-hi', bad && '!border-fail-line')}>
           <KeyRound className="size-3.5 shrink-0 text-fg-3" />
           <input ref={keyRef} value={key} onChange={(e) => setKey(e.target.value.toUpperCase().replace(/\s/g, '_'))} onKeyDown={onKey} onPaste={paste}
@@ -387,6 +405,24 @@ function EditRow({ v, initial, needsReveal, onReveal, onCancel, onSave }: {
 }
 
 /** Values from a level above, read-only here (R4): struck through where something nearer sets the same name. */
+/** What this level inherits, folded by default, at the top of the tab (P3). */
+export function FromAbove({ summary, open: forced, children }: { summary: ReactNode; open?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const shown = open || !!forced;
+  return (
+    <div className="overflow-hidden rounded-box border border-dashed border-line-2 bg-bg-2">
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={shown}
+        className="flex h-[38px] w-full items-center gap-2 px-3 text-left text-[12.5px] text-fg-3 hover:text-fg-2">
+        <ChevronDown className={cx('size-3.5 shrink-0 transition-transform', !shown && '-rotate-90')} />
+        <b className="shrink-0 font-semibold text-fg-2">From above</b>
+        <span className="min-w-0 flex-1 truncate">{summary} · read-only here</span>
+        <span className="shrink-0">{shown ? 'Hide' : 'Show'}</span>
+      </button>
+      {shown && <div className="flex flex-col gap-2 border-t border-dashed border-line-2 p-2">{children}</div>}
+    </div>
+  );
+}
+
 function Inherited({ layer, vars, nearer, revealed, onReveal, onHide }: {
   layer: Layer; vars: Var[]; nearer: (key: string) => string | null; revealed: Record<string, string>;
   onReveal: (key: string) => void; onHide: (key: string) => void;
@@ -396,9 +432,9 @@ function Inherited({ layer, vars, nearer, revealed, onReveal, onHide }: {
   const from: ReactNode = layer.kind === 'global' ? <Link to="/settings/environment" className="hover:text-fg">from Settings › Environment</Link>
     : <Link to={groupUrl(layer.label, 'environment')} className="hover:text-fg">from the {layer.label} group</Link>;
   return (
-    <div className="overflow-hidden rounded-box border border-dashed border-line-2">
+    <div className="overflow-hidden rounded-box border border-line bg-surface">
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open}
-        className="flex h-[38px] w-full items-center gap-2 bg-bg-2 px-3.5 text-left text-[12.5px] text-fg-3">
+        className="flex h-[36px] w-full items-center gap-2 bg-surface-2 px-3.5 text-left text-[12.5px] text-fg-3">
         <ChevronDown className={cx('size-3.5 transition-transform', !open && '-rotate-90')} />
         <b className="font-semibold text-fg-2">{label}</b>
         <span onClick={(e) => e.stopPropagation()}>{from}</span>

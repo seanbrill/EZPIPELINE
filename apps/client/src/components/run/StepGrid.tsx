@@ -10,6 +10,7 @@
  *
  * The same component is used at every zoom level and on every screen.
  */
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Layers } from 'lucide-react';
 import { cx } from '../ui/cx';
@@ -36,27 +37,45 @@ export interface TileModel {
 
 interface StepGridProps {
   tiles: TileModel[];
-  /**
-   * Fixed columns by the space the grid has (R2, f157): 8 to a row in a
-   * desktop block, 6, 4, then 2, so tiles are the same width in every block.
-   */
+  /** In a block on a list (R2, f157): at most eight to a row. */
   fixed?: boolean;
   selected?: string | null;
   onSelect?: (key: string) => void;
   /** Called for tiles that have substeps; the parent zooms in. */
   onOpen?: (key: string) => void;
   className?: string;
-  /** Two columns on a phone; desktop fills with 148px minimum tiles. */
+  /** The narrowest a tile gets before a row wraps. */
   minTile?: number;
 }
 
-export function StepGrid({ tiles, selected, onSelect, onOpen, className, minTile = 148, fixed }: StepGridProps) {
-  const grid = (
-    <ol
-      className={cx('grid gap-2', fixed ? 'grid-cols-2 @md:grid-cols-4 @2xl:grid-cols-6 @4xl:grid-cols-8' : 'max-sm:!grid-cols-2', className)}
-      style={fixed ? undefined : { gridTemplateColumns: `repeat(auto-fill, minmax(${minTile}px, 1fr))` }}
-      aria-label="Steps"
-    >
+const GAP = 8;
+
+/**
+ * Balanced columns (Phase 14, f168): as many to a row as fit, then evened out
+ * over the rows it takes, so the tiles always fill the width. Five steps are
+ * five wide, not five of eight with three blanks; eleven are six and five.
+ */
+function useColumns(n: number, minTile: number, cap: number) {
+  const ref = useRef<HTMLOListElement>(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    setWidth(el.getBoundingClientRect().width);
+    const ro = new ResizeObserver(([e]) => setWidth(e.contentRect.width));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const fit = width ? Math.max(1, Math.floor((width + GAP) / (minTile + GAP))) : Math.min(cap, 4);
+  const max = Math.max(1, Math.min(cap, fit, n || 1));
+  const rows = Math.ceil((n || 1) / max);
+  return { ref, cols: Math.ceil((n || 1) / rows) };
+}
+
+export function StepGrid({ tiles, selected, onSelect, onOpen, className, minTile = 140, fixed }: StepGridProps) {
+  const { ref, cols } = useColumns(tiles.length, minTile, fixed ? 8 : 12);
+  return (
+    <ol ref={ref} className={cx('grid gap-2', className)} style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }} aria-label="Steps">
       {tiles.map((t) => (
         <li key={t.key} className="flex min-w-0 flex-col [&>*]:flex-1" data-key={t.key}>
           <StepTile tile={t} selected={selected === t.key} onSelect={onSelect} onOpen={onOpen} />
@@ -64,7 +83,6 @@ export function StepGrid({ tiles, selected, onSelect, onOpen, className, minTile
       ))}
     </ol>
   );
-  return fixed ? <div className="@container">{grid}</div> : grid;
 }
 
 function subCount(states: StepState[]) {

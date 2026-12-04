@@ -19,6 +19,8 @@ import fs from "fs";
 import { authenticateToken } from "../middleware/auth.js";
 import { apply, buildExport, deleteExport, describe, exportPath, inspect, inspectExport, listExports, plan, preview, unlock, type Dest, type Scope } from "../services/bundle.js";
 import { systemHealth } from "../services/SystemInfo.js";
+import { storageReport } from "../services/storage.js";
+import { storageContext } from "../services/storageContext.js";
 import { DATA_DIR } from "../config/index.js";
 import Logger from "../controllers/Logger.js";
 
@@ -44,8 +46,9 @@ const destFrom = (d: any): Dest => (d?.mode === "new" ? { mode: "new", name: Str
 
 router.get("/data", authenticateToken, admin, async (_req, res) => {
   try {
-    const h = await systemHealth();
-    res.json({ dataDir: DATA_DIR, volume: h.volume, database: h.database, disk: h.disk, exports: listExports() });
+    const [h, st] = await Promise.all([systemHealth(), storageReport(storageContext())]);
+    // What the folder holds, by what it is (Phase 14): the same split System health shows.
+    res.json({ dataDir: DATA_DIR, volume: st.categories.map((c) => ({ name: c.id, bytes: c.bytes })), total: st.total, database: h.database, disk: h.disk, exports: listExports() });
   } catch (e) { fail(res, e); }
 });
 

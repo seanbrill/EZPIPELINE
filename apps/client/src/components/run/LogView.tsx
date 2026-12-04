@@ -1,25 +1,30 @@
 /**
- * A run's output, live (design sheet f65, f66, f76).
+ * A run's output, live (design sheet f65, f66, f76; P2, f169).
  *
  * Loads what is stored, then appends lines from the stream. Shows one step's
  * lines when a step is selected. Follows the bottom only while the reader is
  * at the bottom: scrolling up to read stops it, and "Jump to latest" brings
  * it back. It scrolls its own box, never the page (v1's scrollIntoView
  * dragged the whole page down while a build streamed).
+ *
+ * Short by default (P2): 360px, opened at the step's first error line when it
+ * has one, else at the end, so a reader rarely scrolls. Expand grows it to
+ * most of the window and is remembered until Collapse.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Ansi from 'ansi-to-react';
-import { ArrowDown, Copy, Download, Search } from 'lucide-react';
+import { ArrowDown, ChevronsDownUp, ChevronsUpDown, Copy, Download, Search } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useLive } from '../../contexts/LiveContext';
 import { useToast } from '../../contexts/ToastContext';
 import type { LogLine } from '../../types/build';
-import { IconButton } from '../ui/Button';
+import { Button, IconButton } from '../ui/Button';
 import { Input } from '../ui/Field';
 import { Skeleton } from '../ui/Feedback';
 import { cx } from '../ui/cx';
 
 const MAX_LINES = 20_000;
+const EXPANDED = 'ezp.log.expanded';
 
 export function useRunLog(buildId: string, finished: boolean) {
   const { onLine } = useLive();
@@ -64,6 +69,8 @@ export function LogView({ lines, error, step, scope = null, stepName, className,
   const box = useRef<HTMLDivElement>(null);
   const [pinned, setPinned] = useState(true);
   const [filter, setFilter] = useState('');
+  const [expanded, setExpandedState] = useState(() => localStorage.getItem(EXPANDED) === '1');
+  const setExpanded = (v: boolean) => { setExpandedState(v); try { localStorage.setItem(EXPANDED, v ? '1' : '0'); } catch { /* private mode */ } };
 
   const shown = useMemo(() => {
     let l = lines ?? [];
@@ -79,6 +86,23 @@ export function LogView({ lines, error, step, scope = null, stepName, className,
   useEffect(() => {
     if (pinned && box.current) box.current.scrollTop = box.current.scrollHeight;
   }, [shown, pinned]);
+
+  // A new step or scope opens at its first error line, if it has one; else at
+  // the end. Once per step: after that the reader scrolls where they like.
+  const opened = useRef<string | null>(null);
+  const where = `${step}|${scope ?? ''}|${lines === null ? 'loading' : 'loaded'}`;
+  useEffect(() => {
+    if (lines === null || opened.current === where || !box.current) return;
+    opened.current = where;
+    const at = shown.findIndex((l) => l.level === 'error');
+    if (at < 0) { setPinned(true); return; }
+    setPinned(false);
+    requestAnimationFrame(() => {
+      const el = box.current?.querySelector<HTMLElement>(`[data-n="${at}"]`);
+      if (el && box.current) box.current.scrollTop = Math.max(0, el.offsetTop - 48);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [where]);
 
   // "Jump to the error": the line, in the middle of the box, and following stops.
   const marked = focus ? shown.indexOf(focus.line) : -1;
@@ -98,7 +122,8 @@ export function LogView({ lines, error, step, scope = null, stepName, className,
 
   const text = () => shown.map((l) => l.text).join('\n');
   return (
-    <div className={cx('flex min-h-0 flex-col overflow-hidden rounded-card border border-line bg-log-bg', className)}>
+    <div className={cx('flex min-h-0 flex-col overflow-hidden rounded-card border border-line bg-log-bg', className)}
+      style={{ height: expanded ? 'max(480px, calc(100vh - 160px))' : 360 }}>
       <div className="flex items-center gap-2 border-b border-line bg-surface px-3 py-2">
         <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-fg-2">{stepName ? <>Log · <span className="text-fg">{stepName}</span></> : 'Log · all steps'}<span className="ml-2 font-mono text-[11.5px] text-fg-3">{shown.length} lines</span></span>
         <Input className="w-44 max-sm:hidden" leading={<Search />} value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter" aria-label="Filter log" />
@@ -110,6 +135,8 @@ export function LogView({ lines, error, step, scope = null, stepName, className,
           a.click();
           URL.revokeObjectURL(a.href);
         }}><Download className="size-4" /></IconButton>
+        <Button size="sm" icon={expanded ? <ChevronsDownUp className="size-3.5" /> : <ChevronsUpDown className="size-3.5" />} onClick={() => setExpanded(!expanded)}
+          title={expanded ? 'Back to a short log' : 'Show more of the log at once'}>{expanded ? 'Collapse' : 'Expand'}</Button>
       </div>
       <div className="relative min-h-0 flex-1">
         <div ref={box} onScroll={onScroll} className="absolute inset-0 overflow-auto py-2 font-mono text-[length:var(--log-size,12.5px)] leading-[1.6] text-log-fg">

@@ -9,7 +9,7 @@ import { Blk, PageHead } from '../../components/settings/kit';
 import { Button } from '../../components/ui/Button';
 import { Field, Input } from '../../components/ui/Field';
 import { Switch } from '../../components/ui/Toggle';
-import { Avatar } from '../../components/ui/Avatar';
+import { ProfilePicture } from '../../components/settings/ProfilePicture';
 import { Badge } from '../../components/ui/Badge';
 import { Banner, Skeleton } from '../../components/ui/Feedback';
 
@@ -80,12 +80,12 @@ export default function Account() {
 
   return (
     <>
-      <PageHead title="Account" lede="Your profile, password, sign-in codes, and the browsers you’ve trusted."
+      <PageHead title="Account" lede="Your profile and picture, password, sign-in codes, and the browsers you’ve trusted."
         action={<Button variant="primary" disabled={!dirty} loading={saving} onClick={() => void save()}>Save changes</Button>} />
 
       <Blk title="Profile" desc="Shown on runs you start, approvals you give and in the audit log.">
         <div className="flex max-w-[520px] flex-col gap-4">
-          <div className="flex items-center gap-3"><Avatar name={name || me.username} size={44} /><div className="text-[13px] text-fg-3">Initials avatar, made from your display name.</div></div>
+          <ProfilePicture username={me.username} name={name || me.username} />
           <Field label="Display name"><Input value={name} maxLength={80} placeholder={me.username} onChange={(e) => setName(e.target.value)} /></Field>
           <Field label="Username" hint="Can’t be changed: scripts and tokens use it."><Input value={me.username} readOnly disabled mono /></Field>
           <Field label="Email" hint="You can sign in with it, and codes go to it."><Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>

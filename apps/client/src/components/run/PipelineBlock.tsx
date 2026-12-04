@@ -23,14 +23,16 @@
 import { useCallback, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Check, ChevronRight, ChevronsDownUp, ChevronsUpDown, FileText, GitBranch, MoreHorizontal, Play, RotateCcw, Settings, Square, X, Zap } from 'lucide-react';
+import { CalendarDays, Check, ChevronRight, ChevronsDownUp, ChevronsUpDown, Clock, FileText, GitBranch, GitCommitHorizontal, MoreHorizontal, Play, RotateCcw, Settings, Square, Star, X, Zap } from 'lucide-react';
 import { formatDistanceToNowStrict, format, isToday, isYesterday } from 'date-fns';
-import type { BuildHistoryEntry, PipelineInfo } from '../../types/build';
+import type { BuildHistoryEntry, Commit, PipelineInfo } from '../../types/build';
 import { formatDurationCompact } from '../../helpers/formatDuration';
 import { useLive } from '../../contexts/LiveContext';
 import { Button, IconButton } from '../ui/Button';
 import { Badge } from '../ui/Badge';
 import { Menu } from '../ui/Menu';
+import { Popover } from '../ui/Popover';
+import { useStarred } from '../../hooks/useStarred';
 import type { MenuEntry } from '../ui/Menu';
 import { cx } from '../ui/cx';
 import { usePipelineMenu } from '../pipeline/PipelineMenu';
@@ -87,6 +89,12 @@ function ago(iso: string | undefined, live: boolean) {
   return `${formatDistanceToNowStrict(d).replace(/ seconds?/, 's').replace(/ minutes?/, 'm').replace(/ hours?/, 'h').replace(/ days?/, 'd').replace(/ months?/, 'mo').replace(/ years?/, 'y')} ago`;
 }
 
+function exact(iso: string | undefined) {
+  if (!iso) return undefined;
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? undefined : `Started ${format(d, 'EEE d MMM yyyy, HH:mm:ss')}`;
+}
+
 /**
  * The closed block's bar: one segment per step. The running one fills against
  * its usual length; a gate waiting on someone pulses amber. Hover a segment
@@ -132,12 +140,17 @@ function SegmentBar({ r, now, planned }: { r?: BuildHistoryEntry; now: number; p
   );
 }
 
-/** "· ⚡auto  ⎇ main  34749b8  feat(app): …", faint, after the status. */
+/**
+ * "· ⚡auto  ⎇ main  34749b8  [3 commits]", faint, after the status. The
+ * subjects are behind the button (Phase 14, f168): on hover or click it lists
+ * every commit the run took in.
+ */
 function RunMeta({ r }: { r: BuildHistoryEntry }) {
   const c = useRunCommit(r);
   const branch = branchOf(r.triggeredBy);
   const auto = triggerOf(r.triggeredBy).kind === 'auto';
   const sha = c?.sha ?? r.commitSha ?? null;
+  const commits = r.commits?.length ? r.commits : c ? [c] : [];
   if (!auto && !branch && !sha) return null;
   return (
     <span className="flex min-w-0 items-center gap-[5px] overflow-hidden text-fg-3">
@@ -149,7 +162,37 @@ function RunMeta({ r }: { r: BuildHistoryEntry }) {
       )}
       {branch && <><GitBranch className="size-[13px] shrink-0" aria-hidden="true" /><span className="max-w-[10rem] shrink-0 truncate">{branch}</span></>}
       {sha && <code className="mr-[3px] shrink-0 font-mono text-[11.5px] text-fg-2" title={sha}>{sha.slice(0, 7)}</code>}
-      <span className="min-w-0 truncate">{c?.subject ?? (sha ? 'Resolving commit…' : '')}</span>
+      {commits.length > 0 && <CommitsButton commits={commits} />}
+    </span>
+  );
+}
+
+function since(iso: string) {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : formatDistanceToNowStrict(d, { addSuffix: true });
+}
+
+/** "3 commits": the run's commits, newest first, on hover or click. */
+function CommitsButton({ commits }: { commits: Commit[] }) {
+  const n = commits.length;
+  return (
+    <span className="relative z-[1] shrink-0">
+      <Popover width={380} triggerLabel={`${n} commit${n === 1 ? '' : 's'} in this run`}
+        triggerClassName="inline-flex h-[22px] items-center gap-1 rounded-full border border-line-2 bg-surface px-2 text-[11.5px] text-fg-2 hover:border-line-3 hover:text-fg aria-expanded:border-line-3 aria-expanded:text-fg"
+        trigger={<><GitCommitHorizontal className="size-3.5" aria-hidden="true" />{n} commit{n === 1 ? '' : 's'}</>}>
+        <div className="border-b border-line px-3 py-2 text-[12px] font-medium text-fg-2">{n === 1 ? 'The commit in this run' : `${n} commits in this run`}</div>
+        <ul className="max-h-[320px] overflow-y-auto py-1">
+          {commits.map((c) => (
+            <li key={c.sha} className="flex items-start gap-2.5 px-3 py-2">
+              <code className="mt-px shrink-0 font-mono text-[11.5px] text-primary-hi" title={c.sha}>{c.shortSha || c.sha.slice(0, 7)}</code>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[13px] leading-snug text-fg [overflow-wrap:anywhere]">{c.subject || '(no message)'}</span>
+                <span className="mt-0.5 block truncate text-[11.5px] text-fg-3">{c.author}{c.date ? ` · ${since(c.date)}` : ''}{c.files != null ? ` · ${c.files} file${c.files === 1 ? '' : 's'}` : ''}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </Popover>
     </span>
   );
 }
@@ -179,6 +222,8 @@ export function PipelineBlock({ pipeline: p, run: r, open, onToggle, pinned, bod
   const el = r ? runElapsed(r, now) : null;
   const actions = useRunActions();
   const menu = usePipelineMenu(p, pinned || of === 'run' || !p ? r : undefined);
+  const starred = useStarred();
+  const isStar = !!p && starred.isStarred('pipeline', p.id);
   const [approving, setApproving] = useState(false);
   const canRun = !!p && p.permissions?.canRun !== false;
   const name = p?.appName ?? r?.pipelineName ?? 'Pipeline';
@@ -214,6 +259,7 @@ export function PipelineBlock({ pipeline: p, run: r, open, onToggle, pinned, bod
   // ⋯: the pipeline's settings first, then the rest of its menu.
   const items: MenuEntry[] = p
     ? [{ label: 'Pipeline settings', icon: <Settings className="size-4" />, onSelect: () => nav(`/pipelines/${encodeURIComponent(p.id)}/steps`) },
+      { label: isStar ? 'Unstar' : 'Star', icon: <Star className="size-4" />, onSelect: () => starred.toggle('pipeline', p.id) },
       ...(menu.items.length ? [{ separator: true } as const, ...menu.items] : [])]
     : menu.items;
 
@@ -223,8 +269,10 @@ export function PipelineBlock({ pipeline: p, run: r, open, onToggle, pinned, bod
       <div className="relative">
         {/* The whole header opens the run (or, never run, the pipeline). */}
         {!pinned && <Link to={href} aria-label={r ? `Open ${name} #${r.buildNumber}` : `Open ${name}`} className="absolute inset-0 rounded-[inherit] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" />}
-        <div className="grid grid-cols-[18px_minmax(0,1fr)_auto] items-center gap-x-3.5 gap-y-2.5 px-4 pb-2.5 pt-3 max-md:[&>*]:order-[var(--o,0)] md:grid-cols-[20px_18px_minmax(0,1fr)_84px_248px] md:pl-3 md:pr-3.5">
-          {pinned ? <span className="max-md:hidden" /> : (
+        {/* Pinned (the run page) has no chevron, so its mark lines up with the tiles below. */}
+        <div className={cx('grid grid-cols-[18px_minmax(0,1fr)_auto] items-center gap-x-3.5 gap-y-2.5 px-4 pb-2.5 pt-3 max-md:[&>*]:order-[var(--o,0)] md:pr-3.5',
+          pinned ? 'md:grid-cols-[18px_minmax(0,1fr)_104px_auto] md:pl-3.5' : 'md:grid-cols-[20px_18px_minmax(0,1fr)_104px_auto] md:pl-3')}>
+          {pinned ? null : (
             <button type="button" onClick={(e) => { stop(e); onToggle?.(); }} aria-expanded={open} aria-label={open ? 'Hide the steps' : 'Show the steps'}
               className={cx('relative z-[1] mt-px grid size-5 place-items-center self-start rounded-[5px] hover:bg-surface-3 hover:text-fg max-md:hidden', open ? 'bg-surface-3 text-fg' : 'text-fg-3')}>
               <ChevronRight className={cx('size-4 transition-transform duration-[var(--dur-fast)]', open && 'rotate-90')} />
@@ -236,6 +284,7 @@ export function PipelineBlock({ pipeline: p, run: r, open, onToggle, pinned, bod
               {p ? (
                 <Link to={`/pipelines/${encodeURIComponent(p.id)}`} onClick={stop} className="relative z-[1] min-w-0 truncate text-[14.5px] font-semibold hover:underline">{name}</Link>
               ) : <b className="min-w-0 truncate text-[14.5px] font-semibold">{name}</b>}
+              {isStar && <Star className="size-3 shrink-0 self-center text-warn" fill="currentColor" aria-label="Starred" />}
               {r && <span className="shrink-0 font-mono text-[12.5px] text-fg-3">#{r.buildNumber}</span>}
               {env && <span className="shrink-0 self-center"><EnvTag env={env} /></span>}
               {group && <span className="min-w-0 truncate text-[12.5px] text-fg-3">{group}</span>}
@@ -245,11 +294,16 @@ export function PipelineBlock({ pipeline: p, run: r, open, onToggle, pinned, bod
               {r && <RunMeta r={r} />}
             </span>
           </span>
-          <span className="flex flex-col items-end text-right">
-            <span className="font-mono text-[13px] font-medium text-fg">{el != null ? formatDurationCompact(el) : '—'}</span>
-            <span className="mt-0.5 whitespace-nowrap text-[11.5px] text-fg-3">{r ? ago(r.startTime, live) : ' '}</span>
+          {/* Lined up with the two lines beside it: how long, then when (f168). */}
+          <span className="flex flex-col gap-[3px] max-md:items-end max-md:text-right md:self-start" title={r ? exact(r.startTime) : undefined}>
+            <span className="flex h-[21px] items-center gap-1.5 font-mono text-[13px] font-medium text-fg">
+              <Clock className="size-3.5 shrink-0 text-fg-3 max-md:hidden" aria-hidden="true" />{el != null ? formatDurationCompact(el) : '—'}
+            </span>
+            <span className="flex h-[18px] items-center gap-1.5 whitespace-nowrap text-[12px] text-fg-3">
+              {r && <CalendarDays className="size-3.5 shrink-0 max-md:hidden" aria-hidden="true" />}{r ? ago(r.startTime, live) : ' '}
+            </span>
           </span>
-          <span className="relative z-[1] flex items-center justify-end gap-1 max-md:col-span-3 max-md:[--o:4]" onClick={stop}>
+          <span className="relative z-[1] flex items-center justify-end gap-1 max-md:col-span-3 max-md:[--o:4] md:min-w-[236px]" onClick={stop}>
             {stateAction}
             {stateAction && <i aria-hidden="true" className="mx-1 block h-[18px] w-px shrink-0 bg-line-2" />}
             <IconButton size="sm" label={r ? 'Logs' : 'No log yet'} disabled={!r} onClick={() => r && nav(`/runs/${r.id}`)}><FileText className="size-4" /></IconButton>
@@ -265,7 +319,7 @@ export function PipelineBlock({ pipeline: p, run: r, open, onToggle, pinned, bod
         )}
       </div>
       {open && (
-        <div className="border-t border-line px-4 pb-4 pt-3 md:pl-[78px] md:pr-3.5">
+        <div className="border-t border-line px-3.5 pb-3.5 pt-3">
           {body ?? <BlockSteps p={p} r={r} now={now} />}
           {failedStep && !pinned && <FailureStrip r={r!} step={failedStep} />}
         </div>

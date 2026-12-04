@@ -12,6 +12,7 @@ import { Badge } from '../../components/ui/Badge';
 import { Banner, Card, Skeleton } from '../../components/ui/Feedback';
 import { Modal } from '../../components/ui/Modal';
 import { cx } from '../../components/ui/cx';
+import { Storage } from './Storage';
 
 interface Job { id: string; target: string; status: string; activeStep: string | null; startedAt: string }
 interface H {
@@ -20,8 +21,6 @@ interface H {
   docker: { inContainer: boolean; cli: string | null }; canRestart: boolean;
   database: { bytes: number }; disk: { total: number; free: number } | null; volume: { name: string; bytes: number }[]; jobs: Job[];
 }
-
-const LABEL: Record<string, string> = { workspace: 'Workspaces', versions: 'Versions', plugins: 'Plugins', logs: 'Logs', 'git-cache': 'Git cache', pipelines: 'Pipelines', resources: 'Resources', backups: 'Backups' };
 
 export default function Health() {
   const { pipelines } = useLive();
@@ -46,7 +45,6 @@ export default function Health() {
   const pct = h.disk && used != null ? Math.round((used / h.disk.total) * 100) : null;
   const tight = pct != null && pct >= 90;
   const name = (t: string) => pipelines.find((p) => p.id === t)?.appName ?? t;
-  const total = h.volume.reduce((a, v) => a + v.bytes, 0) || 1;
 
   const restart = async () => {
     try {
@@ -76,23 +74,12 @@ export default function Health() {
         <Stat label="Server" value={`v${h.version !== 'unknown' ? h.version : VERSION}`} sub={`Node ${h.node} · ${h.host.platform}/${h.host.arch}`} />
         <Stat label="Uptime" value={uptime(h.uptimeSeconds)} sub={`Since ${new Date(h.startedAt).toLocaleString()}`} />
         <Stat label="Docker" value={h.docker.cli ? 'Available' : 'Not found'} tone={h.docker.cli ? undefined : 'warn'} sub={h.docker.cli ? `${h.docker.cli}${h.docker.inContainer ? ' · in a container' : ''}` : 'Steps that call docker will fail.'} />
-        <Stat label="Database" value={bytes(h.database.bytes)} sub="Runs, log index, users" />
+        <Stat label="Database" value={bytes(h.database.bytes)} sub="Users, settings, runs and their logs" />
         <Stat label="Memory" value={bytes(h.host.memory.rss)} sub={`This server · host has ${bytes(h.host.memory.free)} free of ${bytes(h.host.memory.total)}`} />
         <Stat label="Load" value={h.host.load[0].toFixed(2)} sub={`${h.host.cpus} CPUs · 5m ${h.host.load[1].toFixed(2)} · 15m ${h.host.load[2].toFixed(2)}`} />
       </div>
 
-      <Card className="mt-3">
-        <div className="flex flex-wrap items-baseline gap-x-3">
-          <h2 className="text-[14px] font-semibold">Data volume</h2>
-          {h.disk && used != null && <span className="text-[13px] text-fg-3">{bytes(used)} of {bytes(h.disk.total)} · {pct}% used</span>}
-        </div>
-        {h.disk && <div className="mt-3 h-2 overflow-hidden rounded-full bg-line-2"><div className={cx('h-full rounded-full', tight ? 'bg-warn' : 'bg-primary')} style={{ width: `${pct}%` }} /></div>}
-        <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 text-[12.5px] text-fg-2">
-          {h.volume.filter((v) => v.bytes > 0).slice(0, 8).map((v) => (
-            <li key={v.name} className="inline-flex items-center gap-1.5"><span className="inline-block h-2 rounded-full bg-fg-3" style={{ width: Math.max(4, (v.bytes / total) * 60) }} />{LABEL[v.name] ?? v.name} <span className="text-fg-3">{bytes(v.bytes)}</span></li>
-          ))}
-        </ul>
-      </Card>
+      <Storage />
 
       <Card className="mt-3">
         <h2 className="text-[14px] font-semibold">Running now <span className="font-normal text-fg-3">· {h.jobs.length === 0 ? 'nothing' : `${h.jobs.length} job${h.jobs.length === 1 ? '' : 's'}`}</span></h2>

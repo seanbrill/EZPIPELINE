@@ -127,6 +127,9 @@ server will not start without one of at least 32 characters. See
 | POST | `/api/users` | admin or `can_manage_users` |
 | PATCH | `/api/users/:id` | admin, or self for own fields |
 | DELETE | `/api/users/:id` | admin, not self, not the primary admin |
+| GET | `/api/users/avatars` | any logged-in user: `{"avatars": {"<username>": "data:image/..."}}`, people with a picture only |
+| PUT | `/api/me/avatar` | self. Body `{"dataUrl": "data:image/png;base64,..."}`: PNG, JPEG or WebP, 64 KB at most |
+| DELETE | `/api/me/avatar` | self. Back to initials |
 
 `GET /api/users` gives an admin or user manager everyone's account:
 
@@ -193,6 +196,8 @@ See [Permissions](permissions.md) for what each flag actually gates.
 |---|---|---|
 | GET | `/api/targets` | Filtered and sanitised per user |
 | POST | `/api/run-pipeline` | Body `{"target": "<id or appName>"}` |
+| GET | `/api/pipelines/:id/footprint` | What deleting it removes: `runs`, `live`, `schedules`, ... Needs `editYaml` |
+| DELETE | `/api/pipelines/:id` | Body `{"confirm": "<its appName>"}`. Removes its folder, runs, schedules and watches. 409 while a run is going. Needs `editYaml` |
 | GET | `/api/builds` | Currently tracked builds, filtered |
 | GET | `/api/builds/history` | Returns `{"history": [...]}` |
 | GET | `/api/history/:pipeline` | Returns `{"builds": [...]}`, `all` for everything |
@@ -270,7 +275,7 @@ rather than unpacking an archive.
 | POST | `/api/config/create-pipeline` | |
 | POST | `/api/config/copy-pipeline` | |
 | POST | `/api/config/create-folder` | |
-| POST | `/api/config/delete-folder` | |
+| POST | `/api/config/delete-folder` | A group (`type: "yaml"`) that still holds pipelines is refused with 409 |
 | POST | `/api/config/rename-folder` | |
 | POST | `/api/config/move` | |
 | GET | `/api/config/resources` | `view` on the folder; env files admins only |
@@ -372,6 +377,9 @@ stream and check the last line. Do not call `res.json()` on it.
 | Method | Path | Who |
 |---|---|---|
 | POST | `/api/system/reset` | admin |
+| GET | `/api/system/storage` | admin. What the data folder holds, by kind. Cached 5 minutes; `?fresh=1` measures again |
+| GET | `/api/system/storage/runs-plan` | admin. `?days=30&keep=10&keepImages=1`: what deleting old runs would remove |
+| POST | `/api/system/storage/clean` | admin. Body `{"action": ...}`: `workspace` (one), `workspaces`, `runs`, `compact`, `orphans`, `backup`, `exports`, `gitCache` or `logs`. Leaves anything a live run uses |
 | GET | `/health` | none, and **not** under `/api` |
 
 `/health` returns `{"status":"ok"}`. It already exists in
@@ -459,6 +467,23 @@ Tokens are managed through the JWT-authenticated routes, by admins only:
 
 ---
 
+## MCP
+
+`POST /api/mcp` is a Model Context Protocol server (Streamable HTTP, stateless,
+JSON responses), for Claude Code, Claude Desktop, Cursor or any MCP client.
+Authenticate with an API token from Settings › API tokens, as
+`Authorization: Bearer ezp_...`; Settings › Connect an agent makes one and
+gives you the line to paste. `GET` and `DELETE` answer 405.
+
+Each tool calls this REST API with the same token, so the token's level (read,
+run, full) and your per-pipeline permissions apply, and writes are audited
+under your name. The tools: `whoami`, `list_pipelines`, `get_pipeline`,
+`list_runs`, `get_run`, `get_run_log`, `run_pipeline`, `approve_run`,
+`abort_run`, `update_pipeline_yaml`, `list_env`, `set_env_var`, `list_docs`,
+`read_doc`. `list_env` never returns a secret's value.
+
+---
+
 ## Real-time: SSE for builds, Socket.IO for everything else
 
 This is the single most misdescribed part of the old documentation, so it is
@@ -519,7 +544,6 @@ All six return 404, verified against a running server.
 | `POST /api/upload-yaml` | Use `POST /api/config/upload` |
 | `POST /api/upload-env` | Use `POST /api/config/save` with `type: "env"` |
 | `GET` / `POST /api/env/:targetName` | Use `POST /api/config/content` and `/api/config/save` |
-| `DELETE /api/pipelines/:id` | Use `POST /api/config/delete-folder` |
 | `DELETE /api/users/:userId/permissions/:permissionId` | Resend the full set to `POST /api/users/:id/permissions` |
 
 The old page also described a `read` / `write` / `admin` access-level model.

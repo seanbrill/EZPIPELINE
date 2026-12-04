@@ -226,12 +226,25 @@ export const TEMPLATES: Template[] = [
   }),
 ];
 
-/** A pipeline or group name: letters, digits, spaces, dots, dashes, underscores. Never a path. */
+/**
+ * A pipeline or group name, which is also its folder's name: one path segment,
+ * never a path. Letters (any language), digits, spaces and . _ - ( ) [ ] + , & @ #
+ * so a folder made by hand, like "FileFreak deploy (dev)", imports as it exported.
+ * It starts with a letter or digit (no hidden folders), and nothing a shell or
+ * another OS reads specially: no slashes, quotes, $, `, *, ?, :, |, < or >.
+ */
+export const NAME_RE = /^[\p{L}\p{N}_][\p{L}\p{N}_ .()[\]+,&@#-]*$/u;
+/** The nearest name safeName takes: what an import does with a folder name it can't use as it is. */
+export function fitName(name: string, fallback = "pipeline"): string {
+  let n = name.normalize("NFC").replace(/[^\p{L}\p{N}_ .()[\]+,&@#-]+/gu, "-").replace(/\.{2,}/g, ".").replace(/^[^\p{L}\p{N}_]+/u, "").replace(/[. ]+$/, "").slice(0, 100).trim();
+  if (!n) n = fallback;
+  return n;
+}
 export function safeName(name: unknown, what = "name"): string {
   const n = String(name ?? "").trim();
   if (!n) throw Object.assign(new Error(`Give it a ${what}.`), { status: 400 });
-  if (n.length > 80 || !/^[\w][\w .-]*$/.test(n) || n.includes("..")) {
-    throw Object.assign(new Error(`A ${what} can use letters, digits, spaces, dots, dashes and underscores.`), { status: 400 });
+  if (n.length > 100 || !NAME_RE.test(n) || n.includes("..") || n.endsWith(".")) {
+    throw Object.assign(new Error(`“${n.slice(0, 100)}” can’t be a ${what}: use letters, digits, spaces and . _ - ( ) [ ] + , & @ #, starting with a letter or digit.`), { status: 400 });
   }
   return n;
 }
