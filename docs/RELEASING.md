@@ -14,6 +14,8 @@ installed apps both read that folder.
 | The site's name, and any custom domain | `EZP_SITE_NAME`. For a domain, add a TXT record `_filefreak.<domain>` and a CNAME to `domains.filefreak.page` |
 | Where the self-host image goes on FileFreak's container registry, without a tag | `EZP_IMAGE` (`api.filefreak.io/ezpipeline/ezpipeline`) |
 | A key made for the EZPipeline organisation on FileFreak, allowed `containers:write` (a personal key reaches only its own account's images) | `FILEFREAK_IMAGE_KEY` |
+| The repository, which the pipeline clones and whose GitHub releases hold the Mac's installers. HTTPS reads a public repository with no key | `EZP_REPO_URL` (`https://github.com/seanbrill/EZPIPELINE.git`) |
+| On the Mac that builds: GitHub's CLI, signed in to an account that can make releases | `gh auth login` |
 
 ## The version
 
@@ -22,33 +24,53 @@ names (`ezpipeline-<version>-<mac|win|linux>-<arch>.<ext>`) and the release fold
 `v<version>` all use it. Raise it before a release, together with `APP_VERSION` in
 `apps/server/src/services/version.ts` (the server's tests fail while the two differ).
 
-## Releasing with the pipeline
+## Releasing
 
-`ci/ezpipeline/ezpipeline-release.yaml` is a pipeline for EZPipeline itself. Add it,
-set the variables from `ci/ezpipeline/ezpipeline-release.env.example` on it or its
-group, and install the FileFreak CLI plugin (Settings, Plugins). Then run it. It:
+Two halves. A Mac builds every installer, since only macOS makes the Mac app and anywhere
+else the Windows installer needs Wine. The pipeline holds the FileFreak keys and publishes.
+They meet at the GitHub release `v<version>`, so the Mac needs no FileFreak key.
+
+1. Raise the version, commit, and push. The push starts the pipeline (a git watch on `main`),
+   which waits for the installers.
+2. On a Mac: `npm run release` (`scripts/release-mac.mjs`).
+
+`npm run release` refuses a version FileFreak already has, uncommitted changes, and a commit
+that is not on GitHub, so the installers are the pushed commit. It builds every system
+(`apps/desktop/scripts/dist.mjs --all`, about 15 minutes), then makes the GitHub release
+`v<version>` at that commit with the installers and the notes, and uploads `SHA256SUMS.txt`
+last. A GitHub release for a version that was never published is replaced. It needs
+GitHub's CLI signed in (`gh auth login`).
+
+## The pipeline
+
+`ci/ezpipeline/ezpipeline-release.yaml` is a pipeline for EZPipeline itself. Add it, set its
+variables on it or its group (`EZP_REPO_URL`, `EZP_RELEASE_FOLDER`, `FILEFREAK_KEY`,
+`FILEFREAK_SITE_KEY`, `EZP_SITE_NAME`, `EZP_IMAGE`, `FILEFREAK_IMAGE_KEY`), and install the
+FileFreak CLI plugin (Settings, Plugins). Its host can be Linux, in a container or not. It:
 
 1. checks the programs, the variables, and that the site key can deploy;
 2. clones the repository and runs every package's tests;
-3. publishes the installers **only if** `v<version>` is not in the release folder yet,
-   so a run never replaces files a Mac uploaded (otherwise it only checks the write key);
+3. publishes the installers **only if** `v<version>` is not in the release folder yet: it
+   waits for the Mac's GitHub release (`scripts/fetch-installers.mjs`, up to
+   `EZP_INSTALLERS_WAIT` minutes, 60 if unset), checks each installer against the Mac's
+   `SHA256SUMS.txt`, uploads them with `FILEFREAK_KEY`, and reads them back the way the apps
+   will (`release-check.mjs --strict`). Any other run only checks the key can still write;
 4. publishes the container image the self-host wizard deploys, for x86 and Arm, as
    `$EZP_IMAGE:<version>` and `:latest`, unless that version is there already, then checks
    that a visitor with no key can pull it;
 5. builds the site, whose Download page lists what is in the folder;
 6. deploys it with `filefreak sites deploy out --site $EZP_SITE_NAME`.
 
-On a Linux host, step 3 builds the Windows installer and the Linux AppImages. Only a
-Mac makes the macOS app, so `release-check` then warns that the macOS systems have no
-file. Publish those from a Mac.
+If the run gave up waiting (the Mac's build came later), run the pipeline again once
+`npm run release` has finished.
 
 The first time an image is pushed, make it public on FileFreak (Developers, Container
 images, the repository, Who can pull it). Until then a new cloud instance cannot pull it,
 and the release run and the wizard's Review step both say so.
 
-## Releasing from a Mac
+## By hand, from a Mac
 
-A Mac builds every system:
+Without the pipeline, with the write key on the Mac:
 
 ```bash
 cd apps/desktop && npm ci && cd ../..

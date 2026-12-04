@@ -27,7 +27,17 @@ test("the steps that run npm packages hold no key", () => {
     assert.ok(unset && run.indexOf(unset) < run.search(/^\s*npm (ci|run|test)/m), `${name} unsets the keys before npm`);
     for (const k of KEYS) assert.ok(unset.includes(k), `${name} unsets ${k}`);
   }
+  // The installers come from the Mac's GitHub release, fetched with no key in reach.
+  const publish = step("Publish the installers").replace(/\\\n\s*/g, "");
+  const fetchLine = publish.split("\n").find((l) => l.includes("fetch-installers.mjs"))!;
+  assert.match(fetchLine, /env -u FILEFREAK_KEY -u FILEFREAK_SITE_KEY -u FILEFREAK_IMAGE_KEY /);
+});
+
+test("the pipeline's host builds no installers: they come from a Mac", () => {
+  // A Linux host cannot make the Mac app, nor the Windows installer without Wine (2.2.0's release).
   const publish = step("Publish the installers");
-  for (const line of publish.split("\n").filter((l) => l.includes("dist.mjs"))) assert.match(line, /\$nokeys /);
-  assert.match(publish, /nokeys="env -u FILEFREAK_KEY -u FILEFREAK_SITE_KEY -u FILEFREAK_IMAGE_KEY NODE_ENV=production"/, "installers build with no key in reach, and as production");
+  assert.doesNotMatch(publish, /dist\.mjs/);
+  assert.match(publish, /fetch-installers\.mjs --repo "\$EZP_REPO_URL"/);
+  assert.match(publish, /publish-release\.mjs "\$installers"/);
+  assert.match(publish, /release-check\.mjs --strict "\$installers"/);
 });

@@ -1,12 +1,12 @@
 # EZPipeline, released by EZPipeline: check the code, publish a new version's installers to
 # the FileFreak release folder, build the public site from that folder, and deploy it.
 #
-# A version already in the release folder is left alone, so a run never replaces what a
-# Mac uploaded. On a Linux host the installers are Windows and Linux only: only macOS makes
-# the macOS app, so a Mac publishes those (docs/RELEASING.md), and release-check says which
-# systems a version has no file for.
+# A version already in the release folder is left alone. The installers are built on a Mac
+# (`npm run release`), which puts them on the GitHub release v<version>: only macOS makes the
+# Mac app, and anywhere else the Windows installer needs Wine. This pipeline waits for them,
+# checks them, and uploads them with the key it holds (docs/RELEASING.md).
 #
-# Variables live in EZPipeline, not here: see ezpipeline-release.env.example beside this.
+# Variables live in EZPipeline, not here: docs/RELEASING.md lists them.
 
 id: "da5062ef-1982-41fe-b5f4-1782d206d04b"
 appName: "EZPipeline release"
@@ -72,9 +72,10 @@ steps:
 
   - name: Publish the installers
     description: >
-      Only for a version the release folder does not have yet. Builds the installers this
-      host can make, uploads them with FILEFREAK_KEY, then reads them back the way the
-      apps will. Any other run checks the key can still write, and goes on.
+      Only for a version the release folder does not have yet. Waits for the installers a Mac
+      built (`npm run release` puts them on the GitHub release v<version>), checks each against
+      the Mac's SHA256SUMS.txt, uploads them with FILEFREAK_KEY, then reads them back the way
+      the apps will. Any other run checks the key can still write, and goes on.
     shell: /bin/bash
     cwd: ./ezpipeline
     run: |
@@ -83,18 +84,13 @@ steps:
         node scripts/publish-release.mjs --check
         exit 0
       fi
-      # The installers are built with no key in reach; only the upload holds the write key.
-      # And as production: the host may run with NODE_ENV=development, which made 2.0.0's
-      # desktop UI a development build that asked port 5001 for the API.
-      nokeys="env -u FILEFREAK_KEY -u FILEFREAK_SITE_KEY -u FILEFREAK_IMAGE_KEY NODE_ENV=production"
-      if [ "$(uname)" = Darwin ]; then
-        $nokeys node apps/desktop/scripts/dist.mjs --all
-      else
-        $nokeys node apps/desktop/scripts/dist.mjs --platform win32
-        $nokeys node apps/desktop/scripts/dist.mjs --platform linux
-      fi
-      env -u FILEFREAK_SITE_KEY -u FILEFREAK_IMAGE_KEY node scripts/publish-release.mjs
-      node scripts/release-check.mjs
+      # From the Mac, through GitHub, with no key in reach; only the upload holds the write key.
+      # EZP_INSTALLERS_WAIT: minutes to wait for the Mac (60), which builds for about 15.
+      installers="$PWD/../installers"
+      env -u FILEFREAK_KEY -u FILEFREAK_SITE_KEY -u FILEFREAK_IMAGE_KEY \
+        node scripts/fetch-installers.mjs --repo "$EZP_REPO_URL" --wait "${EZP_INSTALLERS_WAIT:-60}" "$installers"
+      env -u FILEFREAK_SITE_KEY -u FILEFREAK_IMAGE_KEY node scripts/publish-release.mjs "$installers"
+      node scripts/release-check.mjs --strict "$installers"
 
   - name: Publish the image
     description: >

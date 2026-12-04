@@ -18,6 +18,7 @@
     "clean": "npm run reset",
     "package": "docker build -t ezpipeline .",
     "build:dist": "./scripts/build-dist.sh",
+    "release": "node scripts/release-mac.mjs",
     "build:local": "./scripts/build-local.sh",
     "docker:up": "node scripts/docker.mjs up",
     "docker:down": "node scripts/docker.mjs down",
