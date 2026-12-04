@@ -79,7 +79,13 @@ writeFileSync(join(out, "ezpipeline.config.json"), "{}\n");
 const lock = JSON.parse(readFileSync(join(repo, "package-lock.json"), "utf8")).packages;
 const pinned = Object.fromEntries(Object.keys(deps).map((n) => [n, lock[`node_modules/${n}`]?.version ?? deps[n]]));
 writeFileSync(join(out, "package.json"), JSON.stringify({ name: "ezpipeline-server", private: true, type: "module", version, dependencies: pinned }, null, 2));
-run(npm, ["install", "--omit=dev", "--no-audit", "--no-fund", "--no-package-lock", "--workspaces=false"], out, { npm_config_platform: platform, npm_config_arch: arch });
+// --ignore-scripts: nothing here may compile. Both native modules ship a build for every
+// system (checked below), but bcrypt's install script tried the target's build on THIS
+// machine, could not load it (a Windows file on a Mac), and compiled one for this machine
+// instead: a Mac's bcrypt in the Windows and Linux apps, which bcrypt loads before its own
+// builds, so the server could not start. On a Linux host it failed outright (2.2.0's release:
+// g++ cannot build x64 on Arm). npm would also compile better-sqlite3 by its binding.gyp.
+run(npm, ["install", "--omit=dev", "--no-audit", "--no-fund", "--no-package-lock", "--workspaces=false", "--ignore-scripts"], out, { npm_config_platform: platform, npm_config_arch: arch });
 
 // 4. Check the native modules have a build for the target. Both are N-API, so the same
 // file loads in Node and in Electron, and one machine can stage every system.
@@ -96,7 +102,8 @@ for (const mod of Object.keys(prebuilt)) {
   for (const f of readdirSync(join(out, "node_modules", mod, "prebuilds"))) {
     if (!f.startsWith(`${platform}-${arch}`)) rmSync(join(out, "node_modules", mod, "prebuilds", f), { recursive: true, force: true });
   }
-  for (const junk of ["deps", "src", "build"]) if (mod === "better-sqlite3") rmSync(join(out, "node_modules", mod, junk), { recursive: true, force: true });
+  // build/ above all: a module compiled here is loaded before the right build.
+  for (const junk of mod === "better-sqlite3" ? ["deps", "src", "build"] : ["build"]) rmSync(join(out, "node_modules", mod, junk), { recursive: true, force: true });
 }
 
 // What is here, for the smoke test and anyone opening the folder.
