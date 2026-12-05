@@ -2,6 +2,17 @@
   "note": "What each version changed, newest first. The Download page shows it under each version. Add the new version here before releasing it (docs/RELEASING.md).",
   "entries": [
     {
+      "version": "2.2.1",
+      "date": "2026-12-05",
+      "notes": [
+        ["One Settings.", "Admin is a section of it, shown only to admins, and each thing is in one place: one list of tokens, with Connect an agent beside New API token."],
+        ["A dot on the version", "by the logo when a newer one is out. A click shows what is new."],
+        ["Nothing lost without a word.", "When the desktop app finds this computer's data gone, it asks: restore from an export, or start a new one."],
+        ["Usual times.", "While a run goes, each step shows what it usually takes, and so does the run."],
+        ["Safety in the pipeline's settings,", "and its own words for \"are you sure?\" before a run."]
+      ]
+    },
+    {
       "version": "2.2.0",
       "date": "2026-12-04",
       "notes": [
