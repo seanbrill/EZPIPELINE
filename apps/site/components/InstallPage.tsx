@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import releasesFile from "../content/releases.json";
 import type { Download as File, Release, System } from "../lib/downloads";
 import { CopyButton } from "./CopyButton";
-import { Arrow, Check, Monitor, Shield, Terminal, Users, Warning } from "./icons";
+import { Arrow, Check, Mark, Monitor, Shield, Terminal, Users, Warning } from "./icons";
 import { chipName, useOffer, useReleases } from "./useDownloads";
 
 const BUILT = releasesFile.releases as Release[];
@@ -126,7 +126,7 @@ function MacSteps({ name }: { name: string }) {
       <Step n={2} title="Drag EZPipeline to Applications"><p>{zip ? "Move it into the Applications folder." : "Drop it on the folder. Then eject the disk image from Finder's sidebar."}</p>
         <div className="finder" aria-hidden="true"><div className="fbar"><i style={{ background: "#ff5f57" }} /><i style={{ background: "#febc2e" }} /><i style={{ background: "#28c840" }} /><span>EZPipeline</span></div>
           <div className="fbody">
-            <div className="fi"><svg className="appi" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#10b981" /><path d="M12.5 9.5H6.5V22.5H12.5M6.5 16H20.5M16 9.5H25L16 22.5H23" fill="none" stroke="#022c22" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /><path d="M6.5 16H20.5L16 22.5H25" fill="none" stroke="#ecfdf5" strokeWidth="0.9" strokeLinecap="round" strokeLinejoin="round" /><circle cx="6.5" cy="16" r="2.3" fill="#022c22" /><circle cx="6.5" cy="16" r="1.15" fill="#ecfdf5" /><circle cx="20.5" cy="16" r="2.3" fill="#022c22" /><circle cx="20.5" cy="16" r="1.15" fill="#ecfdf5" /><circle cx="25" cy="22.5" r="2.65" fill="#022c22" /><circle cx="25" cy="22.5" r="1.5" fill="#ecfdf5" /></svg>EZPipeline</div>
+            <div className="fi"><Mark className="appi" />EZPipeline</div>
             <svg className="arr" viewBox="0 0 120 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M6 12h104" strokeDasharray="4 7" /><path d="m104 6 6 6-6 6" /></svg>
             <div className="fi"><svg className="fol" viewBox="0 0 24 22"><path d="M21 19.5a1.5 1.5 0 0 0 1.5-1.5V7.5A1.5 1.5 0 0 0 21 6h-8.4a1.5 1.5 0 0 1-1.25-.67L10.1 3.4A1.5 1.5 0 0 0 8.85 2.7H3A1.5 1.5 0 0 0 1.5 4.2V18A1.5 1.5 0 0 0 3 19.5Z" /></svg>Applications</div>
           </div></div></Step>

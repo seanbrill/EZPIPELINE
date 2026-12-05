@@ -177,7 +177,7 @@ export default function LoginPage() {
               {canPasskey && <Button type="button" variant="secondary" size="lg" icon={<KeyRound className="size-4" />} disabled={busy} onClick={withPasskey}>Sign in with a passkey</Button>}
             </div>
           )}
-          <p className="text-[12.5px] leading-relaxed text-fg-3">Forgot your password? An admin can set a new one for you in Admin › Users &amp; roles.</p>
+          <p className="text-[12.5px] leading-relaxed text-fg-3">Forgot your password? An admin can set a new one for you in Settings › Users &amp; roles.</p>
         </form>
       )}
 
@@ -198,7 +198,7 @@ export default function LoginPage() {
               : <button type="button" className="text-primary-hi hover:underline" onClick={stage === 'code' ? resend : () => setStage('email')}>{stage === 'code' ? 'Send a new code' : 'Use a different email'}</button>}
             <span>Check spam first</span>
           </div>
-          {stage === 'code' && <p className="text-[12.5px] leading-relaxed text-fg-3">Lost access to this inbox? An admin can turn email codes off for your account in Admin › Users &amp; roles.</p>}
+          {stage === 'code' && <p className="text-[12.5px] leading-relaxed text-fg-3">Lost access to this inbox? An admin can turn email codes off for your account in Settings › Users &amp; roles.</p>}
         </div>
       )}
 
@@ -231,7 +231,7 @@ export default function LoginPage() {
             {way !== 'recovery' && <button type="button" className="text-primary-hi hover:underline" onClick={() => { setWay('recovery'); setError(''); }}>Use a recovery code</button>}
             {canPasskey && <button type="button" className="text-primary-hi hover:underline" onClick={withPasskey}>Use a passkey instead</button>}
           </div>
-          <p className="text-[12.5px] leading-relaxed text-fg-3">Lost your phone and your recovery codes? An admin can turn the app off for your account in Admin › Users &amp; roles.</p>
+          <p className="text-[12.5px] leading-relaxed text-fg-3">Lost your phone and your recovery codes? An admin can turn the app off for your account in Settings › Users &amp; roles.</p>
         </div>
       )}
 

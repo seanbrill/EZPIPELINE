@@ -34,8 +34,8 @@ Authorization: Bearer <token from POST /api/login>
 ```
 
 Scripts, CI and agents use a **personal API token** in the same header,
-`Authorization: Bearer ezp_...`, made in Settings › API tokens (or Connect an
-agent). It acts as the person who made it, limited further by what it was
+`Authorization: Bearer ezp_...`, made in Settings › Tokens & agents (New API token,
+or Connect an agent). It acts as the person who made it, limited further by what it was
 granted, area by area:
 
 | Area | See | Change / Allow |
@@ -71,9 +71,9 @@ These need you signed in: a token cannot manage tokens. Tokens made before
 2.0.5 keep what their level allowed: read sees, run also starts, stops and
 approves runs, full changes everything but people.
 
-The routes under `/api/agent` take an **agent token** instead: a separate
-credential minted at `POST /api/agent-tokens`, meant for scripts rather than
-people. A user JWT will not open them and an agent token will not open
+The routes under `/api/agent` take an **agent token** instead: an older,
+separate credential for scripts, no longer made since 2.2 (the ones made before
+keep working until revoked). A user JWT will not open them and an agent token will not open
 anything else. See [Agent API](#agent-api).
 
 ### Errors
@@ -499,12 +499,12 @@ permission.
 The write rejects an empty `content` as a missing field, so you cannot blank a
 file through this route.
 
-Tokens are managed through the JWT-authenticated routes, by admins only:
+The ones already made are listed and revoked through the JWT-authenticated
+routes, by admins only. New ones are not made: use a personal API token.
 
 | Method | Path | Who |
 |---|---|---|
 | GET | `/api/agent-tokens` | admin |
-| POST | `/api/agent-tokens` | admin |
 | DELETE | `/api/agent-tokens/:id` | admin |
 
 ---
@@ -513,9 +513,9 @@ Tokens are managed through the JWT-authenticated routes, by admins only:
 
 `POST /api/mcp` is a Model Context Protocol server (Streamable HTTP, stateless,
 JSON responses), for Claude Code, Claude Desktop, Cursor or any MCP client.
-Authenticate with an API token from Settings › API tokens, as
-`Authorization: Bearer ezp_...`; Settings › Connect an agent makes one and
-gives you the line to paste. `GET` and `DELETE` answer 405.
+Authenticate with an API token from Settings › Tokens & agents, as
+`Authorization: Bearer ezp_...`; Connect an agent, in the same place, makes one
+and gives you the line to paste. `GET` and `DELETE` answer 405.
 
 Each tool calls this REST API with the same token, so the token's grant and
 your per-pipeline permissions apply, and writes are audited under your name.

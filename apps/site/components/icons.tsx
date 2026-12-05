@@ -23,9 +23,22 @@ export const GitHub = (p: P) => <Ic {...p}><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.
 /** Windows: four panes, as the sheet draws it. */
 export const Windows = () => <span className="win4" aria-hidden="true"><i></i><i></i><i></i><i></i></span>;
 
-/** The logo (f37). */
-export const Mark = ({ size, className = "mark" }: { size?: number; className?: string }) => (
-  <svg className={className} viewBox="0 0 32 32" aria-hidden="true" style={size ? { width: size, height: size } : undefined}>
+/**
+ * The logo (f37), the one drawing every page uses: the app's LogoMark. Below 20px the thread and
+ * stations turn to mush, so it keeps only the letters, drawn heavier: the favicon (app/icon.svg).
+ * `label` makes it an image a screen reader names; without one it is decoration.
+ */
+export const Mark = ({ size, className = "mark", style, label }: { size?: number; className?: string; style?: React.CSSProperties; label?: string }) => {
+  const a11y = { role: label ? "img" : undefined, "aria-label": label, "aria-hidden": label ? undefined : true };
+  const st = size ? { width: size, height: size, ...style } : style;
+  if (size && size < 20) return (
+    <svg className={className} viewBox="0 0 32 32" {...a11y} style={st}>
+      <rect width="32" height="32" rx="8" fill="#10b981" />
+      <path d="M12.5 9.5H6.5V22.5H12.5M6.5 16H20.5M16 9.5H25.5L16 22.5H25.5" fill="none" stroke="#022c22" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+  return (
+  <svg className={className} viewBox="0 0 32 32" {...a11y} style={st}>
     <rect width="32" height="32" rx="9" fill="#10b981" />
     <path d="M12.5 9.5H6.5V22.5H12.5M6.5 16H20.5M16 9.5H25L16 22.5H23" fill="none" stroke="#022c22" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
     <path d="M6.5 16H20.5L16 22.5H25" fill="none" stroke="#ecfdf5" strokeWidth="0.9" strokeLinecap="round" strokeLinejoin="round" />
@@ -33,7 +46,8 @@ export const Mark = ({ size, className = "mark" }: { size?: number; className?: 
     <circle cx="20.5" cy="16" r="2.3" fill="#022c22" /><circle cx="20.5" cy="16" r="1.15" fill="#ecfdf5" />
     <circle cx="25" cy="22.5" r="2.65" fill="#022c22" /><circle cx="25" cy="22.5" r="1.5" fill="#ecfdf5" />
   </svg>
-);
+  );
+};
 export const Logo = () => <span className="logo"><Mark /><span><b>EZ</b>Pipeline</span></span>;
 export const Search = (p: P) => <Ic {...p}><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></Ic>;
 export const Pencil = (p: P) => <Ic {...p}><path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" /></Ic>;

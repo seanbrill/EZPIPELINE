@@ -1,4 +1,8 @@
-# Everything EZPIPELINE needs, in one Docker project called "ezpipeline".
+# Everything EZPIPELINE needs, in one Docker project called "ezpipeline-dev".
+# Every name it makes says dev (the containers, the images, the network and the
+# data volume, ezpipeline-dev_ezpipeline_data), so in Docker Desktop it cannot
+# be mistaken for the desktop app's instance (ezpipeline-desktop-*) or a deploy
+# (ezpipeline-prod, deploy/compose.yml).
 #
 # A DEVELOPMENT stack: the server runs from this checkout and restarts when a
 # file changes, which fails every run in flight. Deploys you depend on belong
@@ -50,7 +54,7 @@
 # ezpipeline.config.json disagree about those numbers, because nothing in the
 # running system would otherwise tell you.
 
-name: ezpipeline
+name: ezpipeline-dev
 
 services:
   # Prepares the writable directories and asserts the native module works,
@@ -59,7 +63,7 @@ services:
     build:
       context: .
       dockerfile: apps/server/Dockerfile
-    container_name: ezpipeline-init
+    container_name: ezpipeline-dev-init
     environment:
       NODE_ENV: ${NODE_ENV:-development}
       # Passed through so a real deployment can supply one. Left EMPTY here on
@@ -82,7 +86,7 @@ services:
     build:
       context: .
       dockerfile: apps/server/Dockerfile
-    container_name: ezpipeline-server
+    container_name: ezpipeline-dev-server
     env_file:
       # required:false because .env is gitignored and a fresh clone has none.
       # Without it compose refuses to start with a missing-file error, which is
@@ -160,7 +164,7 @@ services:
     build:
       context: .
       dockerfile: apps/client/Dockerfile
-    container_name: ezpipeline-client
+    container_name: ezpipeline-dev-client
     environment:
       NODE_ENV: ${NODE_ENV:-development}
       # Vite watches with chokidar. macOS and Windows bind mounts do not
@@ -202,7 +206,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: ezpipeline-app
+    container_name: ezpipeline-dev-app
     env_file:
       - path: .env
         required: false

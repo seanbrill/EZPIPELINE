@@ -10,14 +10,22 @@ import { ChevronRight } from 'lucide-react';
 import { cx } from '../ui/cx';
 
 export interface NavItem { id: string; label: string; icon: ReactNode; count?: number; dot?: boolean; value?: string; hidden?: boolean }
-export interface NavGroup { label: string; items: NavItem[]; note?: string }
+/**
+ * A group of sections. `sub`: a smaller heading inside the group before it (Settings' Admin,
+ * f198), left out when none of its items shows. `lede`: a line under the heading.
+ */
+export interface NavGroup { label: string; items: NavItem[]; note?: string; lede?: string; sub?: boolean }
+const shown = (groups: NavGroup[]) => groups.filter((g) => !g.sub || g.items.some((i) => !i.hidden));
 
 export function SubNav({ base, groups, current }: { base: string; groups: NavGroup[]; current: string }) {
   return (
     <nav aria-label="Sections" className="sticky top-6 flex w-[200px] shrink-0 flex-col self-start">
-      {groups.map((g, gi) => (
-        <div key={g.label} className={cx(gi > 0 && 'mt-6')}>
-          <div className="mb-2 px-2.5 font-mono text-[11px] uppercase tracking-[0.12em] text-fg-3">{g.label}</div>
+      {shown(groups).map((g, gi) => (
+        <div key={g.label} className={cx(gi > 0 && (g.sub ? 'mt-3' : 'mt-6'))}>
+          {g.sub
+            ? <div className="mb-1 px-2.5 text-[12px] font-medium text-fg-3">{g.label}</div>
+            : <div className={cx('px-2.5 font-mono text-[11px] uppercase tracking-[0.12em] text-fg-3', g.lede ? 'mb-1' : 'mb-2')}>{g.label}</div>}
+          {g.lede && <p className="px-2.5 text-[12px] text-fg-3">{g.lede}</p>}
           {g.items.filter((i) => !i.hidden).map((i) => (
             <Link key={i.id} to={`${base}/${i.id}`} aria-current={current === i.id ? 'page' : undefined}
               className={cx('flex h-9 items-center gap-2.5 rounded-ctl px-2.5 text-[14px] [&>svg]:size-4', current === i.id ? 'bg-surface-3 font-medium text-fg' : 'text-fg-2 hover:bg-surface-2 hover:text-fg')}>
@@ -37,10 +45,11 @@ export function SubNav({ base, groups, current }: { base: string; groups: NavGro
 export function NavList({ base, groups }: { base: string; groups: NavGroup[] }) {
   return (
     <div className="flex flex-col gap-6">
-      {groups.map((g) => (
-        <section key={g.label}>
-          <div className="mb-2 px-1 font-mono text-[11px] uppercase tracking-[0.12em] text-fg-3">{g.label}</div>
-          <div className="overflow-hidden rounded-card border border-line-2 bg-surface">
+      {shown(groups).map((g) => (
+        <section key={g.label} className={cx(g.sub && '-mt-3')}>
+          <div className={cx('mb-2 px-1', g.sub ? 'text-[13px] font-medium text-fg-3' : 'font-mono text-[11px] uppercase tracking-[0.12em] text-fg-3')}>{g.label}</div>
+          {g.lede && <p className="-mt-1 mb-1 px-1 text-[13px] text-fg-3">{g.lede}</p>}
+          {g.items.some((i) => !i.hidden) && <div className="overflow-hidden rounded-card border border-line-2 bg-surface">
             {g.items.filter((i) => !i.hidden).map((i) => (
               <Link key={i.id} to={`${base}/${i.id}`} className="flex h-[52px] items-center gap-3 border-b border-line px-4 text-[15px] last:border-0 [&>svg]:size-[18px] [&>svg]:text-fg-2">
                 {i.icon}<span className="flex-1">{i.label}</span>
@@ -48,7 +57,7 @@ export function NavList({ base, groups }: { base: string; groups: NavGroup[] }) 
                 <ChevronRight className="!size-4 text-fg-3" />
               </Link>
             ))}
-          </div>
+          </div>}
         </section>
       ))}
     </div>

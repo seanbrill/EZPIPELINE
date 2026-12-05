@@ -1,5 +1,6 @@
 /**
- * Settings › Connect an agent (Phase 14, f174).
+ * Connect an agent (Phase 14, f174), opened from Settings › Tokens & agents (f198): the
+ * tokens it makes are listed there, with the API tokens, once.
  *
  * EZPipeline is an MCP server at /api/mcp, and through it an agent can do
  * anything the API can (2.0.5, f177), within what its token was granted. Four
@@ -9,20 +10,16 @@
  * for anything else), and test the connection from here. The token is shown
  * once, filled into the snippets, and never again.
  */
-import { useEffect, useMemo, useState } from 'react';
-import { Bot, Check, CheckCircle2, Copy, KeyRound, PlugZap, SlidersHorizontal, Trash2, XCircle } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Check, CheckCircle2, Copy, KeyRound, PlugZap, SlidersHorizontal, X, XCircle } from 'lucide-react';
 import { api } from '../../lib/api';
 import API_URL from '../../config/api';
-import { ago } from '../../lib/format';
 import { useToast } from '../../contexts/ToastContext';
-import { useConfirm } from '../../contexts/ConfirmationContext';
-import { PageHead } from '../../components/settings/kit';
 import { Button } from '../../components/ui/Button';
 import { Field, Input, Select } from '../../components/ui/Field';
 import { EditGrantModal, GrantChips, PermissionPicker } from '../../components/settings/permissions';
-import { EXPIRY, expiryLabel, grantSummary, type Grant, type GrantData, type Tok } from '../../components/settings/grant';
+import { EXPIRY, expiryLabel, type Grant, type GrantData, type Tok } from '../../components/settings/grant';
 import { Tabs } from '../../components/ui/Tabs';
-import { Skeleton } from '../../components/ui/Feedback';
 import { cx } from '../../components/ui/cx';
 
 type Client = 'claude-code' | 'claude-desktop' | 'cursor' | 'vscode' | 'other';
@@ -36,7 +33,7 @@ const origin = () => (API_URL || window.location.origin).replace(/\/$/, '');
 function snippet(c: Client, url: string, token: string): { where: string; code: string; lang: 'sh' | 'json' | 'text' } {
   switch (c) {
     case 'claude-code':
-      return { where: 'Run in a terminal. Add --scope user to have it in every project.', lang: 'sh', code: `claude mcp add --transport http ezpipeline ${url} \\\n  --header "Authorization: Bearer ${token}"` };
+      return { where: 'Run in a terminal. --scope user gives it to Claude Code in every folder; leave it out for this folder only.', lang: 'sh', code: `claude mcp add --transport http --scope user ezpipeline ${url} \\\n  --header "Authorization: Bearer ${token}"` };
     case 'claude-desktop':
       return {
         where: 'Settings › Developer › Edit Config (claude_desktop_config.json), then restart Claude Desktop. It needs Node.js for npx.', lang: 'json',
@@ -51,30 +48,21 @@ function snippet(c: Client, url: string, token: string): { where: string; code: 
   }
 }
 
-export default function Agents() {
+/** The four steps, in a card. `data`: the areas and presets; `onMade`/`onSaved`: the list above it hears of each token. */
+export function ConnectAgent({ data, onMade, onSaved, onClose }: { data: GrantData; onMade: (rec: Tok) => void; onSaved: (rec: Tok) => void; onClose: () => void }) {
   const toast = useToast();
-  const { confirm } = useConfirm();
   const [name, setName] = useState('Claude Code');
   const [days, setDays] = useState('90');
   const [stage, setStage] = useState<'name' | 'perms'>('name');
-  const [data, setData] = useState<GrantData | null>(null);
-  const [grant, setGrant] = useState<Grant | null>(null);
+  // Read only to start: an agent should be given more on purpose.
+  const [grant, setGrant] = useState<Grant>(() => data.presets.find((p) => p.id === 'read')!.grant);
   const [busy, setBusy] = useState(false);
   const [made, setMade] = useState<{ token: string; record: Tok } | null>(null);
   const [editing, setEditing] = useState<Tok | null>(null);
   const [client, setClient] = useState<Client>('claude-code');
   const [test, setTest] = useState<{ state: 'idle' | 'busy' | 'ok' | 'fail'; text?: string }>({ state: 'idle' });
-  const [tokens, setTokens] = useState<Tok[] | null>(null);
   const url = `${origin()}/api/mcp`;
   const local = /\/\/(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(url);
-
-  const loadTokens = () => api<{ tokens: Tok[] } & GrantData>('/me/tokens').then((r) => {
-    setTokens(r.tokens);
-    setData({ areas: r.areas, presets: r.presets });
-    // Read only to start: an agent should be given more on purpose.
-    setGrant((g) => g ?? r.presets.find((p) => p.id === 'read')!.grant);
-  }).catch(() => setTokens([]));
-  useEffect(() => { void loadTokens(); }, []);
 
   const make = async () => {
     setBusy(true);
@@ -82,7 +70,7 @@ export default function Agents() {
       const r = await api<{ token: string; record: Tok }>('/me/tokens', { method: 'POST', body: { name: name.trim(), grant, days: days === 'never' ? null : Number(days) } });
       setMade({ token: r.token, record: r.record });
       setTest({ state: 'idle' });
-      void loadTokens();
+      onMade(r.record);
     } catch (e) { toast.error('Could not make the token', { description: (e as Error).message }); }
     setBusy(false);
   };
@@ -108,16 +96,15 @@ export default function Agents() {
     } catch (e) { setTest({ state: 'fail', text: (e as Error).message }); }
   };
 
-  const revoke = async (t: Tok) => {
-    if (!(await confirm({ title: `Revoke “${t.name}”?`, message: 'The agent using it is cut off at once.', confirmText: 'Revoke', isDangerous: true }))) return;
-    try { await api(`/me/tokens/${t.id}`, { method: 'DELETE' }); void loadTokens(); if (made && t.id === made.record.id) { setMade(null); setStage('name'); } }
-    catch (e) { toast.error((e as Error).message); }
-  };
-
   return (
-    <>
-      <PageHead title="Connect an agent" lede={<>Let Claude Code, Claude Desktop, Cursor or any MCP client see and run your pipelines. It acts as you, through a token that can do what you can, or less.</>} />
-
+    <section aria-label="Connect an agent" className="mb-6 rounded-card border border-primary/40 bg-primary/[0.04] p-4">
+      <div className="mb-3 flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-[15px] font-semibold">Connect an agent</h2>
+          <p className="text-[13px] text-fg-2">Let Claude Code, Claude Desktop, Cursor or any MCP client see and run your pipelines. It acts as you, through a token that can do what you can, or less.</p>
+        </div>
+        <Button size="sm" variant="ghost" icon={<X className="size-4" />} aria-label="Close" onClick={onClose}>{made ? 'Done' : 'Close'}</Button>
+      </div>
       <ol className="flex flex-col gap-3">
         <Step n={1} title="Name it" done={stage === 'perms' || !!made}
           aside={stage === 'perms' && !made ? <Button size="sm" variant="ghost" onClick={() => setStage('name')}>Change</Button> : made ? <Button size="sm" variant="ghost" onClick={() => { setMade(null); setStage('name'); setTest({ state: 'idle' }); }}>Make another</Button> : undefined}>
@@ -137,9 +124,9 @@ export default function Agents() {
         </Step>
 
         <Step n={2} title="What it may do" done={!!made} dim={stage === 'name' && !made}
-          aside={made && data ? <Button size="sm" variant="ghost" icon={<SlidersHorizontal className="size-3.5" />} onClick={() => setEditing(made.record)}>Change</Button> : undefined}>
-          {made && data ? <GrantChips grant={made.record.grant} data={data} />
-            : stage === 'perms' && data && grant ? (
+          aside={made ? <Button size="sm" variant="ghost" icon={<SlidersHorizontal className="size-3.5" />} onClick={() => setEditing(made.record)}>Change</Button> : undefined}>
+          {made ? <GrantChips grant={made.record.grant} data={data} />
+            : stage === 'perms' ? (
               <div className="flex flex-col gap-4">
                 <PermissionPicker data={data} value={grant} onChange={setGrant} />
                 <div className="flex items-center gap-2">
@@ -173,29 +160,9 @@ export default function Agents() {
         </Step>
       </ol>
 
-      <section className="mt-6">
-        <h2 className="mb-2 text-[14px] font-semibold">Your tokens</h2>
-        <p className="mb-3 text-[12.5px] text-fg-3">Agents and scripts use these. Each call is in the audit log under your name.</p>
-        {tokens == null ? <Skeleton className="h-20 w-full" /> : tokens.length === 0 ? <p className="text-[13px] text-fg-3">None yet.</p> : (
-          <ul className="overflow-hidden rounded-box border border-line">
-            {tokens.map((t) => (
-              <li key={t.id} className="flex items-center gap-3 border-t border-line px-3.5 py-2.5 first:border-t-0">
-                <Bot className="size-4 shrink-0 text-fg-3" />
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-[13.5px] font-medium">{t.name} <span className="font-mono text-[12px] font-normal text-fg-3">…{t.last4}</span></div>
-                  <div className="text-[12px] text-fg-3">{data ? grantSummary(t.grant, data) : ''} · used {ago(t.lastUsedAt, 'never').toLowerCase()}</div>
-                </div>
-                <Button size="sm" variant="ghost" icon={<SlidersHorizontal className="size-3.5" />} onClick={() => setEditing(t)} disabled={!data}><span className="max-sm:hidden">Edit what it may do</span></Button>
-                <Button size="sm" variant="ghost" icon={<Trash2 className="size-3.5" />} onClick={() => void revoke(t)}>Revoke</Button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
       <EditGrantModal token={editing} data={data} onClose={() => setEditing(null)}
-        onSaved={(rec) => { setTokens((ts) => ts?.map((x) => (x.id === rec.id ? rec : x)) ?? null); if (made && made.record.id === rec.id) setMade({ ...made, record: rec }); setEditing(null); setTest({ state: 'idle' }); }} />
-    </>
+        onSaved={(rec) => { onSaved(rec); if (made && made.record.id === rec.id) setMade({ ...made, record: rec }); setEditing(null); setTest({ state: 'idle' }); }} />
+    </section>
   );
 }
 

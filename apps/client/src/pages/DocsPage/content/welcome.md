@@ -15,9 +15,9 @@ order, shows every step as it happens, and keeps a record of each run.
   its last run as one block: open it to see every step as a tile.
 - **Docs** is this.
 
-Settings has your account, picture, API tokens and agents; admins also find
-the instance's settings, and Admin (users, permissions, system health, audit
-log).
+Settings has your account, picture, and your tokens and agents. Below them,
+admins have an Admin section: the instance's settings, where it runs, its
+data, people and permissions, the audit log and system health.
 
 ## Words used here
 

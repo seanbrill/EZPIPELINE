@@ -2,6 +2,28 @@
   "note": "What each version changed, newest first. The Download page shows it under each version. Add the new version here before releasing it (docs/RELEASING.md).",
   "entries": [
     {
+      "version": "2.2.0",
+      "date": "2026-12-04",
+      "notes": [
+        ["Gates that ask a person.", "Besides approval, a run can stop for a typed phrase, a choice between options, an authenticator code or a passkey. A switch runs the path the answer chose."],
+        ["Safety for a pipeline:", "only a person may start it, never an API token, an agent, the assistant, a watch or a schedule, and it can ask for a code, a passkey or a phrase before each run."],
+        ["Sign in with a passkey,", "or Touch ID in the desktop app on a Mac. An authenticator app for two-step sign-in, beside email codes, with recovery codes."],
+        ["Size and cost", "in the self-host wizard: CPU, memory, hours, storage and a budget alert, with the monthly estimate as you choose."],
+        ["The pipeline editor", "adds every kind of step and gate from one menu, and substeps at any depth."]
+      ]
+    },
+    {
+      "version": "2.1.0",
+      "date": "2026-12-04",
+      "notes": [
+        ["Your phone.", "Scan a code in Settings and the phone signs in as you. It alerts you when a run waits for you or fails, and Approve works from the alert."],
+        ["In a container, or natively.", "The desktop app runs EZPipeline natively or in Docker or Podman, and moves between them, or on to a cloud."],
+        ["Connections.", "Keep several EZPipeline servers and switch between them from the title bar or ⌘K."],
+        ["Environments", "with their colours, set in Admin, added to by a group, picked by a pipeline."],
+        ["The assistant", "suggests a run as a card with Run it: only your click starts it."]
+      ]
+    },
+    {
       "version": "2.0.0",
       "date": "2026-11-16",
       "notes": [

@@ -1,6 +1,6 @@
 # Self-hosting on AWS
 
-Settings › Self-hosting › **Deploy to a cloud** puts EZPipeline in your own AWS account:
+Settings › Where it runs › To a cloud › **Open the wizard** puts EZPipeline in your own AWS account:
 one container on ECS Fargate, its data on an encrypted EFS volume, behind a network load
 balancer. It can bring this instance's people and data with it.
 

@@ -143,7 +143,7 @@ function Wizard() {
   };
   const go = (n: number) => { setStep(n); setErr(null); document.getElementById('main')?.scrollTo(0, 0); };
 
-  if (err && !full) return <div className="grid h-dvh place-items-center bg-bg p-6"><Banner tone="fail" title="The wizard could not open">{err} <Link className="underline" to="/settings/self-hosting">Back to Settings</Link></Banner></div>;
+  if (err && !full) return <div className="grid h-dvh place-items-center bg-bg p-6"><Banner tone="fail" title="The wizard could not open">{err} <Link className="underline" to="/settings/where-it-runs">Back to Settings</Link></Banner></div>;
   if (!full || !meta) return <BootSplash label="Opening the wizard…" />;
 
   const d = full.draft;
@@ -159,7 +159,7 @@ function Wizard() {
   const at = d.deploy ? 7 : Math.max(d.step, step);
 
   let body: ReactNode;
-  if (step === 1) body = <Choose from={meta.from} onNext={() => void save({ step: 2 }).then(() => go(2))} onCancel={() => nav('/settings/self-hosting')} />;
+  if (step === 1) body = <Choose from={meta.from} onNext={() => void save({ step: 2 }).then(() => go(2))} onCancel={() => nav('/settings/where-it-runs')} />;
   else if (step === 2) body = <Connect full={full} setFull={setFull} save={save} onBack={() => go(1)} onNext={() => void save({ step: 3 }).then(() => go(3))} />;
   else if (step === 3) body = <Configure full={full} meta={meta} save={save} onBack={() => go(2)} onNext={() => go(4)} />;
   else if (step === 4) body = <YourData full={full} setFull={setFull} save={save} onBack={() => go(3)} onNext={() => go(5)} />;
@@ -178,7 +178,7 @@ function Wizard() {
         {live ? (
           <span className="inline-flex items-center gap-1.5 rounded-full border border-info-line bg-info-soft px-2.5 py-0.5 text-[12px] text-info"><span className="size-1.5 rounded-full bg-info motion-safe:animate-pulse" />Deploying</span>
         ) : !d.deploy && <span className="hidden text-[12.5px] text-fg-3 md:inline">Draft · nothing is created until you press Deploy</span>}
-        <Link to="/settings/self-hosting" className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[13px] text-fg-2 hover:text-fg"><X className="size-4" />{live ? <span className="hidden sm:inline">Close, it keeps going</span> : 'Exit'}</Link>
+        <Link to="/settings/where-it-runs" className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[13px] text-fg-2 hover:text-fg"><X className="size-4" />{live ? <span className="hidden sm:inline">Close, it keeps going</span> : 'Exit'}</Link>
       </header>
       <div className="flex min-h-0 flex-1">
         <Rail step={step} at={at} summaries={summaries} onPick={go} deployed={!!d.deploy} live={live} />
@@ -843,7 +843,7 @@ function Deploying({ full, reload, onEdit, onDone }: { full: Full; reload: () =>
   const retry = (fromStep?: string) => act(() => api(`/selfhost/${d.id}/deploy`, { method: 'POST', body: fromStep ? { fromStep } : {} }));
   const cancel = () => act(() => api(`/builds/${run!.id}/abort`, { method: 'POST' }));
 
-  if (!run) return <StepPage step={6} title="Deploying to AWS" footer={<Link to="/settings/self-hosting" className="ml-auto">Back to Settings</Link>}><Banner tone="warn">This deploy has no run yet. <button className="underline" onClick={() => onEdit(5)}>Review it</button> and press Deploy.</Banner></StepPage>;
+  if (!run) return <StepPage step={6} title="Deploying to AWS" footer={<Link to="/settings/where-it-runs" className="ml-auto">Back to Settings</Link>}><Banner tone="warn">This deploy has no run yet. <button className="underline" onClick={() => onEdit(5)}>Review it</button> and press Deploy.</Banner></StepPage>;
   const failStep = failedAt >= 0 ? run.steps[failedAt] : null;
   return (
     <StepPage step={6} wide
@@ -853,7 +853,7 @@ function Deploying({ full, reload, onEdit, onDone }: { full: Full; reload: () =>
         : failed ? <>{failedAt > 0 ? `The first ${failedAt} steps are done and kept. ` : ''}Fix what the log says, then retry from this step; nothing before it runs again.</>
           : <>Finished in {dur(elapsed)}.</>}
       footer={live
-        ? <><Button variant="danger" icon={<Square className="size-3.5" />} loading={busy} onClick={() => void cancel()}>Cancel deploy</Button><span className="hidden text-[12.5px] text-fg-3 sm:inline">Stops after the step running now. What exists stays until you remove it.</span><Link to="/settings/self-hosting" className="ml-auto"><Button>Back to Settings</Button></Link></>
+        ? <><Button variant="danger" icon={<Square className="size-3.5" />} loading={busy} onClick={() => void cancel()}>Cancel deploy</Button><span className="hidden text-[12.5px] text-fg-3 sm:inline">Stops after the step running now. What exists stays until you remove it.</span><Link to="/settings/where-it-runs" className="ml-auto"><Button>Back to Settings</Button></Link></>
         : failed
           ? <><Button variant="ghost" icon={<ArrowLeft className="size-4" />} onClick={() => onEdit(3)}>Back to Configure</Button><Hint>{failStep ? `Retry starts at ${failStep.name}` : 'Runs every step again'}</Hint><Button variant="primary" loading={busy} onClick={() => void retry(failStep?.name)}>{failStep ? 'Retry from this step' : 'Deploy again'}</Button></>
           : <><span className="flex-1" /><NextBtn onClick={onDone}>Continue</NextBtn></>}>
@@ -939,12 +939,12 @@ function Done({ full, setFull }: { full: Full; setFull: (f: Full) => void }) {
   const took = run?.endedAt ? Date.parse(run.endedAt) - Date.parse(d.deploy!.startedAt) : null;
   const finish = async () => {
     setBusy(true); setErr(null);
-    try { setFull(await api<Full>(`/selfhost/${d.id}/finish`, { method: 'POST', body: { choice } })); nav('/settings/self-hosting'); } catch (e) { setErr(errText(e)); setBusy(false); }
+    try { setFull(await api<Full>(`/selfhost/${d.id}/finish`, { method: 'POST', body: { choice } })); nav('/settings/where-it-runs'); } catch (e) { setErr(errText(e)); setBusy(false); }
   };
   return (
     <StepPage step={7} title="EZPipeline is running on AWS"
       lede={`Deployed${took ? ` in ${dur(took)}` : ''} · 1 task in ${d.config.region} · ≈ $${Math.round(full.estimate.total)}/month estimate, billed by AWS`}
-      footer={<><Hint>You can change this later in Settings, Self-hosting</Hint><Button variant="primary" loading={busy} onClick={() => void finish()}>Save and finish</Button></>}>
+      footer={<><Hint>You can change this later in Settings, Where it runs</Hint><Button variant="primary" loading={busy} onClick={() => void finish()}>Save and finish</Button></>}>
       {err && <Banner tone="fail" className="mb-4">{err}</Banner>}
       <Card>
         <div className="flex flex-wrap items-center gap-3">

@@ -6,7 +6,7 @@
 // Or (2.1.0, f183) in a container: the child is `docker run` (or podman's), the release
 // image published on 127.0.0.1 only, its data in a volume (engines.mjs). Watched the same way.
 //
-// Admin › Health › Restart works because EZP_SUPERVISED=1: the server exits 0 and
+// Settings › System health › Restart works because EZP_SUPERVISED=1: the server exits 0 and
 // this starts it again. Any other exit is a crash: it is started again up to three
 // times in a minute, then the app says so.
 
@@ -132,7 +132,7 @@ export function createServer_({ dir, dev, repo, userData, version, log, onState,
       if (quitting) return onState("stopped");
       // Stopped as it started: waitFor says so, to whoever started it.
       if (!up) return;
-      // Exit 0 is Admin › Health › Restart asking to be started again.
+      // Exit 0 is Settings › System health › Restart asking to be started again.
       if (code === 0) { onState("restarting"); return void boot().catch((e) => onState("crashed", e)); }
       const now = Date.now();
       crashes = crashes.filter((t) => now - t < 60_000).concat(now);

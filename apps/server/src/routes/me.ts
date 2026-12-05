@@ -7,7 +7,7 @@
  *   DELETE /me/tokens/:id
  *   GET    /me/devices       browsers trusted to skip the email code
  *   DELETE /me/devices/:id
- *   GET    /admin/api-tokens     admin: everyone's, with whose (Admin › Agent & API tokens)
+ *   GET    /admin/api-tokens     admin: everyone's, with whose (Settings › Tokens & agents, Other people's)
  *   DELETE /admin/api-tokens/:id admin: revoke anyone's, e.g. one that leaked
  */
 import { Router } from "express";
@@ -79,7 +79,7 @@ router.get("/admin/api-tokens", authenticateToken, adminOnly, (_req, res) => {
   const rows = DatabaseService.getInstance().getDb().prepare(
     `SELECT t.id, t.name, t.last4, t.level, t.scopes, t.created_at, t.last_used_at, t.expires_at, u.username, u.display_name, u.is_admin
      FROM api_tokens t JOIN users u ON u.id = t.user_id ORDER BY t.created_at DESC`).all() as any[];
-  res.json({ tokens: rows.map((r) => { const grant = grantOf(r); return { id: r.id, name: r.name, last4: r.last4, level: r.level, grant, preset: presetOf(grant, r.is_admin === 1), createdAt: r.created_at, lastUsedAt: r.last_used_at, expiresAt: r.expires_at, owner: r.display_name || r.username }; }), areas: AREAS });
+  res.json({ tokens: rows.map((r) => { const grant = grantOf(r); return { id: r.id, name: r.name, last4: r.last4, level: r.level, grant, preset: presetOf(grant, r.is_admin === 1), createdAt: r.created_at, lastUsedAt: r.last_used_at, expiresAt: r.expires_at, owner: r.display_name || r.username, ownerUsername: r.username }; }), areas: AREAS });
 });
 
 router.delete("/admin/api-tokens/:id", authenticateToken, adminOnly, (req, res) => {

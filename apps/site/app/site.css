@@ -16,10 +16,9 @@ a{color:inherit;text-decoration:none}
 .ic-sm{width:14px;height:14px}.ic-lg{width:20px;height:20px}
 /* logo */
 .logo{display:inline-flex;align-items:center;gap:10px;font-weight:650;font-size:16px;letter-spacing:-.02em;color:var(--text)}
-.logo .mark{width:28px;height:28px;border-radius:8px;background:linear-gradient(145deg,#34d399,#059669);display:grid;place-items:center;box-shadow:0 0 0 1px rgba(255,255,255,.12) inset,0 6px 18px -4px rgba(16,185,129,.55)}
-.logo .mark i{display:block;height:3px;border-radius:2px;background:#fff;margin:2.5px 0}
+/* The mark is the app's drawing (components/icons.tsx Mark): nothing is painted around it. */
+.logo .mark{width:28px;height:28px;display:block;flex:none}
 .logo b{color:var(--primary-hi);font-weight:700}
-.logo .mark>span{display:block}
 /* buttons */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:36px;padding:0 14px;border-radius:var(--r-sm);font:500 13.5px/1 var(--font);border:1px solid transparent;white-space:nowrap;cursor:pointer}
 .btn-primary{background:var(--primary);color:var(--primary-ink);font-weight:600;box-shadow:0 1px 0 rgba(255,255,255,.25) inset,0 4px 14px -4px rgba(16,185,129,.6)}
@@ -348,7 +347,90 @@ body{background:var(--bg)}
 .lp .final p{margin:20px auto 0;max-width:560px;font-size:18px;line-height:1.6;color:var(--text-2)}
 .lp .dock{margin:28px auto 0;display:inline-flex;align-items:center;gap:12px;height:40px;padding:0 8px 0 14px;border-radius:10px;border:1px solid var(--line-2);background:rgba(6,6,8,.8);font:13px var(--mono);color:var(--text)}
 .lp .dock .pr{color:var(--primary-hi)}
+/* .pr is also a permission row (.lp .pr): a prompt's $ is not one. */
+.lp .dock .pr,.lp .warnc .cmd .pr{display:inline;height:auto;padding:0;border:0}
 .lp .dock .cp{width:28px;height:28px;border-radius:6px;display:grid;place-items:center;color:var(--text-3);background:var(--surface-2)}
+/* 2.2 (f196): today's shell and run block, the failure card, gates, safety, agents, your phone */
+.lp .grp .dot{margin-left:auto}
+.lp .side .me .who{display:flex;flex-direction:column;line-height:1.3;min-width:0}
+.lp .side .me .who b{font-weight:500}
+.lp .side .me .who span{font-size:11.5px;color:var(--text-3)}
+.lp .rb{border:1px solid var(--line);border-radius:14px;background:var(--surface);box-shadow:var(--sh-1);flex:none}
+.lp .rb-h{display:flex;align-items:center;gap:12px;padding:14px 16px;border-bottom:1px solid var(--line)}
+.lp .rb-t{font-size:15px;font-weight:600;letter-spacing:-.01em}
+.lp .rb-s{display:flex;align-items:center;gap:8px;margin-top:6px;font-size:12.5px;white-space:nowrap;overflow:hidden}
+.lp .rb-s .mono{font-size:11.5px;color:var(--text-2)}
+.lp .rb-clock{text-align:right;font-size:12px;color:var(--text-3);line-height:1.55;white-space:nowrap}
+.lp .rb-clock b{font:600 14px var(--mono);color:var(--text)}
+.lp .rb-clock .mono{font-size:12.5px}
+.lp .rb-tiles{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;padding:12px 14px 14px}
+.lp .rt{position:relative;display:flex;flex-direction:column;min-height:104px;padding:10px 10px 0;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);overflow:hidden}
+.lp .rt.on{border-color:var(--run-line);box-shadow:0 0 0 1px var(--run-line)}
+.lp .rt>svg{color:var(--primary-hi)}
+.lp .rt .o{width:16px;height:16px;border-radius:50%;border:1.5px dashed var(--line-3);flex:none}
+.lp .rt-n{position:absolute;right:10px;top:10px;font:11px var(--mono);color:var(--text-3)}
+.lp .rt b{display:block;margin-top:8px;font-size:12.5px;font-weight:500;line-height:1.3}
+.lp .rt-tm{margin-top:auto;padding:8px 0;font:11.5px var(--mono);color:var(--text-2)}
+.lp .rt-bar{display:block;height:3px;margin:0 -10px;background:var(--line)}
+.lp .rt.ok .rt-bar{background:var(--primary-hi)}
+.lp .rt.on .rt-bar{background:var(--run-soft)}
+.lp .rt-bar i{display:block;height:100%;background:var(--run)}
+.lp .fc{padding:20px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:10px}
+.lp .fc-st .ap-step{height:32px}
+.lp .ap-step.fl,.lp .ap-step.fl svg,.lp .ap-step.fl .t{color:var(--fail)}
+.lp .fc-card{margin-top:6px;padding:16px;border-radius:12px;border:1px solid var(--fail-line);background:var(--surface);display:flex;flex-direction:column;gap:12px}
+.lp .fc-h{display:flex;gap:12px;align-items:flex-start}
+.lp .fc-h h5{font-size:15px;font-weight:600;letter-spacing:-.01em}
+.lp .fc-h p{font-size:12.5px;line-height:1.5;color:var(--text-2);margin-top:3px}
+.lp .fc-f{display:flex;flex-wrap:wrap;gap:4px 16px;font:12px var(--mono);color:var(--text-2)}
+.lp .fc-f i{font-style:normal;color:var(--text-3);margin-right:6px}
+.lp .fc-j{margin-left:auto;font-size:12.5px;font-weight:500;color:var(--primary-hi);white-space:nowrap}
+.lp .gk{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;flex:none;border:1px solid var(--line-2);background:var(--surface-3);color:var(--text-2)}
+.lp .gk svg,.lp .ap-step .gk svg{width:13px;height:13px;color:inherit}
+.lp .gk.key{color:var(--auto);border-color:rgba(167,139,250,.4);background:var(--auto-soft)}
+.lp .gk.warn{color:var(--warn);border-color:var(--warn-line);background:var(--warn-soft)}
+.lp .gk.run{color:var(--run);border-color:var(--run-line);background:var(--run-soft)}
+.lp .pv{font:12px var(--mono);color:var(--text);background:var(--surface-2);border:1px solid var(--line-2);border-radius:5px;padding:1px 6px}
+.lp .sf{position:relative;padding:22px;display:flex;flex-direction:column;gap:10px}
+.lp .sf-h{display:flex;align-items:center;gap:10px;font-size:12.5px;color:var(--text-3);margin-bottom:4px}
+.lp .sf-h b{font-size:15px;font-weight:600;color:var(--text)}
+.lp .sf-h svg{color:var(--text-2)}
+.lp .sf-c{display:flex;gap:12px;padding:14px;border-radius:12px;border:1px solid var(--primary-line);background:var(--primary-soft)}
+.lp .sf-c b,.lp .sf-r b{display:block;font-size:13.5px;font-weight:500}
+.lp .sf .sub{display:block;font-size:12px;color:var(--text-3);margin-top:1px}
+.lp .sf-c .sub{color:var(--text-2)}
+.lp .rad{width:16px;height:16px;border-radius:50%;border:1.5px solid var(--primary);display:grid;place-items:center;flex:none;margin-top:2px}
+.lp .rad i{width:8px;height:8px;border-radius:50%;background:var(--primary)}
+.lp .sf-x{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+.lp .sf-x span{display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:999px;border:1px solid var(--fail-line);background:var(--fail-soft);color:var(--fail);font-size:11.5px;text-decoration:line-through}
+.lp .sf-r{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--surface)}
+.lp .sf-r .switch{margin-left:auto}
+.lp .sf-d{margin:8px 28px 0;padding:16px;border-radius:14px;border:1px solid var(--line-2);background:var(--surface-3);box-shadow:var(--sh-3)}
+.lp .sf-d>b{display:block;font-size:15px;font-weight:600}
+.lp .sf-d>span{display:block;font-size:13px;line-height:1.5;color:var(--text-2);margin-top:4px}
+.lp .sf-code{display:flex;align-items:center;gap:10px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line-2);font-size:13px}
+.lp .sf-code .cells{margin-left:auto;display:flex;gap:4px}
+.lp .sf-code .cells i{width:22px;height:28px;border-radius:6px;border:1px solid var(--line-3);background:var(--bg-2);display:grid;place-items:center;font:600 13px var(--mono);font-style:normal}
+.lp .term2{padding:18px;font:12.5px/1.8 var(--mono);color:var(--text-2);background:#060608;display:flex;flex-direction:column;gap:6px;white-space:pre}
+.lp .term2>div:nth-child(-n+3){margin:-3px 0}
+.lp .term2 .g{color:var(--primary-hi)}
+.lp .term2 .row{gap:6px;flex-wrap:wrap}
+.lp .term2 .say{font:13.5px/1.55 var(--font);color:var(--text);white-space:normal}
+.lp .term2 .why{font-size:12px;color:var(--text-3);white-space:normal}
+.lp .tool.no{border-color:var(--fail-line);color:var(--fail)}
+.lp .tool.no svg{color:var(--fail)}
+.lp .ph{width:300px;height:300px;padding:18px 14px 0;border:1px solid var(--line-2);border-bottom:0;border-radius:40px 40px 0 0;background:linear-gradient(180deg,#0f2a22,#0b1512);display:flex;flex-direction:column;gap:10px;box-shadow:0 -20px 60px -30px rgba(0,0,0,.8)}
+.lp .ph-t{text-align:center;font-size:44px;font-weight:300;letter-spacing:-.02em;color:#e7fff6;margin:4px 0 6px}
+.lp .nt{padding:10px 12px;border-radius:16px;background:rgba(36,36,42,.85);border:1px solid rgba(255,255,255,.06);display:flex;flex-direction:column;gap:2px}
+.lp .nt-a{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--text-2)}
+.lp .nt-a svg{border-radius:4px}
+.lp .nt-a .faint{margin-left:auto;font-size:11px}
+.lp .nt>b{font-size:13px;font-weight:600;line-height:1.35;margin-top:3px}
+.lp .nt>span{font-size:12px;color:var(--text-2)}
+.lp .nt-b{display:flex;gap:6px;margin-top:8px}
+.lp .nt-b span{flex:1;text-align:center;padding:6px 0;border-radius:8px;background:rgba(255,255,255,.08);font-size:12px;font-weight:600}
+.lp .nt-b span:first-child{color:var(--primary-hi)}
+.lp .nt.dim{opacity:.65}
 /* Download */
 .p-dl{position:relative;overflow:hidden;background:var(--bg)}
 .p-dl .links{display:flex;gap:30px}
@@ -432,7 +514,10 @@ body{background:var(--bg)}
 .p-dl .vb li::before{content:'';width:6px;height:6px;border-radius:50%;background:var(--primary);margin-top:9px;flex:none}
 .p-dl .vb li b{color:var(--text);font-weight:500}
 .p-dl .vf{border:1px solid var(--line);border-radius:12px;background:var(--bg-2);padding:14px 16px}
-.p-dl .vf .x{display:flex;justify-content:space-between;align-items:center;height:30px;font:12px var(--mono);color:var(--text-2)}
+.p-dl .vf .x{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:30px;padding:4px 0;font:12px/1.4 var(--mono);color:var(--text-2)}
+/* A long name (the Linux AppImages) wraps in its own column; the size stays on one line beside it. */
+.p-dl .vf .x a{min-width:0;overflow-wrap:anywhere}
+.p-dl .vf .x span{flex:none;white-space:nowrap}
 .p-dl .vf .x span:last-child{color:var(--text-3)}
 .p-dl .vf .lk{display:flex;gap:16px;margin-top:10px;padding-top:12px;border-top:1px solid var(--line);font-size:13px;font-weight:500;color:var(--primary-hi)}
 .p-dl .ghl{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}

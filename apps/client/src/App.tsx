@@ -40,8 +40,14 @@ function GroupRedirect() {
   return <Navigate to={group ? groupUrl(group, tab) : '/pipelines'} replace />;
 }
 
+/** Admin is a section of Settings now (f198): an old /admin/<section> link opens it there. */
+const ADMIN_MOVED: Record<string, string> = { where: 'where-it-runs' };
+function AdminRedirect() {
+  const { section } = useParams();
+  return <Navigate to={`/settings/${section ? ADMIN_MOVED[section] ?? section : 'users'}`} replace />;
+}
+
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
-const AdminPage = lazy(() => import('./pages/AdminPage'));
 const ImportPage = lazy(() => import('./pages/ImportPage'));
 const SelfHostPage = lazy(() => import('./pages/SelfHostPage'));
 const DocsPage = lazy(() => import('./pages/DocsPage'));
@@ -57,6 +63,7 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
 
 /** Sends a fresh instance to /setup. Waits at most 2s for the answer. */
 const SetupCheck: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { pathname } = useLocation();
   const [loading, setLoading] = useState(true);
   const [needsSetup, setNeedsSetup] = useState(false);
 
@@ -80,7 +87,8 @@ const SetupCheck: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   }, []);
 
   if (loading) return <BootSplash />;
-  if (needsSetup) return <Navigate to="/setup" />;
+  // Sent to import a bundle (the app's Restore from an export): setup, restoring (f197).
+  if (needsSetup) return <Navigate to={pathname === '/import' ? '/setup?restore=1' : '/setup'} />;
   return <>{children}</>;
 };
 
@@ -151,7 +159,7 @@ function App() {
                     <Route path="runs/:buildId" element={<RunPage />} />
                     <Route path="builds/:id" element={<LegacyBuild />} />
                     <Route path="settings/:section?" element={<SettingsPage />} />
-                    <Route path="admin/:section?" element={<AdminPage />} />
+                    <Route path="admin/:section?" element={<AdminRedirect />} />
                     <Route path="import" element={<ImportPage />} />
                     <Route path="docs/*" element={<DocsPage />} />
                     <Route path="more" element={<MorePage />} />

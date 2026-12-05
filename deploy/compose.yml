@@ -30,7 +30,7 @@
 #   EZP_VOLUME    the data volume (default ezpipeline_data). It must exist:
 #                 docker volume create ezpipeline_data. To take over the
 #                 development stack's data, name its volume instead
-#                 (ezpipeline_ezpipeline_data) and stop that stack first.
+#                 (ezpipeline-dev_ezpipeline_data) and stop that stack first.
 #   EZP_IMAGE     the image without its tag (default: the FileFreak registry).
 #   ANTHROPIC_API_KEY, SMTP_*   as in docs/configuration.md, if you use them.
 #

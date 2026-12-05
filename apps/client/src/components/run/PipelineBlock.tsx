@@ -42,7 +42,7 @@ import { StepZoom } from './StepZoom';
 import { StepIcon, STEP_FILL, runState, stepState, triggerOf } from './status';
 import { waitingAt, waitingText } from './gates';
 import type { RunState, StepState } from './status';
-import { branchOf, declaredTiles, runElapsed, stepElapsed, stepStates, tilesFor, useNow, useStepTree } from './model';
+import { aboutTime, branchOf, declaredTiles, runElapsed, runEstimate, stepElapsed, stepStates, tilesFor, useNow, useStepTree } from './model';
 import { useRunActions } from './useRunActions';
 
 const LIVE: RunState[] = ['running', 'starting', 'approval', 'queued'];
@@ -126,7 +126,8 @@ function SegmentBar({ r, now, planned }: { r?: BuildHistoryEntry; now: number; p
         const pct = st === 'running' && s.estimatedDuration && el != null ? Math.min(0.97, el / s.estimatedDuration) : null;
         const when = st === 'running' && el != null
           ? `${formatDurationCompact(el)}${s.estimatedDuration ? ` of about ${formatDurationCompact(s.estimatedDuration)}` : ''}`
-          : st === 'approval' ? (s.type === 'approval' ? 'waiting for approval' : 'waiting for you') : el != null ? formatDurationCompact(el) : st === 'skipped' ? 'skipped' : 'not run';
+          : st === 'approval' ? (s.type === 'approval' ? 'waiting for approval' : 'waiting for you') : el != null ? formatDurationCompact(el) : st === 'skipped' ? 'skipped'
+            : (r.status === 'running' || r.status === 'paused') ? `not started${s.estimatedDuration ? ` · usually ${aboutTime(s.estimatedDuration).slice(1)}` : ''}` : 'not run';
         return (
           <span key={i} className="group/seg relative -my-1.5 flex flex-1 py-1.5">
             {st === 'running' ? (
@@ -238,6 +239,8 @@ export function PipelineBlock({ pipeline: p, run: r, open, onToggle, pinned, bod
   const live = !!state && LIVE.includes(state);
   const now = useNow(live);
   const el = r ? runElapsed(r, now) : null;
+  // What the run usually takes, beside its clock while it goes on (f195 ①).
+  const usual = r && live ? runEstimate(r) : null;
   const actions = useRunActions();
   const menu = usePipelineMenu(p, pinned || of === 'run' || !p ? r : undefined);
   const starred = useStarred();
@@ -325,6 +328,11 @@ export function PipelineBlock({ pipeline: p, run: r, open, onToggle, pinned, bod
           <span className="flex flex-col gap-[3px] max-md:items-end max-md:text-right md:self-start" title={r ? exact(r.startTime) : undefined}>
             <span className="flex h-[21px] items-center gap-1.5 font-mono text-[13px] font-medium text-fg">
               <Clock className="size-3.5 shrink-0 text-fg-3 max-md:hidden" aria-hidden="true" />{el != null ? formatDurationCompact(el) : '—'}
+              {usual != null && (
+                <span className="font-normal text-fg-3" title={`Usually ${formatDurationCompact(usual)}: what its steps took in its last successful runs. Time at a gate is not counted.`}>
+                  / {aboutTime(usual)}
+                </span>
+              )}
             </span>
             <span className="flex h-[18px] items-center gap-1.5 whitespace-nowrap text-[12px] text-fg-3">
               {r && <CalendarDays className="size-3.5 shrink-0 max-md:hidden" aria-hidden="true" />}{r ? ago(r.startTime, live) : ' '}

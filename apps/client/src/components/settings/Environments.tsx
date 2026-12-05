@@ -1,7 +1,7 @@
 /**
  * Environments (2.1.0, design f180): the tag a pipeline wears and its colour.
  *
- *  - EnvironmentsAdmin: Admin › Environments, the list everywhere. Name, the
+ *  - EnvironmentsAdmin: Settings › Environments, the list everywhere. Name, the
  *    tag as it shows, a colour (ten, or a hex), how many pipelines wear it.
  *    Renaming renames it in every pipeline; one in use is deleted only once
  *    nothing wears it. Names pipelines wear that no list has: Add it.
@@ -115,7 +115,7 @@ function AddRow({ placeholder, taken, onAdd, cta = 'Add' }: { placeholder: strin
   );
 }
 
-/* ── Admin › Environments ────────────────────────────────────────────────── */
+/* ── Settings › Environments ─────────────────────────────────────────────── */
 
 export function EnvironmentsAdmin() {
   const d = useEnvironments();

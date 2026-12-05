@@ -69,6 +69,33 @@ export async function detectEngines(path) {
   return found.filter(Boolean);
 }
 
+/** Whether the engine has this volume: true, false, or null when it cannot say. */
+export async function hasVolume(bin, volume, path) {
+  const r = await run(bin, ["volume", "inspect", volume], { path });
+  if (r.ok) return true;
+  return /no such volume|no volume with|not found/i.test(r.err) ? false : null;
+}
+
+/**
+ * What this computer had, when it is gone: it was set up and started before (config.started),
+ * but its data is not there any more, as after a reset of Docker's disk or a deleted volume or
+ * folder. Starting then would make a new, empty EZPipeline without a word, so the first-launch
+ * page asks instead (main.mjs). Null when the data is there, or when it cannot be told (the
+ * engine is not running: starting says that, in its own words).
+ *   { runtime: "container", engine, label, where: volume }  or  { runtime: "native", where: folder }
+ */
+export async function localLost({ config, userData, path, engines = [], volumeThere = hasVolume, fileThere }) {
+  if (!config?.started) return null;
+  if (config.runtime !== "container") {
+    const dir = join(userData, "data");
+    return fileThere(join(dir, "app.db")) ? null : { runtime: "native", where: dir };
+  }
+  const e = engines.find((x) => x.engine === config.engine);
+  if (!e?.running) return null;
+  const { data } = containerNames(userData);
+  return (await volumeThere(e.bin, data, path)) === false ? { runtime: "container", engine: e.engine, label: e.label, where: data } : null;
+}
+
 /** What a stopped engine needs, in words. */
 export function startHint(e) {
   if (e.engine === "docker") return process.platform === "linux" ? "Start Docker (systemctl start docker)." : "Start Docker Desktop.";

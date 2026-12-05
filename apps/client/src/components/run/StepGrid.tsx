@@ -25,6 +25,8 @@ export interface TileModel {
   state: StepState;
   /** "3.9s", "1m 12s", "—". Counting while running. */
   time?: string;
+  /** What it usually takes, "~13s" (f195): after the running time, or alone, faint, on a step not reached yet. */
+  usual?: string;
   /** 0..1 when the step can say how far along it is. */
   progress?: number | null;
   /** e.g. "312 of 540 MB", under the name of a running tile. */
@@ -128,7 +130,12 @@ export function StepTile({ tile, selected, onSelect, onOpen }: { tile: TileModel
       <p className="mt-2 line-clamp-3 text-[13px] font-medium leading-[1.35] text-fg">{tile.name}</p>
       {tile.detail && <p className="mt-1 font-mono text-[11.5px] text-run">{tile.detail}</p>}
       <div className="mt-auto flex items-center gap-2 pb-2 pt-2">
-        <span className={cx('font-mono text-[12px]', state === 'running' ? 'text-run' : 'text-fg-2')}>{tile.time ?? '—'}</span>
+        {tile.time || !tile.usual ? <span className={cx('font-mono text-[12px]', state === 'running' ? 'text-run' : 'text-fg-2')}>{tile.time ?? '—'}</span> : null}
+        {tile.usual && (
+          <span className="font-mono text-[12px] text-fg-3" title={`Usually ${tile.usual.slice(1)}, from its last successful runs`}>
+            {tile.time ? `/ ${tile.usual}` : tile.usual}
+          </span>
+        )}
         {hasSubs && (
           <span className="ml-auto font-mono text-[11.5px] text-fg-3 group-hover/tile:hidden">{subCount(substeps!)}</span>
         )}

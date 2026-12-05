@@ -17,12 +17,12 @@
 //                      window onto it; quitting stops nothing there.
 
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, Notification, session, shell, systemPreferences, Tray } from "electron";
-import { createWriteStream, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { hostOf, labelOf, launchTarget, normalize, toConfig, withoutServer, withServer } from "./connections.mjs";
-import { containerPlan, detectEngines, engineLabel, startHint } from "./engines.mjs";
+import { containerPlan, detectEngines, engineLabel, localLost, startHint } from "./engines.mjs";
 import { createLan, renderTrust } from "./lan.mjs";
 import { createMover } from "./move.mjs";
 import { createLocalServer, loginPath } from "./server.mjs";
@@ -176,6 +176,28 @@ async function containerFor(engine = config.engine) {
   return containerPlan({ engine: e.engine, bin: e.bin, socket: e.socket, userData, version: VERSION });
 }
 
+/** This computer's data, when it is gone (engines.mjs localLost); null when it is there or cannot be told. */
+async function lostHere() {
+  if (smoke) return null;
+  try {
+    const path = await loginPath();
+    return await localLost({ config, userData, path, engines: config.runtime === "container" ? await detectEngines(path) : [], fileThere: existsSync });
+  } catch (e) {
+    log(`checking this computer's data: ${e?.stack ?? e}`);
+    return null;
+  }
+}
+
+/** The first-launch page, asking where EZPipeline should run: at first launch, after Change Server…, or when this computer's data is gone (`lost`, f197). */
+async function askWhere(lost) {
+  if (lost) log(`this computer's data is gone (${lost.where}): asking, not starting an empty one`);
+  if (!win || win.isDestroyed()) {
+    win = makeWindow({ width: 1040, height: 700 });
+    win.on("closed", () => { win = null; });
+  }
+  await win.loadFile(join(UI, "first-run.html"), lost ? { query: { view: "lost", runtime: lost.runtime, ...(lost.engine ? { engine: lost.engine } : {}), where: lost.where } } : undefined);
+}
+
 async function startLocal() {
   const fresh = !readConfig().started;
   starting({ step: "data" });
@@ -277,7 +299,7 @@ async function report() {
   } catch { reported = ""; }
 }
 
-// Moving between natively and a container (f184): Admin › Where it runs asks, the app does it.
+// Moving between natively and a container (f184): Settings › Where it runs asks, the app does it.
 const mover = createMover({
   userData, version: VERSION, log,
   config: () => config,
@@ -336,7 +358,10 @@ async function stopLocal() {
 /** This computer's server, started behind a server the window shows (keepLocal). */
 function startBehind() {
   if (server || !conns().local || !conns().keepLocal) return;
-  startLocal().catch((e) => { log(`this computer, behind: ${e?.stack ?? e}`); tray?.server("stopped"); });
+  // Gone, it stays stopped: choosing This computer asks what next (askWhere).
+  lostHere()
+    .then((lost) => (lost ? void tray?.server("stopped") : startLocal()))
+    .catch((e) => { log(`this computer, behind: ${e?.stack ?? e}`); tray?.server("stopped"); });
 }
 
 /** Show a server: kept (with what its probe said, if it was probed), made current, at its sign-in if new. */
@@ -361,6 +386,8 @@ async function switchTo(id) {
     if (!c.local) return;
     saveConfig(toConfig({ ...c, current: "local" }));
     if (!server) {
+      const lost = await lostHere();
+      if (lost) return void (await askWhere(lost));
       if (win && !win.isDestroyed()) void win.loadFile(join(UI, "first-run.html"), { query: { view: "starting", ...(runtime() === "container" ? { engine: engineLabel(config.engine) } : {}) } });
       try { await startLocal(); } catch (e) { await failed(e); return; }
     }
@@ -482,7 +509,7 @@ app.on("before-quit", (e) => {
   void (async () => {
     // Half moved is the one state this app cannot put right on the next launch.
     if (mover.state.phase === "moving") {
-      await dialog.showMessageBox(win ?? undefined, { type: "warning", message: "EZPipeline is moving", detail: "Quit once the move in Admin › Where it runs is done: it takes about a minute, and quitting in the middle could leave it half moved.", buttons: ["OK"], noLink: true });
+      await dialog.showMessageBox(win ?? undefined, { type: "warning", message: "EZPipeline is moving", detail: "Quit once the move in Settings › Where it runs is done: it takes about a minute, and quitting in the middle could leave it half moved.", buttons: ["OK"], noLink: true });
       return;
     }
     const busy = server ? (tray?.busy ?? 0) : 0;
@@ -534,7 +561,7 @@ ipcMain.handle("ezp:info", (e) => {
   };
 });
 ipcMain.handle("ezp:probe", (e, url) => (trusted(e) ? probe(url) : null));
-/** Admin › Where it runs (f183): how this computer runs it, the copies kept here, and a move under way. */
+/** Settings › Where it runs (f183): how this computer runs it, the copies kept here, and a move under way. */
 ipcMain.handle("ezp:where", (e) => {
   if (!trusted(e) || mode() !== "local") return null;
   const c = server?.container;
@@ -552,7 +579,7 @@ ipcMain.handle("ezp:move", (e, what, arg) => {
   if (what === "clear") mover.clear();
   return mover.state;
 });
-/** Docker and Podman on this computer, for the first launch and Admin › Where it runs. */
+/** Docker and Podman on this computer, for the first launch and Settings › Where it runs. */
 ipcMain.handle("ezp:engines", async (e) => (trusted(e) ? (await detectEngines(await loginPath())).map(({ engine, label, version, running, note }) => ({ engine, label, version, running, note })) : null));
 ipcMain.handle("ezp:choose", async (e, choice) => {
   if (!trusted(e) || !e.senderFrame.url.startsWith(UI_URL)) return { ok: false };
@@ -747,12 +774,12 @@ app.whenReady().then(async () => {
   try {
     const c = conns();
     const target = smoke ? "local" : config.choose ? null : launchTarget(c);
-    if (!target) {
-      // First launch (f149, f183), or Change Server…: the page asks, and ezp:choose does the rest.
+    // This computer, set up before, with its data gone (a reset of Docker's disk): asked, not started empty.
+    const lost = target === "local" ? await lostHere() : null;
+    if (!target || lost) {
+      // First launch (f149, f183), Change Server…, or lost (f197): the page asks, and ezp:choose does the rest.
       appMenu();
-      win = makeWindow({ width: 1040, height: 700 });
-      win.on("closed", () => { win = null; });
-      await win.loadFile(join(UI, "first-run.html"));
+      await askWhere(lost);
       return;
     }
     if (!smoke) tray.start();

@@ -1,6 +1,6 @@
 # Storage and cleanup
 
-Admin › System health › **Storage** shows what EZPipeline keeps on its disk,
+Settings › Data › **Storage** shows what EZPipeline keeps on its disk,
 by what you can decide about, and frees space from each.
 
 | Kind | What it is | Freeing it |

@@ -46,6 +46,31 @@ export function runElapsed(r: BuildHistoryEntry, now: number): number | null {
   return end - st;
 }
 
+/**
+ * What a step usually takes, as the screens say it (f195): "~13s". Under ten seconds a tenth
+ * would claim a precision a median of ten runs does not have, so whole seconds.
+ */
+export function aboutTime(ms: number): string {
+  return `~${ms < 10_000 ? `${Math.max(1, Math.round(ms / 1000))}s` : formatDurationCompact(ms)}`;
+}
+
+const liveRun = (r: BuildHistoryEntry) => r.status === 'running' || r.status === 'paused';
+
+/**
+ * What the whole run usually takes (f195 ①): the sum of what each step it will run usually
+ * takes. Gates add nothing (their wait is a person's) and neither do steps it skips; null when
+ * a command step it runs has no successful run to go on, rather than a sum that is too small.
+ */
+export function runEstimate(r: BuildHistoryEntry): number | null {
+  let sum = 0;
+  for (const s of r.steps) {
+    if (s.type === 'action' || isGate(s.type) || stepState(s, r) === 'skipped') continue;
+    if (!s.estimatedDuration) return null;
+    sum += s.estimatedDuration;
+  }
+  return sum > 0 ? sum : null;
+}
+
 export function stepStates(r: BuildHistoryEntry): StepState[] {
   return r.steps.filter((s) => s.type !== 'action').map((s) => stepState(s, r));
 }
@@ -62,12 +87,16 @@ export function tilesFor(r: BuildHistoryEntry, now: number): TileModel[] {
       let progress = state === 'running' && s.estimatedDuration && el != null ? Math.min(0.97, el / s.estimatedDuration) : null;
       // A step that counts its own work ("::ezp progress 3/10 files") says so under its name.
       if (sum && sum.unit != null && sum.total) progress = sum.done / sum.total;
+      // What it usually takes (f195): beside the running step's time, and in place of "—" on
+      // steps the run has not reached yet. Only while the run goes on: after it, "—" is the truth.
+      const usual = liveRun(r) && s.estimatedDuration && (state === 'running' || state === 'waiting') ? aboutTime(s.estimatedDuration) : undefined;
       return {
         key: String(i),
         number: String(n + 1).padStart(2, '0'),
         name: s.name,
         state,
-        time: state === 'approval' ? 'needs you' : s.type === 'switch' && s.path ? `→ ${s.path}` : el != null ? formatDurationCompact(el) : state === 'waiting' ? '—' : undefined,
+        usual,
+        time: state === 'approval' ? 'needs you' : s.type === 'switch' && s.path ? `→ ${s.path}` : el != null ? formatDurationCompact(el) : state === 'waiting' && !usual ? '—' : undefined,
         progress,
         detail: sum && sum.unit != null && state === 'running' ? `${sum.done}/${sum.total} ${sum.unit}` : undefined,
         substeps: counter ? summaryStates(counter) : undefined,

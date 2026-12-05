@@ -1,5 +1,5 @@
 /**
- * Admin › Terminal: a shell on the host, as the EZPipeline user. It is a
+ * Settings › Admin › Terminal: a shell on the host, as the EZPipeline user. It is a
  * plain shell, not a terminal emulator: type a command, press Enter, read
  * what it prints. Programs that draw a screen (vim, top) won't work here.
  * The output streams over this browser's signed-in socket and nowhere else.

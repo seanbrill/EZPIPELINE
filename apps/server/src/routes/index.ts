@@ -2237,27 +2237,8 @@ router.get("/agent-tokens", authenticateToken, requireAdmin, (req, res) => {
     }
 });
 
-router.post("/agent-tokens", authenticateToken, requireAdmin, async (req, res) => {
-    const { name } = req.body;
-    const ALLOWED = ["yaml:read", "yaml:write"];
-    const requested: string[] = Array.isArray(req.body?.scopes) ? req.body.scopes.map(String) : ["yaml:read"];
-    const scopes = requested.filter((s) => ALLOWED.includes(s));
-    if (scopes.length === 0) {
-        res.status(400).json({ error: `scopes must include one of ${ALLOWED.join(", ")}` });
-        return;
-    }
-    if (!name) {
-        res.status(400).json({ error: "Name is required" });
-        return;
-    }
-    try {
-        const result = await agentService.createToken(name, scopes);
-        res.json(result);
-    } catch (e) {
-        res.status(500).json({ error: "Failed to create token" });
-    }
-});
-
+// Legacy agent tokens can be listed and revoked, but no longer made (f198): Settings ›
+// Tokens & agents › Connect an agent makes a personal token, which MCP takes.
 router.delete("/agent-tokens/:id", authenticateToken, requireAdmin, (req, res) => {
     const { id } = req.params;
     try {

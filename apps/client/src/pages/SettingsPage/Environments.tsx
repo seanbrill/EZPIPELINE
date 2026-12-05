@@ -1,4 +1,4 @@
-/** Admin › Environments (2.1.0, design f180): the tags pipelines wear, and their colours, everywhere. */
+/** Settings › Admin › Environments (2.1.0, design f180): the tags pipelines wear, and their colours, everywhere. */
 import { PageHead } from '../../components/settings/kit';
 import { EnvironmentsAdmin } from '../../components/settings/Environments';
 

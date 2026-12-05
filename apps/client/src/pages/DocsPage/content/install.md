@@ -36,7 +36,7 @@ docker compose up -d
 ```
 
 It listens on port 5001; the web app is on the same port, so a browser works
-too. Settings › Self-hosting has a wizard that sets one up in your own cloud.
+too. Settings › Where it runs has a wizard that sets one up in your own cloud.
 
 ## Which one
 

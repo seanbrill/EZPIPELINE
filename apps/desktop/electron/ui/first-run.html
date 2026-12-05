@@ -14,7 +14,9 @@
   <div style="width:660px;max-width:100%">
     <svg class="mark" width="40" height="40" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#10b981"/><path d="M12.5 9.5H6.5V22.5H12.5M6.5 16H20.5M16 9.5H25L16 22.5H23" fill="none" stroke="#022c22" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.5 16H20.5L16 22.5H25" fill="none" stroke="#ecfdf5" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6.5" cy="16" r="2.3" fill="#022c22"/><circle cx="6.5" cy="16" r="1.15" fill="#ecfdf5"/><circle cx="20.5" cy="16" r="2.3" fill="#022c22"/><circle cx="20.5" cy="16" r="1.15" fill="#ecfdf5"/><circle cx="25" cy="22.5" r="2.65" fill="#022c22"/><circle cx="25" cy="22.5" r="1.5" fill="#ecfdf5"/></svg>
     <h1 class="sm">Where should EZPipeline run?</h1>
-    <p class="lede" style="font-size:14px">You can move it later, with everything in it.</p>
+    <p class="lede" style="font-size:14px" id="choose-lede">You can move it later, with everything in it.</p>
+    <!-- f197: this computer was set up, and its data is gone (a reset of Docker's disk): asked, never started empty. -->
+    <div class="nf lost" id="lost" role="alert" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3Z"/><path d="M12 9v4M12 17h.01"/></svg><span class="col grow"><b id="lost-title">EZPipeline&rsquo;s data on this computer is gone</b><span class="sm dim" id="lost-text"></span></span></div>
     <div class="stack" role="radiogroup" aria-label="Where to run">
       <div class="opt2" data-mode="local">
         <button class="oh" role="radio" aria-checked="true" data-mode="local">
@@ -44,8 +46,8 @@
     </div>
     <div class="nf" id="none" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3Z"/><path d="M12 9v4M12 17h.01"/></svg><span class="col grow"><b>No Docker or Podman on this computer</b><span class="sm dim">Install Docker Desktop or Podman Desktop and start it, or run natively.</span></span><button class="btn btn-secondary btn-sm" id="recheck">Check again</button></div>
     <div class="foot">
-      <span class="faint grow" id="go-hint" style="font-size:12.5px">Change it later in Admin › Where it runs.</span>
-      <button class="btn btn-ghost" id="import">Import a bundle…</button>
+      <span class="faint grow" id="go-hint" style="font-size:12.5px">Change it later in Settings › Where it runs.</span>
+      <button class="btn btn-ghost" id="import"><svg id="import-ic" hidden width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg><span id="import-text">Import a bundle…</span></button>
       <button class="btn btn-primary" id="go">Start EZPipeline<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg></button>
     </div>
   </div>

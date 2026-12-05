@@ -1,4 +1,4 @@
-/** Admin › System health (design sheet f31) and the restart question (f32). */
+/** Settings › Admin › System health (design sheet f31) and the restart question (f32). What uses the disk is in Data (f198). */
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Power, RefreshCw } from 'lucide-react';
@@ -6,13 +6,13 @@ import { api } from '../../lib/api';
 import { ago, bytes, uptime } from '../../lib/format';
 import { VERSION } from '../../lib/instance';
 import { useLive } from '../../contexts/LiveContext';
+import { useNewVersion } from '../../components/shell/Desktop';
 import { PageHead } from '../../components/settings/kit';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { Banner, Card, Skeleton } from '../../components/ui/Feedback';
 import { Modal } from '../../components/ui/Modal';
 import { cx } from '../../components/ui/cx';
-import { Storage } from './Storage';
 
 interface Job { id: string; target: string; status: string; activeStep: string | null; startedAt: string }
 interface H {
@@ -24,6 +24,7 @@ interface H {
 
 export default function Health() {
   const { pipelines } = useLive();
+  const newer = useNewVersion();
   const [h, setH] = useState<H | null>(null);
   const [at, setAt] = useState<Date | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -69,17 +70,18 @@ export default function Health() {
 
       {restarting && <Banner tone="info" className="mb-5">{restarting}</Banner>}
       {err && <Banner tone="fail" className="mb-5">{err}</Banner>}
+      {tight && <Banner tone="warn" className="mb-5">The disk is {pct}% full. <Link to="/settings/data" className="font-medium underline-offset-2 hover:underline">Data</Link> shows what uses it and frees space.</Banner>}
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        <Stat label="Server" value={`v${h.version !== 'unknown' ? h.version : VERSION}`} sub={`Node ${h.node} · ${h.host.platform}/${h.host.arch}`} />
+        <Stat label="Server" value={`v${h.version !== 'unknown' ? h.version : VERSION}`} sub={newer
+          ? <><span className={newer.failed ? 'text-fail' : 'text-primary-hi'}>{newer.failed ? `${newer.version} did not finish updating` : `${newer.version} is out`}</span> · {newer.here ? 'update from the sidebar' : 'the app updates it'}</>
+          : `Node ${h.node} · ${h.host.platform}/${h.host.arch}`} />
         <Stat label="Uptime" value={uptime(h.uptimeSeconds)} sub={`Since ${new Date(h.startedAt).toLocaleString()}`} />
         <Stat label="Docker" value={h.docker.cli ? 'Available' : 'Not found'} tone={h.docker.cli ? undefined : 'warn'} sub={h.docker.cli ? `${h.docker.cli}${h.docker.inContainer ? ' · in a container' : ''}` : 'Steps that call docker will fail.'} />
-        <Stat label="Database" value={bytes(h.database.bytes)} sub="Users, settings, runs and their logs" />
+        <Stat label="Disk" value={h.disk ? `${bytes(h.disk.free)} free` : 'Unknown'} tone={tight ? 'warn' : undefined} sub={h.disk ? `of ${bytes(h.disk.total)} · ${pct}% used` : 'The host did not say.'} />
         <Stat label="Memory" value={bytes(h.host.memory.rss)} sub={`This server · host has ${bytes(h.host.memory.free)} free of ${bytes(h.host.memory.total)}`} />
         <Stat label="Load" value={h.host.load[0].toFixed(2)} sub={`${h.host.cpus} CPUs · 5m ${h.host.load[1].toFixed(2)} · 15m ${h.host.load[2].toFixed(2)}`} />
       </div>
-
-      <Storage />
 
       <Card className="mt-3">
         <h2 className="text-[14px] font-semibold">Running now <span className="font-normal text-fg-3">· {h.jobs.length === 0 ? 'nothing' : `${h.jobs.length} job${h.jobs.length === 1 ? '' : 's'}`}</span></h2>
@@ -113,12 +115,12 @@ export default function Health() {
   );
 }
 
-function Stat({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: 'warn' }) {
+function Stat({ label, value, sub, tone }: { label: string; value: string; sub?: React.ReactNode; tone?: 'warn' }) {
   return (
     <Card>
       <div className="font-mono text-[11px] uppercase tracking-[0.12em] text-fg-3">{label}</div>
       <div className={cx('mt-1.5 text-[20px] font-semibold tracking-[-0.01em]', tone === 'warn' && 'text-warn')}>{value}</div>
-      {sub && <div className="mt-0.5 truncate text-[12.5px] text-fg-3" title={sub}>{sub}</div>}
+      {sub && <div className="mt-0.5 truncate text-[12.5px] text-fg-3" title={typeof sub === 'string' ? sub : undefined}>{sub}</div>}
     </Card>
   );
 }

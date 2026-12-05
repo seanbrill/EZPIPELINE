@@ -1,13 +1,15 @@
 /**
- * Admin › Where it runs (2.1.0, designs f183, f184). What this EZPipeline is now (on this
- * computer natively, in a container on Docker or Podman, or a server), and moving it with
- * everything in it: between natively and a container (the desktop app does that), or to a
- * cloud (the self-host wizard). Copies kept after a move never run.
+ * Settings › Admin › Where it runs (2.1.0, designs f183, f184; f198 took in Self-hosting).
+ * What this EZPipeline is now (on this computer natively, in a container on Docker or
+ * Podman, or a server), and moving it with everything in it: between natively and a
+ * container (the desktop app does that), or to a cloud (the self-host wizard), with each
+ * deploy the wizard made. Copies kept after a move never run.
  */
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { ArrowRight, Box, Check, Cloud, Info, Laptop, Server, Trash2, X } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { ArrowRight, Box, Check, Cloud, ExternalLink, Info, Laptop, Server, Trash2, X } from 'lucide-react';
 import { api } from '../../lib/api';
+import { ago } from '../../lib/format';
 import { desktop, type Engine, type EngineInfo, type KeptCopy, type MoveState, type MoveStep, type WhereState } from '../../lib/desktop';
 import { PageHead } from '../../components/settings/kit';
 import { Button, Spinner } from '../../components/ui/Button';
@@ -110,6 +112,8 @@ export default function WhereItRuns() {
         )}
       </div>
 
+      <CloudDeploys />
+
       {local && where.kept.length > 0 && (
         <>
           <h3 className={cx(LABEL, 'mb-2.5 mt-6')}>Copies kept on {here}</h3>
@@ -134,6 +138,54 @@ export default function WhereItRuns() {
         <MoveWizard where={where} move={move} start={wizard} total={total}
           onClose={() => { setWizard(null); if (move && move.phase !== 'moving') void desktop?.move?.clear(); reload(); }} />
       )}
+    </>
+  );
+}
+
+interface Deploy {
+  id: string; step: number; updatedAt: string;
+  config: { name: string; region: string; address: 'lb' | 'domain'; domain: string; size: string; vcpu?: number; memoryGb?: number; hours?: { mode: string } };
+  /** The wizard's estimate a month, for what it deploys now. */
+  monthly?: number;
+  deploy: null | { finished: { at: string } | null; lbDns: string | null; moved: unknown };
+  run: null | { id: string; number: number; status: string; steps: { name: string; status: string }[] };
+}
+
+const TONE: Record<string, string> = { success: 'text-primary-hi', running: 'text-info', failed: 'text-fail', aborted: 'text-fg-3' };
+
+/** The deploys the self-host wizard made (or has as drafts), each with what its last run did. */
+function CloudDeploys() {
+  const nav = useNavigate();
+  const [list, setList] = useState<Deploy[] | null>(null);
+  useEffect(() => { api<{ deploys: Deploy[] }>('/selfhost').then((r) => setList(r.deploys)).catch(() => setList([])); }, []);
+  if (!list?.length) return null;
+  return (
+    <>
+      <h3 className={cx(LABEL, 'mb-2.5 mt-6')}>In your cloud</h3>
+      <div className="flex flex-col gap-2.5">
+        {list.map((d) => {
+          const address = d.config.address === 'domain' ? `https://${d.config.domain}` : d.deploy?.lbDns;
+          const status = !d.deploy ? 'draft' : d.run?.status ?? 'not started';
+          const failed = d.run?.steps.find((s) => s.status === 'failed');
+          return (
+            <div key={d.id} className="flex flex-wrap items-center gap-3 rounded-card border border-line bg-surface px-3.5 py-3">
+              <span className="grid size-[30px] shrink-0 place-items-center rounded-[8px] border border-line-2 font-mono text-[9.5px] font-semibold text-warn">AWS</span>
+              <div className="min-w-0 flex-1">
+                <b className="block text-[13.5px] font-semibold">{d.config.name} <span className="font-mono text-[12px] font-normal text-fg-3">{d.config.region}</span></b>
+                <span className="block truncate text-[12.5px] text-fg-3">
+                  <span className={TONE[status]}>{status === 'draft' ? `Draft, at step ${d.step} of 7` : failed ? `Stopped at ${failed.name}` : status === 'success' ? 'Deployed' : status.charAt(0).toUpperCase() + status.slice(1)}</span>
+                  {address && <> · <span className="font-mono">{address}</span></>}
+                  {d.monthly != null && <> · <span title="The wizard's estimate from AWS list prices. AWS's bill is the real number.">≈ ${Math.round(d.monthly)} a month{d.config.hours && d.config.hours.mode !== 'always' ? ', on its hours' : ''}</span></>} · changed {ago(d.updatedAt)}
+                </span>
+              </div>
+              {address && d.run?.status === 'success' && <a href={address} target="_blank" rel="noreferrer"><Button size="sm" variant="ghost" iconRight={<ExternalLink className="size-3.5" />}>Open it</Button></a>}
+              {d.run && <Link className="hidden sm:block" to={`/runs/${d.run.id}`}><Button size="sm" variant="ghost">Run #{d.run.number}</Button></Link>}
+              <Button size="sm" onClick={() => nav(`/selfhost/${d.id}`)}>{d.deploy ? 'Manage' : 'Continue'}</Button>
+            </div>
+          );
+        })}
+      </div>
+      <p className="mt-2.5 text-[11.5px] leading-snug text-fg-3">The deploy and its removal are pipelines in the Self-hosting group. Their Terraform and its state are in this instance's data directory, under selfhost/.</p>
     </>
   );
 }

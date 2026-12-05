@@ -8,6 +8,8 @@ let mode = "local";
 let runtime = "native";
 let engine = null;
 let engines = null;   // [{ engine, label, version, running, note }], once looked for
+/** This computer's data is gone (f197, main.mjs askWhere): what it ran as, and where its data was. */
+const lost = new URLSearchParams(location.search).get("view") === "lost" ? Object.fromEntries(new URLSearchParams(location.search)) : null;
 const mac = d?.platform === "darwin";
 for (const el of document.querySelectorAll(".this-computer")) el.textContent = mac ? "this Mac" : "this computer";
 for (const el of document.querySelectorAll(".tray-word")) el.textContent = mac ? "menu bar" : "tray";
@@ -59,8 +61,8 @@ function render() {
   const blocked = mode === "local" && runtime === "container" && (!c || !c.running);
   $("go").disabled = blocked;
   $("import").hidden = mode !== "local";
-  $("go").firstChild.textContent = mode === "local" ? "Start EZPipeline" : "Connect to a server";
-  $("go-hint").textContent = mode === "local" ? "Change it later in Admin › Where it runs." : "You give the address next.";
+  $("go").firstChild.textContent = mode === "local" ? (lost ? "Start a new one" : "Start EZPipeline") : "Connect to a server";
+  $("go-hint").textContent = mode === "local" ? "Change it later in Settings › Where it runs." : "You give the address next.";
 }
 
 async function look() {
@@ -171,6 +173,25 @@ if (q.get("view") === "starting") {
   show("connect");
   $("url").focus();
 } else {
+  if (lost) {
+    // Said plainly, with the choice it had still chosen; Restore from an export opens setup, restoring.
+    const here = mac ? "this Mac" : "this computer";
+    $("lost-title").textContent = `EZPipeline\u2019s data on ${here} is gone`;
+    const where = document.createElement("span");
+    where.className = "mono";
+    where.textContent = lost.where ?? "";
+    $("lost-text").replaceChildren(...(lost.runtime === "container"
+      ? [`It ran in a container on ${lost.engine === "podman" ? "Podman" : "Docker"}, in the volume `, where, `, which is not there any more. Resetting ${lost.engine === "podman" ? "Podman\u2019s machine" : "Docker\u2019s disk"} removes it. Start a new one, or restore from an export to bring back what you had.`]
+      : ["It ran natively, and its data folder, ", where, ", has no database any more. Start a new one, or restore from an export to bring back what you had."]));
+    $("lost").hidden = false;
+    $("choose-lede").hidden = true;
+    $("import").className = "btn btn-secondary";
+    $("import-ic").removeAttribute("hidden");   // an SVG has no .hidden
+    $("import-text").textContent = "Restore from an export\u2026";
+    runtime = lost.runtime === "container" ? "container" : "native";
+    engine = lost.engine || null;
+    look.done = true;
+  }
   show("choose");
   render();
   void look();

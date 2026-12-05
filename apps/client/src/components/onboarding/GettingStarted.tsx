@@ -24,7 +24,7 @@ const TEXT: Record<string, { title: string; where: string; to: string }> = {
   pipeline: { title: 'Make your first pipeline', where: 'Pipelines › New pipeline', to: '/pipelines' },
   run: { title: 'Run a pipeline', where: 'Run', to: '/pipelines' },
   watch: { title: 'Deploy on every push', where: 'Auto deploy', to: '/pipelines' },
-  teammate: { title: 'Invite a teammate', where: 'Admin › Users & roles', to: '/admin/users' },
+  teammate: { title: 'Invite a teammate', where: 'Settings › Users & roles', to: '/settings/users' },
 };
 
 export function GettingStarted() {

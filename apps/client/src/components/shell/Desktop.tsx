@@ -9,8 +9,14 @@
  *                         and once, after the restart, that it worked
  *   DesktopStateReporter  connected to a server elsewhere, the page tells the tray what
  *                         is running (on this computer the app asks the server itself)
+ *   VersionPill           the version by the logo, in the app and in a browser, with a dot
+ *                         when a newer one is out (f199)
  */
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import appVersion from 'virtual:app-version';
+import { api } from '../../lib/api';
+import { useAuth } from '../../contexts/AuthContext';
 import { Check, Download, ExternalLink, RotateCw, ShieldCheck, Sparkles, X } from 'lucide-react';
 import { desktop, desktopMac, type DesktopInfo, type TrayRun, type UpdateState } from '../../lib/desktop';
 import { useInstance } from '../../lib/instance';
@@ -253,6 +259,68 @@ export function DesktopUpdateCard({ rail, running }: { rail: boolean; running: n
         {s.page && <Button size="sm" variant="ghost" onClick={() => void desktop!.openExternal(s.page!)}>Downloads page</Button>}
       </div>
     </div>
+  );
+}
+
+/** While there is a version to take: out, downloading, ready to restart, or failed on the way. */
+const NEWER = ['available', 'manual', 'downloading', 'ready', 'failed'];
+
+/**
+ * A newer version than this server's (f199). In the app, when it runs this server, its own
+ * updater; anywhere else (a browser, or the app connected to a server elsewhere), what the
+ * desktop app running that server told it (admins only, GET /phone/update). A server no app
+ * runs has no updater to ask: null. So is an offer the card was told to hide.
+ *   here: the app's own updater, so What's new and Update are in this window.
+ */
+export function useNewVersion(): { s: UpdateState; version: string; failed: boolean; here: boolean } | null {
+  const { isAdmin } = useAuth();
+  const info = useDesktopInfo();
+  const here = !!desktop && info?.mode === 'local';
+  const known = !desktop || !!info;
+  const [s, setS] = useState<UpdateState | null>(null);
+  useEffect(() => {
+    let live = true;
+    setS(null);
+    if (!known) return;
+    if (here) {
+      desktop!.update.state().then((v) => { if (live) setS(v); }).catch(() => {});
+      const off = desktop!.update.onChange((v) => { if (live) setS(v); });
+      return () => { live = false; off(); };
+    }
+    if (!isAdmin) return;
+    const get = () => {
+      if (document.visibilityState !== 'visible') return;
+      api<{ desktop: boolean; update: UpdateState | null }>('/phone/update').then((r) => { if (live) setS(r.desktop ? r.update : null); }, () => {});
+    };
+    get();
+    const t = window.setInterval(get, 10 * 60_000);
+    document.addEventListener('visibilitychange', get);
+    return () => { live = false; window.clearInterval(t); document.removeEventListener('visibilitychange', get); };
+  }, [here, known, isAdmin]);
+  return s?.version && NEWER.includes(s.phase) ? { s, version: s.version, failed: s.phase === 'failed', here } : null;
+}
+
+/**
+ * The version by the logo (f199). When a newer one is out it gets a dot (red if the update
+ * failed on the way) and says which in its title; a click opens What's new when this window's
+ * app runs the server, and System health otherwise.
+ */
+export function VersionPill({ running }: { running: number }) {
+  const n = useNewVersion();
+  const nav = useNavigate();
+  const [reading, setReading] = useState(false);
+  const pill = 'relative ml-auto rounded-full border px-2 py-0.5 font-mono text-[10.5px]';
+  if (!n) return <span className={cx(pill, 'border-chrome-line text-fg-3')} title={`${appVersion.version} · ${appVersion.branch}@${appVersion.commit}`}>{appVersion.version}</span>;
+  const said = n.failed ? `${n.version} did not finish updating · you have ${n.s.current}` : `${n.version} is out · you have ${n.s.current}`;
+  return (
+    <>
+      <button type="button" className={cx(pill, 'border-primary-line text-fg-2 hover:text-fg')} title={said} aria-label={`${said}. ${n.here ? 'What’s new' : 'System health'}`}
+        onClick={() => (n.here ? setReading(true) : nav('/settings/health'))}>
+        {appVersion.version}
+        <span className={cx('absolute -right-[3px] -top-[3px] size-2 rounded-full', n.failed ? 'bg-fail shadow-[0_0_0_2px_var(--chrome)]' : 'bg-primary-hi shadow-[0_0_0_2px_var(--chrome),0_0_8px_var(--primary)]')} />
+      </button>
+      {n.here && <WhatsNewModal open={reading} onClose={() => setReading(false)} s={n.s} running={running} />}
+    </>
   );
 }
 

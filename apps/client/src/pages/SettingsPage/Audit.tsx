@@ -1,4 +1,4 @@
-/** Admin › Audit log (design sheet f33). Every write, refused ones included. */
+/** Settings › Admin › Audit log (design sheet f33). Every write, refused ones included. */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, Search } from 'lucide-react';
 import { api } from '../../lib/api';

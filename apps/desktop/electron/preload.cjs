@@ -35,7 +35,7 @@ contextBridge.exposeInMainWorld("ezpDesktop", {
     onOpen: (cb) => on("ezp:connections-open", cb),
   },
 
-  // Admin › Where it runs (2.1.0): how this computer runs it, and moving it.
+  // Settings › Where it runs (2.1.0): how this computer runs it, and moving it.
   where: () => ipcRenderer.invoke("ezp:where"),
   move: {
     start: (opts) => ipcRenderer.invoke("ezp:move", "start", opts),

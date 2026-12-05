@@ -65,6 +65,8 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
   .p-doc .dl{grid-template-columns:220px minmax(0,1fr);gap:40px}
   .p-doc .toc{display:none}
   .lp .how,.lp .os,.lp .lv-grid{grid-template-columns:1fr}
+  .lp .fc{border-right:0;border-bottom:1px solid var(--line)}
+  .lp .lv-grid{grid-template-columns:minmax(0,1fr)}
   .lp .split,.lp .split.flip{grid-template-columns:1fr 1fr}
   .p-dl .srv{grid-template-columns:1fr 1fr}
   .p-none .plan{grid-template-columns:repeat(3,1fr)}
@@ -88,6 +90,9 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
   .lp .warnc{grid-template-columns:1fr;padding:28px 24px}
   .lp .f3{grid-template-columns:1fr;gap:24px}
   .lp .kv-tabs,.lp .seg{overflow-x:auto;max-width:100%}
+  .lp .win-body{grid-template-columns:1fr}
+  .lp .win .side{display:none}
+  .lp .rb-tiles{grid-template-columns:repeat(3,minmax(0,1fr))}
 
   .p-dl .plat,.p-dl .srv,.p-dl .vfy,.p-dl .vb,.p-dl .ghl,.p-none .srv,.p-none .ghl{grid-template-columns:1fr}
   .p-dl .vb{padding:4px 20px 24px}
@@ -126,6 +131,13 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
   .lp .tiles{grid-template-columns:repeat(2,1fr)}
   .lp .gr,.lp .axis{grid-template-columns:96px 1fr 32px}
   .lp .dock{max-width:100%;height:auto;padding:10px 12px;white-space:normal;word-break:break-all;text-align:left}
+  .lp .ph{width:100%}
+  .lp .term2{overflow-x:auto;font-size:11.5px}
+  .lp .sf-d{margin:8px 0 0}
+  .lp .sf-code{flex-wrap:wrap}
+  .lp .lv-top .row,.lp .fc-card .row,.lp .gate .row{flex-wrap:wrap;row-gap:8px}
+  .lp .gate .row{padding-left:0!important}
+  .lp .fc-j{margin-left:0}
 
   .p-dl .dh h1,.p-none .dh h1{font-size:36px}
   .p-dl .appic,.p-none .appic{width:80px;height:80px}

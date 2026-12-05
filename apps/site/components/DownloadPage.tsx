@@ -12,7 +12,7 @@ import releasesFile from "../content/releases.json";
 import type { Download as File, Release } from "../lib/downloads";
 import { GITHUB } from "../lib/site";
 import { CopyButton } from "./CopyButton";
-import { Arrow, Book, Box, ChevronDown, ChevronRight, Cloud, Download, External, Folder, GitHub, Info, Monitor, Shield, Star, Terminal, Windows } from "./icons";
+import { Arrow, Book, Box, ChevronDown, ChevronRight, Cloud, Download, External, Folder, GitHub, Info, Mark, Monitor, Shield, Star, Terminal, Windows } from "./icons";
 import { chipName, systemName, useOffer, useReleases } from "./useDownloads";
 
 const BUILT = releasesFile.releases as Release[];
@@ -84,7 +84,7 @@ function WithRelease({ releases }: { releases: Release[] }) {
     <div className="p-dl">
       <section className="dh">
         <div className="hgrid" /><div className="hglow" />
-        <svg className="appic" viewBox="0 0 32 32" aria-label="EZPipeline app icon"><rect width="32" height="32" rx="9" fill="#10b981" /><path d="M12.5 9.5H6.5V22.5H12.5M6.5 16H20.5M16 9.5H25L16 22.5H22" fill="none" stroke="#022c22" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /><circle cx="20.5" cy="16" r="2.1" fill="#022c22" /><circle cx="25" cy="22.5" r="2.9" fill="#ecfdf5" stroke="#022c22" strokeWidth="1.9" /></svg>
+        <Mark className="appic" label="EZPipeline app icon" />
         <div className="vp"><span className="dot" />v{v}{note ? ` · released ${date(note.date)}` : ""} · <a href="#versions" style={{ color: "var(--primary-hi)" }}>What&rsquo;s new</a></div>
         <h1><span className="gw">Download EZPipeline</span></h1>
         <p className="lead">The desktop app runs EZPipeline on this computer, in one window. Free and open source, Apache 2.0.</p>
@@ -199,7 +199,7 @@ function NoRelease() {
     <div className="p-none">
       <section className="dh">
         <div className="hgrid" /><div className="hglow" />
-        <svg className="appic" viewBox="0 0 32 32" aria-label="EZPipeline app icon, greyed out"><rect width="32" height="32" rx="9" fill="#10b981" /><path d="M12.5 9.5H6.5V22.5H12.5M6.5 16H20.5M16 9.5H25L16 22.5H23" fill="none" stroke="#022c22" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /><path d="M6.5 16H20.5L16 22.5H25" fill="none" stroke="#ecfdf5" strokeWidth="0.9" strokeLinecap="round" strokeLinejoin="round" /><circle cx="6.5" cy="16" r="2.3" fill="#022c22" /><circle cx="6.5" cy="16" r="1.15" fill="#ecfdf5" /><circle cx="20.5" cy="16" r="2.3" fill="#022c22" /><circle cx="20.5" cy="16" r="1.15" fill="#ecfdf5" /><circle cx="25" cy="22.5" r="2.65" fill="#022c22" /><circle cx="25" cy="22.5" r="1.5" fill="#ecfdf5" /></svg>
+        <Mark className="appic" label="EZPipeline app icon, greyed out" />
         <div className="vp"><span className="dot" />Desktop app · v2.0.0 · not released yet</div>
         <h1><span className="gw">Not released yet.</span></h1>
         <p className="lead">The 2.0 desktop app isn&rsquo;t out, so there&rsquo;s nothing to download here yet. When the first build lands, this page shows it by itself. The server runs today.</p>

@@ -87,5 +87,6 @@ h1.sm{font-size:24px}
 .warn-text{color:var(--warn);margin-top:8px}
 .nf{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid rgba(251,191,36,.4);background:rgba(251,191,36,.08);border-radius:12px;color:var(--warn);margin-top:12px}
 .nf b{color:var(--text);font-size:13.5px;font-weight:600}
+.nf.lost{align-items:flex-start;margin:4px 0 6px}.nf.lost>svg{margin-top:2px;flex:none}.nf.lost .dim{line-height:1.5;margin-top:2px}.nf.lost .mono{font-family:var(--mono,ui-monospace,Menlo,monospace);font-size:11.5px;color:var(--text)}
 [hidden]{display:none!important}
 @media (prefers-reduced-motion:reduce){.spin{animation:none;border-top-color:var(--line-3)}.bar i{transition:none}}

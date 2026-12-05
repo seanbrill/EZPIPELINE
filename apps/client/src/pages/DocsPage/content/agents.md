@@ -7,7 +7,7 @@ auto deploy on, change a pipeline or its variables.
 
 ## Set it up
 
-Settings › **Connect an agent** walks you through it:
+Settings › Tokens & agents › **Connect an agent** walks you through it:
 
 1. **Name it**, and choose when its token expires.
 2. **Choose what it may do**, area by area: None, See or Change for
@@ -17,10 +17,11 @@ Settings › **Connect an agent** walks you through it:
    from *Read only*, *Run pipelines* or *Everything you can do* and change
    any row.
 3. **Add it to your agent**: copy the command or config for yours. For
-   Claude Code:
+   Claude Code (`--scope user` gives it to Claude Code in every folder, not
+   just the one you run it in):
 
    ```sh
-   claude mcp add --transport http ezpipeline https://your-server/api/mcp \
+   claude mcp add --transport http --scope user ezpipeline https://your-server/api/mcp \
      --header "Authorization: Bearer ezp_…"
    ```
 
@@ -29,7 +30,7 @@ Settings › **Connect an agent** walks you through it:
 The token is shown once. Make one per agent and machine, so you can revoke
 one without breaking the others. To give it more or less later, use **Edit
 what it may do** on it: the agent keeps the same token. API tokens for
-scripts (Settings › API tokens) choose their permissions the same way.
+scripts (Settings › Tokens & agents › New API token) choose their permissions the same way.
 
 ## What it can do
 

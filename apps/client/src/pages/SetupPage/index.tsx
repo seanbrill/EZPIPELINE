@@ -5,8 +5,8 @@
  * stopped. Step 2 makes the admin and signs them in; everything after runs as
  * that admin. Steps 4 to 6 can be skipped.
  */
-import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft, ArrowRight, BookOpen, Check, Copy, Folder, KeyRound, Play, Repeat, Server, Shield, ShieldCheck,
   Sparkles, TriangleAlert, Upload, Users,
@@ -41,6 +41,10 @@ const STEPS = [
   ['Welcome', 'What runs where'], ['Admin account', 'You, the primary admin'], ['Instance basics', 'Name, URL, theme'],
   ['Connect git', 'A deploy key, or skip'], ['Plugins', 'Tools your steps call'], ['First pipeline', 'A template'], ['Done', 'What is set up'],
 ] as const;
+/** Restoring from an export (f197): an export has no people, so the admin first, then the import page. */
+const RESTORE_STEPS = [['Welcome', 'What runs where'], ['Admin account', 'You: an export has no people'], ['Import the export', 'Pipelines, groups, history']] as const;
+type Steps = typeof STEPS | typeof RESTORE_STEPS;
+const StepsCtx = createContext<Steps>(STEPS);
 
 const errText = (e: unknown) => (e instanceof ApiError ? e.message : 'Could not reach the server.');
 
@@ -48,22 +52,23 @@ const errText = (e: unknown) => (e instanceof ApiError ? e.message : 'Could not 
 /* Frame                                                               */
 /* ------------------------------------------------------------------ */
 
-function Rail({ step, at, summaries, onPick }: { step: number; at: number; summaries: (string | null)[]; onPick: (n: number) => void }) {
+function Rail({ step, at, summaries, onPick, steps }: { step: number; at: number; summaries: (string | null)[]; onPick: (n: number) => void; steps: Steps }) {
+  const last = steps.length;
   return (
     <aside className="hidden w-[320px] shrink-0 flex-col border-r border-line bg-bg-2 px-7 py-6 lg:flex">
       <Logo size={28} />
-      <div className="mt-12 font-mono text-[11px] uppercase tracking-[0.12em] text-fg-3">Set up this instance</div>
+      <div className="mt-12 font-mono text-[11px] uppercase tracking-[0.12em] text-fg-3">{last === STEPS.length ? 'Set up this instance' : 'Restore this instance'}</div>
       <ol className="mt-4 flex flex-col">
-        {STEPS.map(([name, sub], i) => {
+        {steps.map(([name, sub], i) => {
           const n = i + 1;
-          const done = n < at || (n === 7 && at === 7 && step === 7);
+          const done = n < at || (n === last && at === last && step === last);
           const here = n === step;
           const reachable = n <= at && n !== 2;
           return (
             <li key={name} className="relative flex gap-3 pb-[22px] last:pb-0">
-              {n < 7 && <span aria-hidden className={cx('absolute left-[13px] top-[30px] h-[calc(100%-30px)] w-px', n < at ? 'bg-primary/60' : 'bg-line-2')} />}
+              {n < last && <span aria-hidden className={cx('absolute left-[13px] top-[30px] h-[calc(100%-30px)] w-px', n < at ? 'bg-primary/60' : 'bg-line-2')} />}
               <span className={cx('grid size-[27px] shrink-0 place-items-center rounded-full border text-[12px] font-medium',
-                done ? (n === 7 ? 'border-primary bg-primary text-primary-ink' : 'border-primary/60 bg-primary/10 text-primary-hi') : here ? 'border-primary text-fg shadow-[0_0_0_3px_color-mix(in_srgb,var(--primary)_20%,transparent)]' : 'border-line-3 text-fg-3')}>
+                done ? (n === last ? 'border-primary bg-primary text-primary-ink' : 'border-primary/60 bg-primary/10 text-primary-hi') : here ? 'border-primary text-fg shadow-[0_0_0_3px_color-mix(in_srgb,var(--primary)_20%,transparent)]' : 'border-line-3 text-fg-3')}>
                 {done ? <Check className="size-3.5" /> : n}
               </span>
               <button type="button" disabled={!reachable || here} onClick={() => onPick(n)} className="text-left disabled:cursor-default">
@@ -75,7 +80,7 @@ function Rail({ step, at, summaries, onPick }: { step: number; at: number; summa
         })}
       </ol>
       <div className="mt-auto border-t border-line pt-4 text-[12.5px] leading-relaxed text-fg-3">
-        {step === 7 ? 'You can run setup again any time from Settings › General.' : 'Setup saves after every step. Close the tab and you pick up here.'}
+        {step === 7 && last === 7 ? 'You can run setup again any time from Settings › General.' : 'Setup saves after every step. Close the tab and you pick up here.'}
         <div className="mt-2 font-mono text-[11.5px]">v{VERSION} · Apache 2.0</div>
       </div>
     </aside>
@@ -83,21 +88,23 @@ function Rail({ step, at, summaries, onPick }: { step: number; at: number; summa
 }
 
 function PhoneTop({ step }: { step: number }) {
+  const STEPS = useContext(StepsCtx);
   return (
     <div className="border-b border-line px-4 pb-3 pt-[max(12px,env(safe-area-inset-top))] lg:hidden">
-      <div className="flex items-center gap-2.5"><LogoMark size={24} /><span className="font-mono text-[11px] uppercase tracking-[0.1em] text-fg-3">Step {step} of 7 · {STEPS[step - 1][0]}</span></div>
+      <div className="flex items-center gap-2.5"><LogoMark size={24} /><span className="font-mono text-[11px] uppercase tracking-[0.1em] text-fg-3">Step {step} of {STEPS.length} · {STEPS[step - 1][0]}</span></div>
       <div className="mt-3 flex gap-1">{STEPS.map((_, i) => <span key={i} className={cx('h-1 flex-1 rounded-full', i < step ? 'bg-primary' : 'bg-line-2')} />)}</div>
     </div>
   );
 }
 
 function StepPage({ step, title, lede, icon, children, footer }: { step: number; title: ReactNode; lede?: ReactNode; icon?: ReactNode; children: ReactNode; footer: ReactNode }) {
+  const STEPS = useContext(StepsCtx);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <main id="main" className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-[760px] px-4 py-8 sm:px-8 lg:py-14">
           {icon}
-          <div className="hidden font-mono text-[11px] uppercase tracking-[0.12em] text-fg-3 lg:block">Step {step} of 7 · {STEPS[step - 1][0]}</div>
+          <div className="hidden font-mono text-[11px] uppercase tracking-[0.12em] text-fg-3 lg:block">Step {step} of {STEPS.length} · {STEPS[step - 1][0]}</div>
           <h1 className="mt-2 text-[26px] font-semibold leading-tight tracking-[-0.02em] sm:text-[32px]">{title}</h1>
           {lede && <p className="mt-2.5 text-[14.5px] leading-relaxed text-fg-2">{lede}</p>}
           <div className="mt-7">{children}</div>
@@ -119,7 +126,7 @@ const Next = ({ children, ...p }: { children: ReactNode; onClick: () => void; lo
 /* Steps                                                               */
 /* ------------------------------------------------------------------ */
 
-function Welcome({ s, ack, setAck, onNext }: { s: State; ack: boolean; setAck: (v: boolean) => void; onNext: () => void }) {
+function Welcome({ s, ack, setAck, onNext, restore, onRestore }: { s: State; ack: boolean; setAck: (v: boolean) => void; onNext: () => void; restore: boolean; onRestore: (on: boolean) => void }) {
   const cards: [ReactNode, string, string][] = [
     [<Folder key="f" />, 'Groups', 'Folders for pipelines, with shared environment, resources, credentials and auto deploy.'],
     [<Shield key="s" />, 'Approval gates', 'A run pauses until someone approves, like Promote to production.'],
@@ -129,7 +136,12 @@ function Welcome({ s, ack, setAck, onNext }: { s: State; ack: boolean; setAck: (
     <StepPage step={1} title="Welcome to EZPipeline"
       icon={<span className="mb-6 block w-fit"><LogoMark size={48} /></span>}
       lede="Self-hosted CI/CD you can read. A pipeline is a YAML file. Its steps run in order as shell commands on this host, and the log streams live to your browser. Setup takes about five minutes."
-      footer={<><a className="inline-flex items-center gap-2 text-[13.5px] font-medium text-fg-2 hover:text-fg" href="/docs" target="_blank" rel="noreferrer"><BookOpen className="size-4" />Read the docs first</a><span className="flex-1" /><Next onClick={onNext} disabled={!ack}>Get started</Next></>}>
+      footer={<><a className="inline-flex items-center gap-2 text-[13.5px] font-medium text-fg-2 hover:text-fg" href="/docs" target="_blank" rel="noreferrer"><BookOpen className="size-4" />Read the docs first</a><span className="flex-1" />
+        {/* f197: a restore runs the same pipelines, so it waits for the same box. */}
+        {restore
+          ? <Button variant="ghost" onClick={() => onRestore(false)}>Set up a new one instead</Button>
+          : <Button size="lg" icon={<Upload className="size-4" />} disabled={!ack} onClick={() => onRestore(true)}>Restore from an export</Button>}
+        <Next onClick={onNext} disabled={!ack}>Get started</Next></>}>
       <div className="grid gap-3 sm:grid-cols-3">
         {cards.map(([icon, t, d]) => (
           <Card key={t} className="flex flex-col gap-2">
@@ -167,7 +179,7 @@ function strength(p: string) {
   return p.length < 12 ? Math.min(n, 1) : n;
 }
 
-function Admin({ onBack, onCreated }: { onBack: () => void; onCreated: (token: string, me: { username: string; displayName: string; mfa: boolean }) => Promise<void> }) {
+function Admin({ onBack, onCreated, restore }: { onBack: () => void; restore: boolean; onCreated: (token: string, me: { username: string; displayName: string; mfa: boolean }) => Promise<void> }) {
   const [f, setF] = useState({ displayName: '', username: 'admin', email: '', password: '', confirm: '', mfa: true });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -183,8 +195,11 @@ function Admin({ onBack, onCreated }: { onBack: () => void; onCreated: (token: s
     } catch (e) { setErr(errText(e)); setBusy(false); }
   };
   return (
-    <StepPage step={2} title="Create the admin account" lede="This is the primary admin. It can't be removed or demoted, and it can reset anyone's password."
-      footer={<><BackBtn onClick={onBack} /><span className="flex-1" /><Next onClick={() => void create()} loading={busy} disabled={!ok}>Create account</Next></>}>
+    <StepPage step={2} title="Create the admin account"
+      lede={restore
+        ? "An export brings pipelines, groups, settings and history, but not people. Make yours, then pick the export. This is the primary admin: it can't be removed or demoted."
+        : "This is the primary admin. It can't be removed or demoted, and it can reset anyone's password."}
+      footer={<><BackBtn onClick={onBack} /><span className="flex-1" /><Next onClick={() => void create()} loading={busy} disabled={!ok}>{restore ? 'Next: the export' : 'Create account'}</Next></>}>
       <div className="grid gap-x-4 gap-y-5 sm:grid-cols-2">
         {err && <Banner tone="fail" className="sm:col-span-2">{err}</Banner>}
         <Field label="Display name"><Input value={f.displayName} autoFocus autoComplete="name" onChange={(e) => setF({ ...f, displayName: e.target.value })} /></Field>
@@ -547,6 +562,9 @@ export default function SetupPage() {
   const [picked, setPicked] = useState<string[]>(['filefreak', 'jq']);
   const [first, setFirst] = useState<{ id: string; name: string; group: string; template: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  // Restoring from an export (f197): from Welcome, or sent here from /import on a new instance.
+  const [params] = useSearchParams();
+  const [restore, setRestore] = useState(params.get('restore') === '1');
 
   useEffect(() => {
     let live = true;
@@ -556,7 +574,7 @@ export default function SetupPage() {
     if (st.done) { nav('/', { replace: true }); return; }
     setS(st);
     setAck(st.acknowledged);
-    setStep(st.initialized ? Math.max(3, st.step) : 1);
+    setStep(st.initialized && params.get('restore') !== '1' ? Math.max(3, st.step) : 1);
     if (st.plugins.length) setPicked(st.plugins);
     if (st.initialized) {
       // What earlier visits made, for the summaries.
@@ -566,7 +584,7 @@ export default function SetupPage() {
     }
     }).catch(() => {});
     return () => { live = false; };
-  }, [nav, token]);
+  }, [nav, token, params]);
 
 
   const save = async (patch: Record<string, unknown>) => setS({ ...(await api<State>('/setup/state', { method: 'PUT', body: patch })), host: s?.host, initialized: true });
@@ -585,13 +603,20 @@ export default function SetupPage() {
   if (!s) return <BootSplash label="Opening setup…" />;
   if (s.initialized && !isAdmin && step > 2) return <BootSplash label="Signing in…" />;
 
-  const at = s.initialized ? Math.max(s.step, step) : step;
+  // Restoring never goes past the admin account: the import page is the last step.
+  const at = s.initialized ? Math.min(restore ? 2 : 7, Math.max(s.step, step)) : step;
+  const toImport = async (tok?: string) => {
+    await api<State>('/setup/state', { method: 'PUT', body: { acknowledged: true, done: true }, ...(tok ? { token: tok } : {}) });
+    nav('/import', { replace: true });
+  };
+  const next = (r: boolean) => (s.initialized ? (r ? void toImport() : go(3)) : go(2));
   let body: ReactNode;
-  if (step === 1) body = <Welcome s={s} ack={ack} setAck={setAck} onNext={() => (s.initialized ? go(3) : go(2))} />;
+  if (step === 1) body = <Welcome s={s} ack={ack} setAck={setAck} restore={restore} onRestore={(on) => { setRestore(on); if (on) next(true); }} onNext={() => next(restore)} />;
   else if (step === 2) body = (
-    <Admin onBack={() => go(1)} onCreated={async (tok, who) => {
+    <Admin restore={restore} onBack={() => go(1)} onCreated={async (tok, who) => {
       login(tok, who.username, true);
       setMe(who);
+      if (restore) return toImport(tok);
       setS({ ...(await api<State>('/setup/state', { method: 'PUT', body: { acknowledged: true, step: 3 }, token: tok })), host: s.host, initialized: true });
       go(3);
     }} />
@@ -619,13 +644,15 @@ export default function SetupPage() {
   );
 
   return (
-    <div className="flex h-dvh bg-bg text-fg">
-      <Rail step={step} at={at} summaries={summaries} onPick={go} />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <PhoneTop step={step} />
-        {body}
+    <StepsCtx.Provider value={restore ? RESTORE_STEPS : STEPS}>
+      <div className="flex h-dvh bg-bg text-fg">
+        <Rail step={step} at={at} summaries={restore ? summaries.slice(0, 2) : summaries} onPick={go} steps={restore ? RESTORE_STEPS : STEPS} />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <PhoneTop step={step} />
+          {body}
+        </div>
       </div>
-    </div>
+    </StepsCtx.Provider>
   );
 }
 

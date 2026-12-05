@@ -1,5 +1,5 @@
 /**
- * Admin › Permissions (design sheet f30). Pick a group or pipeline; each
+ * Settings › Admin › Permissions (design sheet f30). Pick a group or pipeline; each
  * member's flags there are either set there, or inherited from the nearest
  * group above it (then the instance-wide default). The resolution mirrors the
  * server's resolveGrant, so what this shows is what the server enforces.

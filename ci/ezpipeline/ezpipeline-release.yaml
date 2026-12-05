@@ -124,13 +124,26 @@ steps:
       if docker manifest inspect "$image:$version" >/dev/null 2>&1; then
         echo "$image:$version is already published"
       else
-        docker buildx create --use --name ezp-release >/dev/null 2>&1 || docker buildx use ezp-release
+        # Docker's own builder makes one image for x86 and Arm when Docker keeps its images in
+        # containerd (Docker Desktop does). Anywhere else it cannot: a builder container of its own,
+        # for this push only, removed after (so nothing is left running, and no cache piles up).
+        if docker info --format '{{json .DriverStatus}}' | grep -q io.containerd.snapshotter; then
+          BUILDX_BUILDER=$(docker context show)
+        else
+          BUILDX_BUILDER=ezp-release
+          docker buildx create --name ezp-release >/dev/null 2>&1 || true
+          trap 'docker buildx rm ezp-release >/dev/null 2>&1 || true' EXIT
+        fi
+        export BUILDX_BUILDER
+        echo "Building with Docker's builder \"$BUILDX_BUILDER\""
         # Each layer has to reach FileFreak within 240 seconds; a retry resumes from the layers already there.
         for try in 1 2 3; do
           if docker buildx build --platform linux/amd64,linux/arm64 --tag "$image:$version" --tag "$image:latest" --push .; then break; fi
           [ "$try" = 3 ] && { echo "The push failed three times. The log above says which layer."; exit 1; }
           echo "The push failed; trying again ($try of 3)"
         done
+        # Pushed, so the copy Docker kept here goes (its build cache stays, and Docker trims that).
+        docker image rm "$image:$version" "$image:latest" >/dev/null 2>&1 || true
         echo "Published $image:$version"
       fi
       docker logout "$registry" >/dev/null

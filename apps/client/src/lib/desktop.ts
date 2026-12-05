@@ -42,7 +42,7 @@ export interface MoveState {
   steps?: MoveStep[] | null; error?: string | null; log?: string | null; putBack?: boolean;
   startedAt?: number; endedAt?: number;
 }
-/** Admin › Where it runs: how this computer runs EZPipeline. */
+/** Settings › Where it runs: how this computer runs EZPipeline. */
 export interface WhereState {
   runtime: 'native' | 'container'; engine: Engine | null; label: string | null; image: string | null; volume: string | null;
   dataDir: string | null; address: string | null; version: string; kept: KeptCopy[]; move: MoveState;

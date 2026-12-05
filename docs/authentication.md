@@ -137,21 +137,23 @@ contains both camelCase and snake_case keys plus the JWT's own `iat` and
 
 ---
 
-## Agent tokens
+## Agent tokens (legacy)
 
-A second, separate credential for scripts. They authenticate **only** the
-routes under `/api/agent`, and a user JWT does not open those routes.
+An older, separate credential for scripts. They authenticate **only** the
+routes under `/api/agent`, and a user JWT does not open those routes. New ones
+are no longer made (2.2): a personal API token, from Settings › Tokens & agents,
+does everything they did and also opens MCP. The ones already made keep working
+until revoked, and Settings › Tokens & agents lists them for admins.
 
 | Method | Path | What it does |
 |---|---|---|
 | GET | `/api/agent-tokens` | List them |
-| POST | `/api/agent-tokens` | Mint one. The value is shown once |
 | DELETE | `/api/agent-tokens/:id` | Revoke |
 
 Stored hashed in the `agent_tokens` table, with a name, a scope string and a
 `last_used_at` that is updated on each use.
 
-All three are for admins only.
+Both are for admins only.
 
 What an agent token can reach is narrow, and narrower than a user JWT:
 

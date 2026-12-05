@@ -5,7 +5,6 @@ import { Check, Laptop, Mail, RotateCcw, Send, Smartphone } from 'lucide-react';
 import { api } from '../../lib/api';
 import API_URL from '../../config/api';
 import { cx } from '../../components/ui/cx';
-import { VERSION } from '../../lib/instance';
 import { useToast } from '../../contexts/ToastContext';
 import { useConfirm } from '../../contexts/ConfirmationContext';
 import { Blk, PageHead } from '../../components/settings/kit';
@@ -99,10 +98,6 @@ export default function General() {
           <Button icon={<RotateCcw className="size-4" />} onClick={() => void rerun()}>Run setup again</Button>
           <p className="text-[12.5px] text-fg-3">Nothing is lost: each step opens with what is set now.</p>
         </div>
-      </Blk>
-
-      <Blk title="Version" desc="What this server is running.">
-        <div className="font-mono text-[14px]">v{VERSION}</div>
       </Blk>
 
       <MailModal open={mailOpen} onClose={() => setMailOpen(false)} onSaved={(configured, provider) => { setData({ ...data, mail: { provider, configured } }); }} />

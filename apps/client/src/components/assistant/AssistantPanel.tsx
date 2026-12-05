@@ -344,7 +344,7 @@ export function AssistantPanel({ open, layout, onClose }: { open: boolean; layou
           { label: 'Copy the conversation', icon: <Copy />, onSelect: () => { void navigator.clipboard?.writeText(transcript(a.items)); toast.success('Conversation copied'); } },
           { label: 'New conversation', icon: <Plus />, onSelect: () => { void a.reset(); setText(''); } },
           { separator: true },
-          { label: 'Connect another agent…', icon: <Bot />, onSelect: () => nav('/settings/agents') },
+          { label: 'Connect another agent…', icon: <Bot />, onSelect: () => nav('/settings/tokens?connect=1') },
           { label: 'Turn the assistant off', icon: <Power />, onSelect: () => { setEnableAI(false); toast.info('Assistant turned off', { description: 'Turn it back on in Settings › Appearance.' }); } },
         ]} />
       <button type="button" aria-label="Close the assistant" title="Close (⌘J)" onClick={onClose}

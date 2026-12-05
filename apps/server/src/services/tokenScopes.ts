@@ -295,7 +295,6 @@ export const ENDPOINTS: Endpoint[] = [
   E("GET", "/admin/api-tokens", "never", 2, "Everyone's API tokens"),
   E("DELETE", "/admin/api-tokens/:id", "never", 2, "Revoke anyone's API token"),
   E("GET", "/agent-tokens", "never", 2, "Legacy agent tokens"),
-  E("POST", "/agent-tokens", "never", 2, "Legacy agent tokens"),
   E("DELETE", "/agent-tokens/:id", "never", 2, "Legacy agent tokens"),
   E("POST", "/change-password", "never", 2, "Your password"),
   E("POST", "/users/:id/password", "never", 2, "Someone's password"),

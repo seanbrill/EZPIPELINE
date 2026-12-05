@@ -13,8 +13,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { Book, ChevronsLeft, ChevronsRight, FolderOpen, LayoutDashboard, LogOut, Menu as MenuIcon, MoreHorizontal, Search, Settings, Shield, Star, Workflow, WifiOff } from 'lucide-react';
-import appVersion from 'virtual:app-version';
+import { Book, ChevronsLeft, ChevronsRight, FolderOpen, LayoutDashboard, LogOut, Menu as MenuIcon, MoreHorizontal, Search, Settings, Star, Workflow, WifiOff } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useLive } from '../../contexts/LiveContext';
@@ -28,7 +27,7 @@ import { Kbd } from '../ui/Badge';
 import { Menu } from '../ui/Menu';
 import { cx } from '../ui/cx';
 import { AssistantButton, AssistantPanel } from '../assistant/AssistantPanel';
-import { DesktopStateReporter, DesktopUpdateCard } from './Desktop';
+import { DesktopStateReporter, DesktopUpdateCard, VersionPill } from './Desktop';
 import { ConnectionsTag } from './Connections';
 import { hasConnections } from '../../lib/connections';
 import { desktop, desktopMac } from '../../lib/desktop';
@@ -130,7 +129,7 @@ function Sidebar({ rail, onToggle, onSearch }: { rail: boolean; onToggle: () => 
     <aside className={cx('flex h-full shrink-0 flex-col border-r border-chrome-line bg-chrome transition-[width] duration-[var(--dur-base)]', rail ? 'w-16' : 'w-[240px]')}>
       <div className={cx('flex h-16 items-center gap-2 px-4', rail && 'justify-center px-0')}>
         <Link to="/" aria-label="EZPipeline, Dashboard">{rail ? <LogoMark size={34} /> : <Logo size={34} />}</Link>
-        {!rail && <span className="ml-auto rounded-full border border-chrome-line px-2 py-0.5 font-mono text-[10.5px] text-fg-3" title={`${appVersion.version} · ${appVersion.branch}@${appVersion.commit}`}>{appVersion.version}</span>}
+        {!rail && <VersionPill running={live} />}
       </div>
       <div className={cx('px-3', rail && 'px-2')}>
         <button type="button" onClick={onSearch} title="Search or jump to (⌘K)"
@@ -150,7 +149,6 @@ function Sidebar({ rail, onToggle, onSearch }: { rail: boolean; onToggle: () => 
       {desktop && <DesktopUpdateCard rail={rail} running={live} />}
       <div className={cx('flex flex-col gap-0.5 border-t border-chrome-line px-3 py-3', rail && 'px-2')}>
         <SideLink to="/settings" rail={rail} icon={<Settings />} label="Settings" />
-        {isAdmin && <SideLink to="/admin" rail={rail} icon={<Shield />} label="Admin" />}
         <div className={cx('mt-1 flex items-center gap-2.5 px-1.5', rail && 'flex-col px-0')}>
           <Avatar name={user ?? '?'} size={30} />
           {!rail && <span className="min-w-0 flex-1"><span className="block truncate text-[13px] font-medium">{user}</span><span className="block text-[11.5px] text-fg-3">{isAdmin ? 'Admin' : 'Member'}</span></span>}

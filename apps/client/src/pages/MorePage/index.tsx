@@ -4,7 +4,7 @@
  */
 import { useEffect, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
-import { Book, ChevronRight, Download, LogOut, Settings, Shield, Sparkles } from 'lucide-react';
+import { Book, ChevronRight, Download, LogOut, Settings, Sparkles } from 'lucide-react';
 import type { ReactNode } from 'react';
 import appVersion from 'virtual:app-version';
 import { useAuth } from '../../contexts/AuthContext';
@@ -48,7 +48,6 @@ export default function MorePage() {
       <div className="overflow-hidden rounded-card border border-line bg-surface">
         <Row to="/docs" icon={<Book />} label="Docs" />
         <Row to="/settings" icon={<Settings />} label="Settings" />
-        {isAdmin && <Row to="/admin" icon={<Shield />} label="Admin" />}
       </div>
       {groups.length > 0 && (
         <div>

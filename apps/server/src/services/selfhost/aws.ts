@@ -139,7 +139,7 @@ export function terraform({ draft: d, account, version, statePath }: TfInput): s
   const cron = scheduleCrons(c.hours);
   const domain = c.address === "domain" ? c.domain : "";
   return `# Made by EZPipeline's self-host wizard for "${c.name}" in ${c.region}.
-# Change it in Settings > Self-hosting: this file is written again on every deploy.
+# Change it in Settings > Where it runs: this file is written again on every deploy.
 
 terraform {
   required_version = ">= 1.5.0"
@@ -536,7 +536,7 @@ const TF = `cd "$EZP_SH_DIR/tf"
 tf() { terraform "$@" -no-color; }`;
 
 export function deployYaml(d: Draft, pipelineId: string): string {
-  return `# The self-host wizard writes this pipeline. Change the deploy in Settings > Self-hosting:
+  return `# The self-host wizard writes this pipeline. Change the deploy in Settings > Where it runs:
 # it writes this file again, and a run from there starts at the step that needs it.
 id: "${pipelineId}"
 appName: ${JSON.stringify(`Deploy ${d.config.name} to AWS`)}
@@ -554,7 +554,7 @@ done
 aws --version
 terraform version | head -1
 docker version --format 'docker {{.Server.Version}}' || { echo "Docker is installed but its daemon is not running here. Start it, then retry."; exit 1; }
-who=$(aws sts get-caller-identity --query Arn --output text) || { echo "AWS did not accept the sign-in. Connect again in Settings, Self-hosting."; exit 1; }
+who=$(aws sts get-caller-identity --query Arn --output text) || { echo "AWS did not accept the sign-in. Connect again in Settings, Where it runs."; exit 1; }
 echo "Signed in to AWS as $who"
 ${TF}
 tf init -input=false -upgrade
@@ -628,7 +628,7 @@ ${TF}
 lb=$(tf output -raw lb_dns)
 if [ -z "$EZP_SH_DOMAIN" ]; then
   echo "No custom domain. EZPipeline answers at http://$lb"
-  echo "That address has no HTTPS: add a domain in Settings, Self-hosting to get a certificate."
+  echo "That address has no HTTPS: add a domain in Settings, Where it runs to get a certificate."
   exit 0
 fi
 if [ -f https.auto.tfvars ]; then echo "HTTPS is already on for $EZP_SH_DOMAIN"; exit 0; fi
@@ -662,7 +662,7 @@ exit 1
 
 export function removeYaml(d: Draft, pipelineId: string): string {
   return `# Removes everything the self-host wizard made for "${d.config.name}" in ${d.config.region},
-# including the EFS volume and the data on it. Run from Settings > Self-hosting.
+# including the EFS volume and the data on it. Run from Settings > Where it runs.
 id: "${pipelineId}"
 appName: ${JSON.stringify(`Remove ${d.config.name} from AWS`)}
 version: 1.0.0

@@ -111,7 +111,7 @@ show this instance: *Connect to a server*, `http://localhost:5001`.
 **Moving the development stack's data to it.** Stop the development stack
 when Runs shows nothing running or waiting (`docker compose stop server client`
 in the checkout; `down -v` would delete the data), set
-`EZP_VOLUME=ezpipeline_ezpipeline_data` and the same `JWT_SECRET` it had (so
+`EZP_VOLUME=ezpipeline-dev_ezpipeline_data` and the same `JWT_SECRET` it had (so
 nobody is signed out), then `docker compose up -d`. Pipelines, variables,
 watches and history are all in that volume.
 

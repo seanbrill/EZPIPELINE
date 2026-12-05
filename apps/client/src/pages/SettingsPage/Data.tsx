@@ -1,6 +1,7 @@
-/** Settings › Data (design sheet f40). */
+/** Settings › Admin › Data (design sheet f40): export, import, and what uses the space (Storage, f173; here since f198). */
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Storage } from './Storage';
 import { Download, FileArchive, Lock, Trash2, Upload } from 'lucide-react';
 import { api } from '../../lib/api';
 import { bytes, toDate } from '../../lib/format';
@@ -14,8 +15,7 @@ import { Badge } from '../../components/ui/Badge';
 import { Card, Skeleton } from '../../components/ui/Feedback';
 import { format } from 'date-fns';
 
-interface DataResp { dataDir: string; volume: { name: string; bytes: number }[]; total: number; database: { bytes: number }; exports: ExportRecord[] }
-const LABEL: Record<string, string> = { workspaces: 'Workspaces', history: 'Run history', database: 'Database', backups: 'Backups', plugins: 'Plugins', gitCache: 'Git cache', exports: 'Exports', logs: 'Server logs', config: 'Pipeline settings and files', other: 'Other' };
+interface DataResp { exports: ExportRecord[] }
 
 export default function Data() {
   const toast = useToast();
@@ -37,11 +37,10 @@ export default function Data() {
     try { await api(`/exports/${encodeURIComponent(r.file)}`, { method: 'DELETE' }); await load(); } catch (e) { toast.error((e as Error).message); }
   };
   const dl = (f: string) => { downloadExport(f).catch((e) => toast.error((e as Error).message)); };
-  const total = d?.total ?? 0;
 
   return (
     <>
-      <PageHead title="Data" lede="Everything this instance knows is one SQLite database and its data folder. Export it, or bring a bundle in." />
+      <PageHead title="Data" lede="Everything this instance knows is one SQLite database and its data folder. Export it, bring a bundle in, or free space." />
 
       <div className="grid gap-3 md:grid-cols-2">
         <Card>
@@ -73,16 +72,8 @@ export default function Data() {
         </ul>
       )}
 
-      <h2 className="mb-2 mt-8 text-[15px] font-semibold">Data folder</h2>
-      {d && (
-        <Card pad={false}>
-          <div className="flex flex-wrap items-baseline gap-x-3 border-b border-line px-4 py-3"><code className="min-w-0 truncate font-mono text-[13px]">{d.dataDir}</code><span className="ml-auto text-[13px] text-fg-2">{bytes(total)}</span></div>
-          <ul className="px-4 py-2 text-[13px]">
-            {d.volume.filter((v) => v.bytes > 0).map((v) => <li key={v.name} className="flex justify-between py-1"><span>{LABEL[v.name] ?? v.name}</span><span className="text-fg-2">{bytes(v.bytes)}</span></li>)}
-          </ul>
-        </Card>
-      )}
-      <p className="mt-3 text-[12.5px] text-fg-3">To free space (old runs, idle workspaces, backups), go to <Link to="/admin/health" className="text-fg-2 underline-offset-2 hover:underline">Admin › System health</Link>. Moving the whole instance to a cloud? <Link to="/settings/self-hosting" className="text-fg-2 underline-offset-2 hover:underline">Self-hosting</Link> will carry this data across.</p>
+      <div className="mt-5"><Storage /></div>
+      <p className="mt-3 text-[12.5px] text-fg-3">Moving the whole instance, to a container or a cloud? <Link to="/settings/where-it-runs" className="text-fg-2 underline-offset-2 hover:underline">Where it runs</Link> carries this data across.</p>
 
       <ExportModal open={exporting} onClose={() => { setExporting(false); if (params.get('export')) { params.delete('export'); setParams(params, { replace: true }); } }} onMade={() => void load()} />
     </>

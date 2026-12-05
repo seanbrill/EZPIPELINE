@@ -4,7 +4,7 @@
  * Claude Code, Claude Desktop, Cursor, VS Code or anything that speaks MCP
  * over Streamable HTTP connects with a personal API token:
  *
- *   claude mcp add --transport http ezpipeline https://host/api/mcp \
+ *   claude mcp add --transport http --scope user ezpipeline https://host/api/mcp \
  *     --header "Authorization: Bearer ezp_…"
  *
  * Stateless: each request gets its own server and transport, so nothing is

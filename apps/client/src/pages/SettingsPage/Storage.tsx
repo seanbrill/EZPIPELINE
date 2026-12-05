@@ -1,5 +1,5 @@
 /**
- * Admin › System health › Storage (Phase 14, f173).
+ * Settings › Admin › Data › Storage (Phase 14, f173; in Data since f198, was in System health).
  *
  * What uses the data volume, by what you can decide about, and a way to free
  * each: workspaces (per pipeline), run history (old runs, run folders with no

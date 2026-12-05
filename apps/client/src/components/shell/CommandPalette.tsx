@@ -84,17 +84,18 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
     const pages: [string, string, ReactNode, string?][] = [
       ['Dashboard', '/', <LayoutDashboard />, 'overview runs home'], ['Pipelines', '/pipelines', <Workflow />], ['Docs', '/docs', <Book />, 'help documentation'],
       ['Failed runs', '/?status=failed', <Activity />, 'runs errors'], ['Runs waiting for approval', '/?status=approval', <Activity />, 'runs approve gate'],
-      ['Settings · Connect an agent', '/settings/agents', <Settings />, 'mcp claude cursor agent connect'], ['Settings · Profile picture', '/settings/account', <Settings />, 'avatar photo picture'],
+      ['Settings · Connect an agent', '/settings/tokens?connect=1', <Settings />, 'mcp claude cursor agent connect'], ['Settings · Profile picture', '/settings/account', <Settings />, 'avatar photo picture'],
       ['Settings · Account', '/settings/account', <Settings />, 'password codes mfa email profile'], ['Settings · Appearance', '/settings/appearance', <Settings />, 'theme dark light motion'],
-      ['Settings · API tokens', '/settings/tokens', <Settings />, 'token ci script'], ['Settings · Plugins', '/settings/plugins', <Settings />, 'filefreak cli aws azure gcloud kubectl'],
+      ['Settings · Tokens & agents', '/settings/tokens', <Settings />, 'api token ci script mcp agent'], ['Settings · Plugins', '/settings/plugins', <Settings />, 'filefreak cli aws azure gcloud kubectl'],
     ];
     if (isAdmin) pages.push(
-      ['Settings · General', '/settings/general', <Settings />, 'instance name url mail'], ['Settings · Environment', '/settings/environment', <Settings />, 'global env variables'],
-      ['Settings · Resources', '/settings/resources', <Settings />, 'files'], ['Admin · Users & roles', '/admin/users', <Shield />, 'people invite'],
-      ['Admin · Permissions', '/admin/permissions', <Shield />, 'access roles'], ['Admin · System health', '/admin/health', <Shield />, 'restart disk'],
-      ['Admin · Audit log', '/admin/audit', <Shield />, 'history who'], ['Admin · Agent & API tokens', '/admin/tokens', <Shield />, 'mcp agent'],
-      ['Admin · Terminal', '/admin/terminal', <Shield />, 'shell console'],
-      ['Settings · Data', '/settings/data', <Settings />, 'backup bundle ezp'], ['Export…', '/settings/data?export=1', <Settings />, 'export bundle backup ezp'], ['Import a bundle', '/import', <Settings />, 'import bundle ezp restore'],
+      ['Settings · General', '/settings/general', <Shield />, 'instance name url mail setup'], ['Settings · Where it runs', '/settings/where-it-runs', <Shield />, 'move container docker podman cloud aws self-host deploy'],
+      ['Settings · Data', '/settings/data', <Shield />, 'backup bundle ezp storage disk space free clean'], ['Export…', '/settings/data?export=1', <Settings />, 'export bundle backup ezp'], ['Import a bundle', '/import', <Settings />, 'import bundle ezp restore'],
+      ['Settings · Environment variables', '/settings/environment', <Shield />, 'global env variables'], ['Settings · Resources', '/settings/resources', <Shield />, 'files'],
+      ['Settings · Environments', '/settings/environments', <Shield />, 'production staging tags'],
+      ['Settings · Users & roles', '/settings/users', <Shield />, 'people invite admin'], ['Settings · Permissions', '/settings/permissions', <Shield />, 'access roles admin'],
+      ['Settings · Audit log', '/settings/audit', <Shield />, 'history who admin'], ['Settings · System health', '/settings/health', <Shield />, 'restart version server admin'],
+      ['Settings · Terminal', '/settings/terminal', <Shield />, 'shell console admin'],
     );
     for (const [title, to, icon, kw] of pages) out.push({ id: `g:${to}`, section: 'Go to', title, keywords: kw, icon, run: go(to) });
     out.push(

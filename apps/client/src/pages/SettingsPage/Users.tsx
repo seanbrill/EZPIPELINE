@@ -1,4 +1,4 @@
-/** Admin › Users & roles (design sheet f29, f35). */
+/** Settings › Admin › Users & roles (design sheet f29, f35). */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { MoreHorizontal, Search, UserPlus } from 'lucide-react';
@@ -95,7 +95,7 @@ export default function UsersSection({ onCount }: { onCount?: (n: number) => voi
     if (isAdmin && !p.isAdmin) items.push({ label: p.canManageUsers ? 'Stop managing people' : 'Let them manage people', onSelect: () => void patch(p, { canManageUsers: !p.canManageUsers }, 'Saved') });
     if (p.mfaEnabled && !self) items.push({ label: 'Turn email codes off', onSelect: () => void patch(p, { mfaEnabled: false }, 'Email codes are off for them. They can turn them on again in Account.') });
     if (p.app && !self) items.push({ label: 'Turn the app off', onSelect: () => void appOff(p) });
-    if (!p.isAdmin) items.push({ label: 'Permissions', onSelect: () => nav(`/admin/permissions?user=${p.id}`) });
+    if (!p.isAdmin) items.push({ label: 'Permissions', onSelect: () => nav(`/settings/permissions?user=${p.id}`) });
     if (!p.isPrimaryAdmin && !self) items.push({ label: 'Remove', danger: true, onSelect: () => void remove(p) });
     return items;
   };

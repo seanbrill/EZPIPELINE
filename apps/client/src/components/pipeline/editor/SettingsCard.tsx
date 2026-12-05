@@ -91,7 +91,7 @@ function RepositoryFields({ text, parsed, readOnly, group, onChange }: { text: s
           onChange={(e) => onChange(setRootSub(text, 'repository', 'branch', e.target.value))} />
       </Field>
       <datalist id="ezp-repo-branches">{shown?.branches?.map((b) => <option key={b.name} value={b.name} />)}</datalist>
-      <Field label="Read with" hint="Admin › Git keys adds one.">
+      <Field label="Read with" hint="The group’s Git tab, on Pipelines, adds one.">
         <div className="flex h-9 items-center gap-2 rounded-ctl border border-line bg-bg-2/50 px-3 text-[13px] text-fg-2">
           <KeyRound className="size-4 shrink-0 text-fg-3" /><span className="min-w-0 truncate">{group ? `${group}’s git key` : 'the git key'}, if any</span>
         </div>

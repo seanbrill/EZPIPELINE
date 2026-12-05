@@ -1,6 +1,6 @@
 // Moving "This computer" between natively and a container, with everything in it (2.1.0,
 // design f184). The app does it, because only the app can stop one and start the other.
-// Admin › Where it runs asks (ezp:move) and shows each step as it goes (ezp:move events).
+// Settings › Where it runs asks (ezp:move) and shows each step as it goes (ezp:move events).
 //
 //   idle      nothing running, nothing waiting (it waits; a person can stop them)
 //   paused    this copy stops, so no schedule or auto deploy starts during the copy
@@ -193,7 +193,7 @@ export function createMover(d) {
       // 6. This is the one now: remembered, and shown.
       d.saveConfig({ runtime: to, engine: to === "container" ? e.engine : cfg.engine ?? null });
       step("opened", "now");
-      await d.open("/admin/where");
+      await d.open("/settings/where-it-runs");
       step("opened", "done", null);
       step("resumed", "now");
       step("resumed", "done", null);
@@ -226,7 +226,7 @@ export function createMover(d) {
         if (stopped) {
           d.saveConfig({ runtime: from, engine: cfg.engine ?? null });
           await d.start({ runtime: from, engine: cfg.engine });
-          await d.open("/admin/where");
+          await d.open("/settings/where-it-runs");
         }
       } catch (back) {
         d.log(`[move] putting it back: ${back?.stack ?? back}`);
@@ -254,7 +254,7 @@ export function createMover(d) {
     get state() { return state; },
     start,
     checkImage,
-    /** Admin › Where it runs: Delete on a kept copy. */
+    /** Settings › Where it runs: Delete on a kept copy. */
     async deleteKept(runtime) {
       const cfg = d.config();
       const copy = (cfg.kept ?? []).find((k) => k.runtime === runtime);
