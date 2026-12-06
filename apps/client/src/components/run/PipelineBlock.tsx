@@ -30,6 +30,7 @@ import { formatDurationCompact } from '../../helpers/formatDuration';
 import { useLive } from '../../contexts/LiveContext';
 import { Button, IconButton } from '../ui/Button';
 import { EnvTag } from '../ui/EnvTag';
+import { PlaceTag } from '../ui/PlaceTag';
 import { Menu } from '../ui/Menu';
 import { Popover } from '../ui/Popover';
 import { useStarred } from '../../hooks/useStarred';
@@ -52,6 +53,11 @@ const NEVER_RAN = 'bg-[#0c0c0e] shadow-[inset_0_0_0_1px_var(--line)]';
 /** "Running · step 11 of 20, Roll the API", in the state's colour. */
 function statusLine(r: BuildHistoryEntry | undefined, state: RunState | null, planned: number): { text: string; tone: string; title?: string } {
   if (!r || !state) return { text: planned ? `Never run · ${planned} step${planned === 1 ? '' : 's'}` : 'Never run', tone: 'text-fg-3' };
+  // Waiting for the computer it runs on (2.4.0, f201 ②): why, and when it stops waiting.
+  if (r.runner?.waitingSince && r.status === 'running') {
+    const left = Math.max(1, 60 - Math.floor((Date.now() - new Date(r.runner.waitingSince).getTime()) / 60_000));
+    return { text: `Waiting · ${r.runner.why ?? `for ${r.runner.name}`}`, tone: 'text-warn', title: `${r.runner.why ?? `Waiting for ${r.runner.name}`}. It starts there when it answers, or stops in ${left} min.` };
+  }
   const steps = r.steps.filter((s) => s.type !== 'action');
   switch (state) {
     case 'running': {
@@ -316,6 +322,7 @@ export function PipelineBlock({ pipeline: p, run: r, open, onToggle, pinned, bod
               {isStar && <Star className="size-3 shrink-0 self-center text-warn" fill="currentColor" aria-label="Starred" />}
               {r && <span className="shrink-0 font-mono text-[12.5px] text-fg-3">#{r.buildNumber}</span>}
               {env && <span className="shrink-0 self-center"><EnvTag env={env} group={p?.group ?? r?.group} /></span>}
+              <span className="shrink-0 self-center empty:hidden"><PlaceTag runner={r ? r.runner : p?.runsOn} ran={!!r} compact /></span>
               {group && <span className="min-w-0 truncate text-[12.5px] text-fg-3">{group}</span>}
             </span>
             <span className="flex min-w-0 items-center gap-2.5 whitespace-nowrap text-[12.5px]">

@@ -12,6 +12,7 @@ import { Field, Input } from '../../ui/Field';
 import { Switch } from '../../ui/Toggle';
 import { cx } from '../../ui/cx';
 import { EnvSelect } from '../EnvSelect';
+import { WhereItRunsField } from '../WhereItRunsField';
 import { ASKS_FIRST } from '../../../contexts/safety';
 import type { Parsed, Safety } from './model';
 import { setConfirmation, setRootField, setRootSub } from './model';
@@ -50,6 +51,7 @@ export function SettingsCard({ text, parsed, readOnly, pipelineId, onChange }: P
             <Input value={s.description} disabled={readOnly} placeholder="What it does, in a sentence. Shown under its name on the Pipelines page." onChange={(e) => set('description', e.target.value)} />
           </Field>
           <RepositoryFields text={text} parsed={parsed} readOnly={readOnly} group={group} onChange={onChange} />
+          <WhereItRunsField pipelineId={pipelineId} />
           <SafetyFields text={text} parsed={parsed} readOnly={readOnly} onChange={onChange} />
         </div>
       )}

@@ -89,6 +89,11 @@ export interface BuildHistoryEntry {
     status: 'running' | 'paused' | 'success' | 'failed' | 'aborted' | 'error';
     /** The pipeline's `environment:` key, for the tag. Absent is fine. */
     environment?: string;
+    /**
+     * The computer it ran on (2.4.0, f201), named as it was then; absent: on the server. While it
+     * waits for that computer: since when, and why.
+     */
+    runner?: { id: string; name: string; waitingSince?: string; why?: string };
     startTime: string;
     endTime?: string;
     duration?: number;
@@ -222,6 +227,8 @@ export interface PipelineInfo {
     safety?: { startedBy?: 'person'; verify?: Array<'authenticator' | 'passkey'>; typeToConfirm?: string };
     /** Where the YAML is, for the editor (relative to the pipelines folder, or absolute). */
     filePath?: string;
+    /** The computer it runs on (2.4.0, f201); absent: on the server. A name of null: that computer was removed. */
+    runsOn?: { id: string; name: string | null };
     /** The steps as the file declares them, substeps and all. Only sent to people who can edit the YAML. */
     steps?: DeclaredStep[];
     permissions?: {

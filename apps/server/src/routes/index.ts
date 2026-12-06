@@ -43,6 +43,9 @@ import gitCredentialsRouter from "./gitCredentials.js";
 import setupRouter from "./setup.js";
 import meRouter from "./me.js";
 import webhooksRouter from "./webhooks.js";
+import runnersRouter from "./runners.js";
+import runnerRouter from "./runner.js";
+import { listRunners, placements } from "../services/runners.js";
 import bundleRouter from "./bundle.js";
 import desktopRouter from "./desktop.js";
 import phoneRouter from "./phone.js";
@@ -408,6 +411,8 @@ router.use(selfhostRouter);
 router.use(environmentsRouter);
 router.use(meRouter);
 router.use(webhooksRouter);
+router.use(runnersRouter);
+router.use(runnerRouter);
 router.use(mcpRouter); // POST /mcp: authenticates itself with a personal API token
 
 router.get("/setup-status", (req, res) => {
@@ -1092,6 +1097,14 @@ router.get("/targets", authenticateToken, (req, res) => {
     // Let's check if user is Admin optimization? 
     // permissionsService usually checks isAdmin.
 
+    // Where each runs (2.4.0, f201): on a computer, or here (absent).
+    const placed = placements();
+    const runnerNames = new Map(listRunners().map((r) => [r.id, r.name]));
+    const runsOn = (id: string) => {
+        const rid = placed.get(id);
+        return rid ? { runsOn: { id: rid, name: runnerNames.get(rid) ?? null } } : {};
+    };
+
     const allowedTargets = targets.filter(t => {
         // We use t.id as the target identifier for permissions, fallback to name
         return permissionsService.checkAccess(user.id, t.id, 'read') ||
@@ -1130,10 +1143,10 @@ router.get("/targets", authenticateToken, (req, res) => {
         // IF NOT ADMIN AND NO EDIT YAML => SANITIZE
         if (!user.isAdmin && !canEditYaml) {
             const { steps, kubernetes, filePath, ...safe } = t;
-            return { ...safe, permissions };
+            return { ...safe, permissions, ...runsOn(t.id) };
         }
 
-        return { ...t, permissions };
+        return { ...t, permissions, ...runsOn(t.id) };
     });
 
     Logger.getInstance().info(`API /targets hit by ${user.username}. Serving ${allowedTargets.length} / ${targets.length} targets.`);

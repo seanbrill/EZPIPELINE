@@ -413,6 +413,38 @@ added; they are that token's, and revoking the token deletes them.
 
 ---
 
+## Runners
+
+Computers that run pipelines for this server, natively. See [Where pipelines run](runners.md).
+
+| Method | Path | What it does |
+|---|---|---|
+| GET | `/api/runners` | the computers (an admin sees all, anyone else their own) → `{runners, server: {place: "container" \| "server"}}` |
+| POST | `/api/runners` | add this computer: `{name, os, arch, appVersion}` → `{runner, secret}`. Admins, signed in; never an API token |
+| PATCH | `/api/runners/:id` | `{name?, enabled?}` → `{runner}`. Its owner or an admin |
+| DELETE | `/api/runners/:id` | forget it. Its owner or an admin |
+| PUT | `/api/pipelines/:id/runner` | where a pipeline runs: `{runnerId}`, or `{runnerId: null}` for the server → `{ok, runsOn}`. Admins only |
+
+A runner is `{id, name, os, arch, appVersion, enabled, state, busy, owner,
+createdAt, lastSeenAt, lastRanAt, pipelines}`; `state` is `ready`, `off` or
+`away`. `GET /api/targets` gives each pipeline that runs on a computer a
+`runsOn: {id, name}` (`name` is null once that computer is forgotten). A run in
+the history adds `runner: {id, name, waitingSince?, why?}`.
+
+The secret is returned once. The computer sends it as `Authorization: Bearer ezr_…`
+to its own three routes, which nothing else can call:
+
+| Method | Path | What it does |
+|---|---|---|
+| POST | `/api/runner/poll` | `{enabled, os, arch, appVersion, envNames, running}` → `{ops}`, held up to 25 s while there is nothing |
+| POST | `/api/runner/ops/:id/output` | `{lines: [["o" \| "e", text], …]}`; 410 when nobody is waiting for it |
+| POST | `/api/runner/ops/:id/done` | its result; 410 when nobody is waiting for it |
+
+An API token needs the `instance` scope: see for `GET /api/runners`, change
+for the others. No token can add a computer.
+
+---
+
 ## Settings
 
 | Method | Path | Who |

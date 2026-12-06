@@ -1,0 +1,63 @@
+# EZPipeline's installers, built by EZPipeline on a Mac (2.4.0, design f201). This pipeline's
+# Where it runs is the Mac that builds releases (Pipeline settings): there it runs natively, as
+# the person signed in, since only macOS makes the Mac app, and GitHub's CLI is their sign-in.
+# It clones the pushed commit and runs `npm run release` (scripts/release-mac.mjs),
+# which puts every installer on the GitHub release v<version>. The release pipeline
+# (ezpipeline-release.yaml), on the server, waits for them and publishes them. One push starts
+# both: each has a git watch on main.
+#
+# A version already published, or whose GitHub release already has its SHA256SUMS.txt (built
+# here before, or by hand), is left alone: a push that is not a release builds nothing.
+#
+# Variables: EZP_REPO_URL, the release pipeline's (put it on their group). docs/RELEASING.md.
+
+id: "de66efd2-4a44-4f14-bce7-1ed67f2be669"
+appName: "EZPipeline release (Mac)"
+version: 1.0.0
+description: >
+  Build EZPipeline's desktop installers on a Mac and put them on the GitHub release, for the
+  release pipeline to publish.
+
+steps:
+  - name: Preflight
+    description: This Mac has what the build needs, before it fetches anything.
+    shell: /bin/bash
+    run: |
+      set -euo pipefail
+      [ "$(uname -s)" = Darwin ] || { echo "This builds the Mac app, so it runs on a Mac: in Pipeline settings, set Where it runs to one."; exit 1; }
+      for tool in git node npm gh; do command -v "$tool" >/dev/null || { echo "MISSING program: $tool"; exit 1; }; done
+      node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 20 ? 0 : 1)' || { echo "Node 20 or newer is needed, this is $(node -v)"; exit 1; }
+      [ -n "${EZP_REPO_URL:-}" ] || { echo "MISSING variable: EZP_REPO_URL"; exit 1; }
+      gh auth status >/dev/null 2>&1 || { echo "GitHub's CLI is not signed in on this Mac. Run: gh auth login"; exit 1; }
+      echo "node $(node -v), npm $(npm -v), $(gh --version | head -1)"
+
+  - name: Fetch the code
+    shell: /bin/bash
+    run: |
+      set -euo pipefail
+      rm -rf ezpipeline
+      git clone --quiet --branch "${EZP_BRANCH:-main}" "$EZP_REPO_URL" ezpipeline
+      # The commit the push was for, when the watch said which: the one the release pipeline tests.
+      if [ -n "${EZP_COMMIT_SHA:-}" ]; then git -C ezpipeline checkout --quiet "$EZP_COMMIT_SHA"; fi
+      git -C ezpipeline --no-pager log -1 --format='building %H %s'
+
+  - name: Build the installers
+    description: >
+      `npm run release`, unless this version is published already or its GitHub release has
+      its SHA256SUMS.txt. Every system's installers, about 15 minutes, then the GitHub release.
+    shell: /bin/bash
+    cwd: ./ezpipeline
+    run: |
+      set -euo pipefail
+      # Packages from npm run here, so no key is in their reach (this Mac needs none).
+      unset FILEFREAK_KEY FILEFREAK_SITE_KEY FILEFREAK_IMAGE_KEY
+      version=$(node -p 'require("./package.json").version')
+      if node scripts/release-check.mjs --exists; then
+        echo "v$version is published already: nothing to build."
+        exit 0
+      fi
+      if gh release view "v$version" --json assets --jq '.assets[].name' 2>/dev/null | grep -qx SHA256SUMS.txt; then
+        echo "The GitHub release v$version has its installers already: the release pipeline publishes them."
+        exit 0
+      fi
+      npm run release

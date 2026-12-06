@@ -33,6 +33,9 @@ machine. Put it somewhere you would be willing to give those people a shell.
   unzips one and re-runs the deploy half of the pipeline.
 - **Approval gates.** A step can pause the build until someone releases it.
 - **Scheduling.** Cron expressions per pipeline.
+- **Runs where it must.** A pipeline runs on the server, in its container, or
+  natively on a computer running the desktop app (a Mac that builds the Mac app,
+  say), with one dashboard saying where each runs. See [Where pipelines run](docs/runners.md).
 - **Webhooks.** Signed posts to an address of yours when a run starts, waits
   at a gate, or finishes, tried again for an hour. See [Webhooks](docs/webhooks.md).
 - **An AI assistant.** Talks to the Anthropic API and reaches your instance

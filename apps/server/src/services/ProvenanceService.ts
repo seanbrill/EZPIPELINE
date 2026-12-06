@@ -123,23 +123,18 @@ export class ProvenanceService {
             return { headSha: null, commits: [] };
         }
 
-        const previous = this.db.getDb().prepare(`
-            SELECT commit_sha FROM builds
-             WHERE target = ? AND id != ? AND commit_sha IS NOT NULL AND status = 'success'
-             ORDER BY started_at DESC LIMIT 1
-        `).get(target, buildId) as { commit_sha: string } | undefined;
-
-        const FORMAT = "%H%x1f%h%x1f%an%x1f%aI%x1f%s";
+        const previous = this.previousSha(target, buildId);
+        const FORMAT = ProvenanceService.LOG_FORMAT;
         let raw = "";
         try {
-            if (previous?.commit_sha && previous.commit_sha !== headSha) {
+            if (previous && previous !== headSha) {
                 // Does this clone actually contain that commit? After a force
                 // push it does not, and `git log A..B` would fail - or worse,
                 // succeed against a different history.
-                this.git(repo, ["cat-file", "-e", `${previous.commit_sha}^{commit}`]);
+                this.git(repo, ["cat-file", "-e", `${previous}^{commit}`]);
                 raw = this.git(repo, [
                     "log", `--format=${FORMAT}`, "--max-count=50",
-                    `${previous.commit_sha}..${headSha}`,
+                    `${previous}..${headSha}`,
                 ]);
             }
         } catch {
@@ -153,7 +148,25 @@ export class ProvenanceService {
             }
         }
 
-        const commits = raw
+        return { headSha, commits: ProvenanceService.parseLog(raw) };
+    }
+
+    /** `git log` with this format is what parseLog reads; a computer that runs a pipeline is told it (runner.mjs). */
+    public static readonly LOG_FORMAT = "%H%x1f%h%x1f%an%x1f%aI%x1f%s";
+
+    /** The commit the pipeline's last successful run built: where "what is in this run" starts. */
+    public previousSha(target: string, buildId: string): string | null {
+        const previous = this.db.getDb().prepare(`
+            SELECT commit_sha FROM builds
+             WHERE target = ? AND id != ? AND commit_sha IS NOT NULL AND status = 'success'
+             ORDER BY started_at DESC LIMIT 1
+        `).get(target, buildId) as { commit_sha: string } | undefined;
+        return previous?.commit_sha ?? null;
+    }
+
+    /** The commits in `git log --format=LOG_FORMAT` output, newest first. */
+    public static parseLog(raw: string): CommitInfo[] {
+        return raw
             .split("\n")
             .filter(Boolean)
             .map((line) => {
@@ -167,8 +180,6 @@ export class ProvenanceService {
                 };
             })
             .filter((c) => c.sha);
-
-        return { headSha, commits };
     }
 
     // ── Artifacts ───────────────────────────────────────────────────────────

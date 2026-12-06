@@ -14,9 +14,12 @@ app.use(cors({
     allowedHeaders: ["Content-Type", "Authorization"]
 }));
 app.use((req, res, next) => {
-    Logger.getInstance().info(`${req.method} ${req.url}`);
+    // Not a runner's polls and output (routes/runners.ts): one line every few seconds per computer, all day.
+    if (!req.url.startsWith("/api/runner/")) Logger.getInstance().info(`${req.method} ${req.url}`);
     next();
 });
+// A runner sends a step's output in batches, which can pass the default 100 KB.
+app.use("/api/runner", express.json({ limit: "8mb" }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 

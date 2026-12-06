@@ -16,7 +16,7 @@
 //   Connect to a server  the window shows an EZPipeline that runs elsewhere. The app is a
 //                      window onto it; quitting stops nothing there.
 
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, Notification, session, shell, systemPreferences, Tray } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, Notification, powerSaveBlocker, safeStorage, session, shell, systemPreferences, Tray } from "electron";
 import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -25,6 +25,7 @@ import { hostOf, labelOf, launchTarget, normalize, toConfig, withoutServer, with
 import { containerPlan, detectEngines, engineLabel, localLost, startHint } from "./engines.mjs";
 import { createLan, renderTrust } from "./lan.mjs";
 import { createMover } from "./move.mjs";
+import { allowedBase, createLoop, thisComputer } from "./runner.mjs";
 import { createLocalServer, loginPath } from "./server.mjs";
 import { createTouchId } from "./touchid.mjs";
 import { createTray } from "./tray.mjs";
@@ -244,6 +245,7 @@ async function launch({ runtime: how, engine }) {
       void report();
     } catch { /* restarting */ }
   }, 2500);
+  startRunner("local");
 }
 
 // ---------------------------------------------------------------------------
@@ -297,6 +299,70 @@ async function report() {
     const r = await fetch(`${s.origin}/api/desktop/report`, { method: "POST", headers: { "x-ezp-desktop-token": s.token, "content-type": "application/json" }, body, signal: AbortSignal.timeout(4000) });
     if (!r.ok) reported = "";
   } catch { reported = ""; }
+}
+
+// ---------------------------------------------------------------------------
+// Running pipelines here for a server (2.4.0, f201; runner.mjs): Settings › Where it runs › Run
+// pipelines on this Mac. One loop per server that turned it on: this computer's own ("local"),
+// or one elsewhere (its address, https). Each server's runner secret is sealed with the
+// system's keychain (safeStorage) in desktop.json's runners.
+const RUNS = join(userData, "runs");
+const loops = new Map();     // connection id → createLoop(…)
+const busyBy = new Map();    // connection id → commands running here for it
+let awake = null;            // powerSaveBlocker's id while any runs: a sleeping Mac stops a build
+
+const seal = (s) => (safeStorage.isEncryptionAvailable() ? `safe:${safeStorage.encryptString(s).toString("base64")}` : `plain:${s}`);
+const unseal = (v) => {
+  try { return typeof v !== "string" ? null : v.startsWith("safe:") ? safeStorage.decryptString(Buffer.from(v.slice(5), "base64")) : v.startsWith("plain:") ? v.slice(6) : null; }
+  catch { return null; }
+};
+const runnerConfig = () => config.runners ?? {};
+
+/** The server a page is from, as a connection id: this computer's ("local"), or a server's address. */
+function connectionOf(e) {
+  const u = e.senderFrame?.url ?? "";
+  if (server?.origin && (u === server.origin || u.startsWith(`${server.origin}/`))) return "local";
+  const s = conns().servers.find((x) => u === x.url || u.startsWith(`${x.url}/`));
+  return s ? s.url : null;
+}
+
+function keepAwake() {
+  const n = [...busyBy.values()].reduce((a, b) => a + b, 0);
+  if (n && awake === null) awake = powerSaveBlocker.start("prevent-app-suspension");
+  else if (!n && awake !== null) { powerSaveBlocker.stop(awake); awake = null; }
+}
+
+/** Start asking a server for work, if it was turned on here. */
+function startRunner(key) {
+  const saved = runnerConfig()[key];
+  const secret = unseal(saved?.secret);
+  if (smoke || !saved?.on || !secret) return;
+  if (key !== "local" && !allowedBase(key)) return;
+  void loops.get(key)?.stop();
+  loops.set(key, createLoop({
+    base: () => (key === "local" ? server?.origin ?? "http://127.0.0.1:9" : key),
+    secret, runsDir: RUNS, log,
+    fetch: key === "local" ? fetch : (u, o) => net.fetch(u, o),
+    hello: { os: process.platform, arch: process.arch, appVersion: VERSION },
+    onBusy: (n) => { busyBy.set(key, n); keepAwake(); },
+    onChange: () => { for (const w of BrowserWindow.getAllWindows()) w.webContents.send("ezp:runner"); },
+  }));
+  log(`runner: running pipelines here for ${key === "local" ? "this computer's server" : key}`);
+}
+
+async function stopRunner(key, opts) {
+  const l = loops.get(key);
+  loops.delete(key);
+  busyBy.delete(key);
+  keepAwake();
+  await l?.stop(opts);
+}
+
+function runnerState(key) {
+  if (!key) return { available: false, why: "Pipelines run here for the server this window shows." };
+  if (key !== "local" && !allowedBase(key)) return { available: false, why: "Only for a server reached over HTTPS: what it sends runs on this computer." };
+  const saved = runnerConfig()[key];
+  return { available: true, id: saved?.id ?? null, on: !!saved?.on && loops.has(key), folder: RUNS, ...(loops.get(key)?.state ?? {}) };
 }
 
 // Moving between natively and a container (f184): Settings › Where it runs asks, the app does it.
@@ -494,6 +560,8 @@ async function reallyQuit(code = 0) {
   quitting = true;
   clearInterval(poll);
   clearInterval(quitWhenDone);
+  // A command running here for a server stops with the app: its run says so.
+  await Promise.all([...loops.keys()].map((k) => stopRunner(k, { kill: true }))).catch(() => {});
   tray?.destroy();
   await lan?.stop().catch(() => {});
   await server?.stop().catch(() => {});
@@ -688,6 +756,32 @@ const touchId = createTouchId({
   canPrompt: () => systemPreferences.canPromptTouchID(),
   prompt: (why) => systemPreferences.promptTouchID(why),
 });
+/** Settings › Where it runs › Run pipelines on this Mac (f201), for the server the page is from. */
+ipcMain.handle("ezp:runner", async (e, what, arg) => {
+  if (!trusted(e)) return null;
+  const key = connectionOf(e);
+  if (what === "computer") return thisComputer(VERSION);
+  if (what === "open-folder") { mkdirSync(RUNS, { recursive: true }); return shell.openPath(RUNS); }
+  const state = runnerState(key);
+  if (!state.available || what === "state") return state;
+  const saved = runnerConfig()[key];
+  if (what === "enable") {
+    const id = typeof arg?.id === "string" ? arg.id : "", secret = typeof arg?.secret === "string" ? arg.secret : "";
+    if (id && /^ezr_[A-Za-z0-9_-]{30,}$/.test(secret)) saveConfig({ runners: { ...runnerConfig(), [key]: { id, secret: seal(secret), on: true } } });
+    else if (saved?.secret && unseal(saved.secret)) saveConfig({ runners: { ...runnerConfig(), [key]: { ...saved, on: true } } });
+    else return { ...state, error: "This computer has no runner for this server yet." };
+    startRunner(key);
+  } else if (what === "disable") {
+    // Its runs wait, saying it is turned off. One that is going finishes.
+    await stopRunner(key, { tell: true });
+    if (saved) saveConfig({ runners: { ...runnerConfig(), [key]: { ...saved, on: false } } });
+  } else if (what === "forget") {
+    await stopRunner(key, { kill: true });
+    const { [key]: _gone, ...rest } = runnerConfig();
+    saveConfig({ runners: rest });
+  }
+  return runnerState(key);
+});
 ipcMain.handle("ezp:can-touchid", (e) => touchId.can(e.senderFrame?.url));
 ipcMain.handle("ezp:touchid", (e, reason, challengeId) => touchId.ask(e.senderFrame?.url, reason, challengeId));
 
@@ -813,6 +907,7 @@ app.whenReady().then(async () => {
       await win.loadURL(origin);
     }
     updater.start();
+    for (const key of Object.keys(runnerConfig())) if (key !== "local") startRunner(key);
   } catch (e) {
     await failed(e);
   }

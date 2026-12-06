@@ -16,6 +16,7 @@ installed apps both read that folder.
 | A key made for the EZPipeline organisation on FileFreak, allowed `containers:write` (a personal key reaches only its own account's images) | `FILEFREAK_IMAGE_KEY` |
 | The repository, which the pipeline clones and whose GitHub releases hold the Mac's installers. HTTPS reads a public repository with no key | `EZP_REPO_URL` (`https://github.com/seanbrill/EZPIPELINE.git`) |
 | On the Mac that builds: GitHub's CLI, signed in to an account that can make releases | `gh auth login` |
+| On the Mac that builds: the EZPipeline app, signed in to the server that holds the pipelines, with **Run pipelines on this Mac** on ([Where pipelines run](runners.md)) | Settings › Where it runs |
 
 ## The version
 
@@ -30,9 +31,12 @@ Two halves. A Mac builds every installer, since only macOS makes the Mac app and
 else the Windows installer needs Wine. The pipeline holds the FileFreak keys and publishes.
 They meet at the GitHub release `v<version>`, so the Mac needs no FileFreak key.
 
-1. Raise the version, commit, and push. The push starts the pipeline (a git watch on `main`),
-   which waits for the installers.
-2. On a Mac: `npm run release` (`scripts/release-mac.mjs`).
+1. Raise the version, commit, and push.
+2. The push starts both pipelines, each with a git watch on `main`: the Mac's builds the
+   installers (`npm run release`, below), the server's waits for them and publishes them.
+
+Without the Mac's pipeline, step 2 is `npm run release` on a Mac, by hand
+(`scripts/release-mac.mjs`); the server's pipeline is the same either way.
 
 `npm run release` refuses a version FileFreak already has, uncommitted changes, and a commit
 that is not on GitHub, so the installers are the pushed commit. It builds every system
@@ -40,6 +44,23 @@ that is not on GitHub, so the installers are the pushed commit. It builds every 
 `v<version>` at that commit with the installers and the notes, and uploads `SHA256SUMS.txt`
 last. A GitHub release for a version that was never published is replaced. It needs
 GitHub's CLI signed in (`gh auth login`).
+
+## The Mac's pipeline
+
+`ci/ezpipeline/ezpipeline-release-mac.yaml`, *EZPipeline release (Mac)*, runs on the Mac:
+add it next to the release pipeline, in the same group (it needs that group's
+`EZP_REPO_URL`), and in its **Pipeline settings › Where it runs** choose the Mac. There it
+runs natively, as the person signed in: only macOS makes the Mac app, and `gh` is their
+sign-in. It needs no FileFreak key, and unsets them before anything from npm runs. It:
+
+1. checks it is on a Mac with git, Node 20 or newer, npm and `gh` signed in;
+2. clones the repository at the pushed commit (`EZP_COMMIT_SHA`, from the git watch);
+3. runs `npm run release`, unless that version is published already or its GitHub release
+   has its `SHA256SUMS.txt`: a push that is not a release builds nothing.
+
+The Mac must be on with the app open. While it is away, the run waits for it for an hour
+and says why; the server's pipeline waits for the installers as long as
+`EZP_INSTALLERS_WAIT` says. If either gave up, run it again.
 
 ## The pipeline
 

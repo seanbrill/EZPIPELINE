@@ -11,6 +11,7 @@ import { formatDistanceToNowStrict } from 'date-fns';
 import type { BuildHistoryEntry, PipelineInfo } from '../../types/build';
 import { Button, IconButton } from '../ui/Button';
 import { EnvTag } from '../ui/EnvTag';
+import { PlaceTag } from '../ui/PlaceTag';
 import { Menu } from '../ui/Menu';
 import type { MenuEntry } from '../ui/Menu';
 import { cx } from '../ui/cx';
@@ -59,6 +60,7 @@ export function PipelineRow({ pipeline: p, run: r, className }: { pipeline: Pipe
         <span className="min-w-0 truncate text-[14px] font-semibold">{p.appName}</span>
         {isStar && <Star className="size-3 shrink-0 text-warn" fill="currentColor" aria-label="Starred" />}
         {p.environment && <EnvTag env={p.environment} group={p.group} />}
+        <PlaceTag runner={p.runsOn} compact />
         {p.requireConfirmation && (
           <span className="inline-flex shrink-0 items-center gap-1 text-[12px] text-fg-3 max-md:hidden" title="Asks to be confirmed before it runs">
             <ShieldCheck className="size-3.5" aria-hidden="true" />asks first

@@ -282,6 +282,16 @@ export class BuildService {
         `).all(perPipeline);
     }
 
+    /** The computer a run runs on (2.4.0, f201), named as it was then: the run says where it ran after a rename or removal. */
+    public setRunner(id: string, runnerId: string, name: string) {
+        this.db.getDb().prepare("UPDATE builds SET runner_id = ?, runner_name = ? WHERE id = ?").run(runnerId, name, id);
+    }
+
+    /** Since when a run has waited for its computer; null once it started there, or stopped waiting. */
+    public setRunnerWait(id: string, since: string | null) {
+        this.db.getDb().prepare("UPDATE builds SET runner_wait = ? WHERE id = ?").run(since, id);
+    }
+
     /** Saved so approveBuild, which rebuilds the Build from this row, still knows at the second gate. */
     public setAutoApprove(id: string, on: boolean) {
         this.db.getDb().prepare("UPDATE builds SET auto_approve = ? WHERE id = ?").run(on ? 1 : 0, id);

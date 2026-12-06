@@ -276,6 +276,11 @@ export interface BuildHistoryEntry {
   environment?: string;
   /** Images it produced. `rollbackable` is false for a mutable tag like latest. */
   artifacts?: { reference: string; tag: string | null; digest: string | null; source: string; rollbackable: boolean }[];
+  /**
+   * The computer it ran on (2.4.0, f201), named as it was then; absent: on this server. While it
+   * waits for that computer, since when and why.
+   */
+  runner?: { id: string; name: string; waitingSince?: string; why?: string };
 }
 
 import { execSync, spawn } from "child_process";
@@ -289,9 +294,10 @@ import { DatabaseService } from "../services/Database.js";
 import { CommitService } from "../services/CommitService.js";
 import { Build } from "../types/other/index.js";
 import { VersioningService } from "../services/VersioningService.js";
-import { ProvenanceService } from "../services/ProvenanceService.js";
+import { ProvenanceService, type CommitInfo } from "../services/ProvenanceService.js";
 import { BuildService, type TriggerVia } from "../services/BuildService.js";
 import { readAccessForGroup } from "../services/gitCredentials.js";
+import { abortOp, collectResourceFiles, formatWait, NotPickedUp, PICKUP_MS, placementOf, runnerEnvNames, RunnerLost, runnerState, RUNNER_WAIT_MS, RUNNER_WAIT_TICK_MS, send as sendToRunner, whyWaiting } from "../services/runners.js";
 import { EventEmitter } from "events";
 
 // Serve static files (adjust paths as needed)
@@ -427,6 +433,14 @@ export default class EZPipelineController extends EventEmitter {
           rollbackable: ProvenanceService.isRollbackable(a),
         })),
         duration: totalDuration,
+        runner: (b as any).runner_id ? {
+          id: (b as any).runner_id,
+          name: (b as any).runner_name ?? 'a computer',
+          ...((b as any).runner_wait && b.status === 'running' ? {
+            waitingSince: (b as any).runner_wait,
+            why: whyWaiting(runnerState((b as any).runner_id), (b as any).runner_name ?? 'The computer'),
+          } : {}),
+        } : undefined,
         steps: pipeline ? pipeline.steps.map((s, index) => {
           let stepStatus: 'pending' | 'running' | 'success' | 'failed' | 'skipped' | 'error' | 'aborted' = 'pending';
           const activeIndex = activeStepName ? pipeline.steps.findIndex(step => step.name === activeStepName) : -1;
@@ -718,12 +732,14 @@ export default class EZPipelineController extends EventEmitter {
     buildId: string,
     target: string,
     workspaceDir: string,
-    buildLogger: { info: (m: string) => void }
+    buildLogger: { info: (m: string) => void },
+    /** Read already, on the computer the run ran on. */
+    collected?: { headSha: string | null; commits: CommitInfo[] }
   ): void {
     try {
       const prov = ProvenanceService.getInstance();
 
-      const { headSha, commits } = prov.collectCommits(workspaceDir, target, buildId);
+      const { headSha, commits } = collected ?? prov.collectCommits(workspaceDir, target, buildId);
       prov.saveCommits(buildId, headSha, commits);
       if (commits.length > 0) {
         buildLogger.info(
@@ -748,6 +764,57 @@ export default class EZPipelineController extends EventEmitter {
       }
     } catch (e) {
       this.logger.error("failed to record build provenance", e as Error);
+    }
+  }
+
+  /** recordProvenance, from the repository wherever the run's folder is: here, or on its computer. */
+  private async provenance(build: Build, workspaceDir: string, buildLogger: { info: (m: string) => void }, runner: string | null): Promise<void> {
+    if (!runner) { this.recordProvenance(build.id, build.target, workspaceDir, buildLogger); return; }
+    let collected: { headSha: string | null; commits: CommitInfo[] } = { headSha: null, commits: [] };
+    try {
+      const prov = ProvenanceService.getInstance();
+      const r = await sendToRunner(runner, {
+        type: "commits", workspace: workspaceDir, previous: prov.previousSha(build.target, build.id), format: ProvenanceService.LOG_FORMAT,
+      }, { timeoutMs: 60_000 }).done;
+      const headSha = typeof r?.headSha === "string" && /^[0-9a-f]{7,64}$/.test(r.headSha) ? r.headSha : null;
+      collected = { headSha, commits: headSha && typeof r?.raw === "string" ? ProvenanceService.parseLog(r.raw).slice(0, 50) : [] };
+    } catch (e) {
+      this.logger.warn(`Could not read the commits on the computer for build ${build.id}: ${e instanceof Error ? e.message : e}`);
+    }
+    this.recordProvenance(build.id, build.target, workspaceDir, buildLogger, collected);
+  }
+
+  /**
+   * Wait for the computer a pipeline runs on, when it is away or turned off (f201 ②): the run
+   * says why in its log and on the dashboard (builds.runner_wait), starts when the computer
+   * answers, and stops after RUNNER_WAIT_MS. False: the run was aborted while it waited.
+   */
+  private async waitForRunner(build: Build, runner: string, name: string, log: ILogger): Promise<boolean> {
+    let state = runnerState(runner);
+    if (state === "ready") return true;
+    const gone = () => new Error(`This pipeline runs on a computer that was removed (${name}). Choose where it runs: its Pipeline settings, Where it runs.`);
+    if (state === "gone") throw gone();
+    const since = Date.now();
+    const minutes = Math.round(RUNNER_WAIT_MS / 60_000);
+    this.buildService.setRunnerWait(build.id, new Date(since).toISOString());
+    this.emit("progress", build);
+    log.warn(`⏳ Waiting for ${name}: ${whyWaiting(state, name)}. The run starts there when it answers, or stops in ${minutes} minutes.`);
+    try {
+      for (;;) {
+        await new Promise((r) => setTimeout(r, RUNNER_WAIT_TICK_MS));
+        if (build.isAborted) return false;
+        const now = runnerState(runner);
+        if (now === "ready") {
+          log.info(`▶ ${name} answered after ${formatWait(Date.now() - since)}.`);
+          return true;
+        }
+        if (now === "gone") throw gone();
+        if (now !== state) { state = now; log.info(`⏳ Still waiting: ${whyWaiting(state, name)}.`); }
+        if (Date.now() - since > RUNNER_WAIT_MS) throw new Error(`${name} did not answer in ${minutes} minutes: ${whyWaiting(state, name)}.`);
+      }
+    } finally {
+      this.buildService.setRunnerWait(build.id, null);
+      this.emit("progress", build);
     }
   }
 
@@ -818,6 +885,8 @@ export default class EZPipelineController extends EventEmitter {
    * Postgres firewall rule open.
    */
   private activeChildren = new Map<string, import("child_process").ChildProcess>();
+  /** The command a computer is running for a build (services/runners.ts), so abort() can stop it there. */
+  private activeRemote = new Map<string, { runnerId: string; opId: string }>();
 
   private runCommandLive(
     command: string,
@@ -825,7 +894,9 @@ export default class EZPipelineController extends EventEmitter {
     cwd: string | undefined,
     env?: NodeJS.ProcessEnv,
     shell?: string | undefined,
-    buildId?: string
+    buildId?: string,
+    /** A computer that runs this pipeline (services/runners.ts): the command runs there. */
+    runner?: string
   ): Promise<number> {
     return new Promise((resolve, reject) => {
       const interpolatedCommand = this.interpolateEnv(
@@ -890,8 +961,8 @@ export default class EZPipelineController extends EventEmitter {
       // print the values of the variables it names into the build log.
       const resolvedCwd = cwd && path.isAbsolute(cwd) ? cwd : path.resolve(PROJECT_ROOT, cwd || "");
 
-      // Ensure directory exists
-      if (!fs.existsSync(resolvedCwd)) {
+      // Ensure directory exists (a computer makes its own: runner.mjs)
+      if (!runner && !fs.existsSync(resolvedCwd)) {
         logger.warn(`[WARN] CWD does not exist, creating: ${resolvedCwd}`);
         fs.mkdirSync(resolvedCwd, { recursive: true });
       }
@@ -934,6 +1005,53 @@ export default class EZPipelineController extends EventEmitter {
         // pid kill does not exist.
         detached: process.platform !== "win32",
       };
+      // The last lines it printed, for the failure summary (redacted: they go into the run's record).
+      const tail: string[] = [];
+      const started = Date.now();
+      const write = (stream: "stdout" | "stderr") => (line: string) => {
+        if (line.trim() && !line.startsWith("::ezp")) { tail.push(this.logger.redact(line)); if (tail.length > 8) tail.shift(); }
+        if (logger.out) logger.out(line, stream);
+        else logger.info(stream === "stderr" ? `[STDERR] ${line}` : line);
+      };
+      const shellName = typeof shellPath === "string" ? shellPath : useShell ? (!runner && process.platform === "win32" ? "cmd.exe" : "/bin/sh") : "(none)";
+      const failed = (message: string, exitCode: number | null, signal: string | null, meaning: string | null) => {
+        // On a computer, its own variables (HOME, PATH…) are there too: by name only, never their values.
+        const seen = runner ? { ...Object.fromEntries(runnerEnvNames(runner).map((n) => [n, "set"])), ...(env ?? {}) } : (env ?? {});
+        const trouble = variablesInTrouble(command, seen);
+        return new CommandFailed(message, {
+          exitCode, signal, meaning, lastLines: tail.slice(-5), command, cwd: resolvedCwd, shell: shellName,
+          durationMs: Date.now() - started, unset: trouble.unset, empty: trouble.empty,
+        });
+      };
+
+      // ON A COMPUTER (2.4.0, f201): the same command, shell, folder and variables, run there
+      // by the EZPipeline app (runner.mjs), in its own process group as here. Its output comes
+      // back a line at a time, into the same log; abort() asks it to stop the group.
+      if (runner) {
+        const { id, done } = sendToRunner(runner, {
+          type: "exec", command: interpolatedCommand, shell: typeof shellPath === "string" ? shellPath : null, cwd: resolvedCwd, env: env ?? {},
+        }, { onLine: (stream, line) => write(stream)(line) });
+        if (buildId) this.activeRemote.set(buildId, { runnerId: runner, opId: id });
+        const forget = () => { if (buildId && this.activeRemote.get(buildId)?.opId === id) this.activeRemote.delete(buildId); };
+        done.then((r: { code?: number | null; signal?: string | null; error?: string; errno?: string }) => {
+          forget();
+          if (typeof r?.error === "string") {
+            reject(failed(`Could not start the step: ${r.error}`, null, null, startMeaning(Object.assign(new Error(r.error), { code: r.errno }), shellName, resolvedCwd)));
+          } else if (r?.signal) {
+            reject(failed(`Command was stopped (${r.signal})`, null, r.signal, exitMeaning(null, r.signal)));
+          } else if (r?.code === 0) {
+            resolve(0);
+          } else {
+            const code = typeof r?.code === "number" ? r.code : null;
+            reject(failed(`Command failed with exit code ${code}`, code, null, exitMeaning(code, null)));
+          }
+        }, (e: Error) => {
+          forget();
+          reject(failed(e.message, null, null, e instanceof RunnerLost ? "the computer running it stopped answering, so whether the command finished is not known." : null));
+        });
+        return;
+      }
+
       const child = useShell
         ? spawn(interpolatedCommand, [], { ...spawnOpts, shell: shellPath })
         : spawn(cmd, args, { ...spawnOpts, shell: false });
@@ -945,14 +1063,6 @@ export default class EZPipelineController extends EventEmitter {
 
       // Line-buffered, one splitter per stream so stdout and stderr cannot
       // interleave inside a line.
-      // The last lines it printed, for the failure summary (redacted: they go into the run's record).
-      const tail: string[] = [];
-      const started = Date.now();
-      const write = (stream: "stdout" | "stderr") => (line: string) => {
-        if (line.trim() && !line.startsWith("::ezp")) { tail.push(this.logger.redact(line)); if (tail.length > 8) tail.shift(); }
-        if (logger.out) logger.out(line, stream);
-        else logger.info(stream === "stderr" ? `[STDERR] ${line}` : line);
-      };
       const outLines = new LineSplitter(write("stdout"));
       const errLines = new LineSplitter(write("stderr"));
       child.stdout.setEncoding("utf8");
@@ -960,15 +1070,6 @@ export default class EZPipelineController extends EventEmitter {
       child.stdout.on("data", (d: string) => outLines.push(d));
       child.stderr.on("data", (d: string) => errLines.push(d));
       const flushAll = () => { outLines.flush(); errLines.flush(); };
-
-      const shellName = typeof shellPath === "string" ? shellPath : useShell ? (process.platform === "win32" ? "cmd.exe" : "/bin/sh") : "(none)";
-      const failed = (message: string, exitCode: number | null, signal: string | null, meaning: string | null) => {
-        const trouble = variablesInTrouble(command, env ?? {});
-        return new CommandFailed(message, {
-          exitCode, signal, meaning, lastLines: tail.slice(-5), command, cwd: resolvedCwd, shell: shellName,
-          durationMs: Date.now() - started, unset: trouble.unset, empty: trouble.empty,
-        });
-      };
 
       child.on("error", (err) => {
         flushAll();
@@ -1149,6 +1250,13 @@ export default class EZPipelineController extends EventEmitter {
       workspaceDir = options.customWorkspace;
     }
 
+    // ON A COMPUTER (2.4.0, f201): a pipeline an admin set to run on one runs there, whole. Its
+    // folder, its commands and the files they make are on that computer (services/runners.ts);
+    // this server keeps the run's record and its log, as for any run.
+    const place = placementOf(pipeline.id);
+    const runner = place?.runnerId ?? null;
+    const runnerName = place?.runner?.name ?? "the computer it was set to run on";
+
     // 1. Prepare Directories
     // We want to Clean the WORKSPACE, but KEEP the BUILDS.
     //
@@ -1170,7 +1278,7 @@ export default class EZPipelineController extends EventEmitter {
       : 0;
     const isResume = resumeIndex > 0;
 
-    if (!options.skipClean && !options.fromStep && !isResume && fs.existsSync(workspaceDir)) {
+    if (!runner && !options.skipClean && !options.fromStep && !isResume && fs.existsSync(workspaceDir)) {
       try {
         fs.rmSync(workspaceDir, { recursive: true, force: true });
       } catch (e) {
@@ -1183,7 +1291,7 @@ export default class EZPipelineController extends EventEmitter {
       fs.mkdirSync(pipelineDir, { recursive: true });
     }
 
-    fs.mkdirSync(workspaceDir, { recursive: true });
+    if (!runner) fs.mkdirSync(workspaceDir, { recursive: true });
     fs.mkdirSync(buildsDir, { recursive: true });
 
     // 2. Track Build
@@ -1273,34 +1381,57 @@ export default class EZPipelineController extends EventEmitter {
       out: (text: string, stream: "stdout" | "stderr") => emitLine(text, "info", stream),
     };
 
+    // The resources, LAYERED the same way the env files are: instance, then each group from the
+    // outside in, then the pipeline's own. Copied in that order so the most specific file wins
+    // when two layers name the same one.
+    //
+    // The instance-wide and group directories used to be managed in the UI and never delivered -
+    // `${RESOURCES/deploy_key}` resolved to a file that was not there, and the step failed on the
+    // key rather than on the upload nobody had noticed doing nothing.
+    const resourceLayers: string[] = [path.join(path.dirname(PIPELINES_DIR), 'global', 'resources')];
+    if (pipeline.group) {
+      const parts = pipeline.group.split(path.sep).filter(Boolean);
+      for (let i = 1; i <= parts.length; i++) {
+        resourceLayers.push(path.join(PIPELINES_DIR, ...parts.slice(0, i), 'resources'));
+      }
+    }
+    if (resourceSourceDir) resourceLayers.push(resourceSourceDir);
+
+    // On a computer: once it answers, its folder for the run, with the resources written in.
+    if (runner) {
+      if (!existingBuild || this.buildService.getBuild(build.id)?.runner_id !== runner) this.buildService.setRunner(build.id, runner, runnerName);
+      const files = resourceSourceDir ? collectResourceFiles(resourceLayers.filter((d) => fs.existsSync(d))) : [];
+      const clean = !options.skipClean && !options.fromStep && !isResume;
+      let ready: any;
+      // Gone just as it was given the run (nothing ran): wait for it again.
+      for (;;) {
+        if (!(await this.waitForRunner(build, runner, runnerName, buildLogger))) {
+          buildLogger.info(`❌ Build Was Aborted`);
+          return;
+        }
+        try {
+          ready = await sendToRunner(runner, { type: 'prepare', pipeline: { id: pipeline.id, name: pipeline.appName }, clean, files }, { timeoutMs: 5 * 60_000, pickupMs: PICKUP_MS }).done;
+          break;
+        } catch (e) {
+          if (!(e instanceof NotPickedUp)) throw e;
+        }
+      }
+      if (typeof ready?.workspace !== 'string' || !ready.workspace) throw new Error(`${runnerName} did not say where the run's folder is.`);
+      workspaceDir = ready.workspace;
+      buildLogger.info(`💻 Running on ${runnerName}${clean ? '' : ', in the folder the last run left'}`);
+    }
+
     // 4. Resource & Env Setup
     let resourceEnv: Record<string, string> = {};
     resourceEnv['WORKSPACE'] = workspaceDir;
     let envFilePath: string | undefined; // Track env file path for ENV_FILE variable
 
     // Handle Resources
-    if (resourceSourceDir) {
+    if (resourceSourceDir && runner) {
+      // Written there by prepare, from the same layers.
+      resourceEnv['RESOURCES'] = path.join(workspaceDir, 'resources');
+    } else if (resourceSourceDir) {
       const targetResourceDir = path.join(workspaceDir, 'resources');
-
-      // LAYERED, the same way the env files are: instance, then each group
-      // from the outside in, then the pipeline's own. Copied in that order so
-      // the most specific file wins when two layers name the same one.
-      //
-      // The instance-wide and group directories used to be managed in the UI
-      // and never delivered - `${RESOURCES/deploy_key}` resolved to a file
-      // that was not there, and the step failed on the key rather than on the
-      // upload nobody had noticed doing nothing.
-      const resourceLayers: string[] = [
-        path.join(path.dirname(PIPELINES_DIR), 'global', 'resources'),
-      ];
-      if (pipeline.group) {
-        const parts = pipeline.group.split(path.sep).filter(Boolean);
-        for (let i = 1; i <= parts.length; i++) {
-          resourceLayers.push(path.join(PIPELINES_DIR, ...parts.slice(0, i), 'resources'));
-        }
-      }
-      resourceLayers.push(resourceSourceDir);
-
       const present = resourceLayers.filter(d => fs.existsSync(d));
 
       if (present.length > 0) {
@@ -1450,7 +1581,7 @@ export default class EZPipelineController extends EventEmitter {
     buildLogger.info(
       `\n🚀 Running pipeline: ${pipeline.appName} (${pipeline.version}) - ${pipeline.description}`
     );
-    buildLogger.info(`📂 Workspace: ${workspaceDir}`);
+    buildLogger.info(runner ? `📂 Folder on ${runnerName}: ${workspaceDir}` : `📂 Workspace: ${workspaceDir}`);
     if (resourceEnv['RESOURCES']) {
       buildLogger.info(`📂 Resources: ${resourceEnv['RESOURCES']}`);
     }
@@ -1467,7 +1598,10 @@ export default class EZPipelineController extends EventEmitter {
     // every pipeline that existed before this did: they use the host's key
     // exactly as they always have.
     const gitRead = readAccessForGroup(pipeline.group);
-    if (gitRead.command && gitRead.credential) {
+    if (runner) {
+      // The key is a file on this server. A computer clones with its own keys and sign-ins.
+      if (gitRead.credential) buildLogger.info(`🔑 git on ${runnerName} uses that computer's own keys and sign-ins; "${gitRead.credential.name}" stays on this server`);
+    } else if (gitRead.command && gitRead.credential) {
       buildLogger.info(`🔑 git in this run reads with "${gitRead.credential.name}", stored on ${gitRead.credential.group}`);
     } else if (gitRead.problem) {
       buildLogger.error(`🔑 ${gitRead.problem}`);
@@ -1484,7 +1618,7 @@ export default class EZPipelineController extends EventEmitter {
     // An absolute cwd is taken as written; joining it onto the workspace made
     // "/srv/app" mean "<workspace>/srv/app", which nobody writing it meant.
     const stepCwd = (cwd: string | undefined, fallback: string) =>
-      !cwd ? fallback : cwd === 'root' ? PROJECT_ROOT : path.isAbsolute(cwd) ? cwd : path.join(workspaceDir, cwd);
+      !cwd ? fallback : cwd === 'root' ? (runner ? workspaceDir : PROJECT_ROOT) : path.isAbsolute(cwd) ? cwd : path.join(workspaceDir, cwd);
 
     // A step made of `steps:` runs its children in order, each in its parent's
     // cwd and env unless it sets its own. A leaf runs its command; markers it
@@ -1493,7 +1627,7 @@ export default class EZPipelineController extends EventEmitter {
       if (!node.steps?.length) {
         let ok = false;
         try {
-          await this.runCommandLive(node.run, buildLogger, cwd, env, node.shell ?? shell, build.id);
+          await this.runCommandLive(node.run, buildLogger, cwd, env, node.shell ?? shell, build.id, runner ?? undefined);
           ok = true;
         } catch (e) {
           // The details go in the log here, at the level that ran the command, under its output.
@@ -1608,13 +1742,14 @@ export default class EZPipelineController extends EventEmitter {
 
         const envVars = {
           // The server's environment minus its own settings (NODE_ENV,
-          // JWT_SECRET, PORT…: services/serverEnv.ts).
-          ...inheritedEnv(),
-          PATH: newPath, // Override PATH
+          // JWT_SECRET, PORT…: services/serverEnv.ts). On a computer, that
+          // computer's own instead (HOME, PATH, the person's sign-ins: runner.mjs):
+          // this server's PATH and plugins are not there.
+          ...(runner ? {} : { ...inheritedEnv(), PATH: newPath }),
           // Below every file and every step, so a scope or a step that sets
           // its own GIT_SSH_COMMAND still wins: this is a default for the
           // group, not a rule about what a step may do.
-          ...(gitRead.command ? { GIT_SSH_COMMAND: gitRead.command } : {}),
+          ...(gitRead.command && !runner ? { GIT_SSH_COMMAND: gitRead.command } : {}),
           // The layers loaded above, most specific last.
           //
           // These were composed and then not applied: the refactor that
@@ -1785,7 +1920,7 @@ export default class EZPipelineController extends EventEmitter {
           this.buildService.updateBuild(build.id, { percentage: 100, ended: build.ended, activeStep: undefined, status: 'success' });
           fs.writeFileSync(metaFilePath, JSON.stringify(build, null, 2));
 
-          this.recordProvenance(build.id, build.target, workspaceDir, buildLogger);
+          await this.provenance(build, workspaceDir, buildLogger, runner);
           this.emit("build_complete", build);
         }
 
@@ -1837,7 +1972,7 @@ export default class EZPipelineController extends EventEmitter {
         if (!currentStep.continueOnError) {
           // A failed run records what it was made of too: "which commit broke
           // it" is the first question about a failure.
-          this.recordProvenance(build.id, build.target, workspaceDir, buildLogger);
+          await this.provenance(build, workspaceDir, buildLogger, runner);
           return; // Stop execution if continueOnError is not true
         }
       }
@@ -1850,7 +1985,7 @@ export default class EZPipelineController extends EventEmitter {
       this.buildService.updateBuild(build.id, { percentage: 100, ended: build.ended, activeStep: undefined, status: 'success' });
       fs.writeFileSync(metaFilePath, JSON.stringify(build, null, 2));
 
-      this.recordProvenance(build.id, build.target, workspaceDir, buildLogger);
+      await this.provenance(build, workspaceDir, buildLogger, runner);
 
       this.emit("build_complete", build);
     }
@@ -1887,6 +2022,12 @@ export default class EZPipelineController extends EventEmitter {
    */
   public async abort(id: number | string) { // Updated type
     const buildId = String(id);
+    // On a computer: it stops the group there, SIGTERM then SIGKILL, as below (runner.mjs).
+    const remote = this.activeRemote.get(buildId);
+    if (remote) {
+      abortOp(remote.runnerId, remote.opId);
+      this.logger.info(`Abort: asked the computer running build ${buildId} to stop it`);
+    }
     const child = this.activeChildren.get(buildId);
     if (child?.pid) {
       const pid = child.pid;

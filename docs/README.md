@@ -48,6 +48,8 @@ and not in your understanding.
 | [Permissions and access control](permissions.md) | The seven permission flags, what each one gates, and the routes where nothing is gated at all |
 | [Authentication](authentication.md) | Login, JWT, MFA over email, agent tokens, and the real database schema |
 | [AI assistant](ai-assistant.md) | Setting it up, its eleven tools, and an honest account of what it can reach |
+| [Where pipelines run](runners.md) | The server, its container, or a computer that runs pipelines for it natively, and what goes there |
+| [Webhooks](webhooks.md) | Signed posts when a run starts, waits at a gate, or finishes |
 
 ### How it works
 

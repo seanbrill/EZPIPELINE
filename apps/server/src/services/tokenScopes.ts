@@ -254,6 +254,11 @@ export const ENDPOINTS: Endpoint[] = [
   E("GET", "/selfhost/:id/profiles", "instance", 1, "Cloud profiles a draft can use"),
   E("GET", "/selfhost/:id/review", "instance", 1, "A draft's review before deploying"),
   E("POST", "/selfhost/:id/estimate", "instance", 1, "What a draft's answers would cost"),
+  // Runners (2.4.0, f201): computers that run pipelines for this server. Turning one on is the app's, signed in.
+  E("GET", "/runners", "instance", 1, "The computers that run pipelines for this server (an admin sees all): online, what they are, which pipelines run there"),
+  E("PATCH", "/runners/:id", "instance", 2, "Rename a computer, or turn it off. Body {name?, enabled?}"),
+  E("DELETE", "/runners/:id", "instance", 2, "Forget a computer. Its pipelines' runs fail, saying why, until another place is chosen"),
+  E("PUT", "/pipelines/:id/runner", "instance", 2, "Where a pipeline runs, admins only. Body {runnerId: a computer's id, or null for this server}"),
   E("PUT", "/settings/general", "instance", 2, "Change instance settings"),
   E("POST", "/settings/mail", "instance", 2, "Change mail settings"),
   E("POST", "/settings/mail/test", "instance", 2, "Send a test email"),
@@ -341,6 +346,10 @@ export const ENDPOINTS: Endpoint[] = [
   E("GET", "/desktop/inventory", "open", 1, "The desktop app's check of a moved copy"),
   E("POST", "/desktop/tls", "open", 1, "The desktop app's certificate for phones on the Wi-Fi"),
   E("POST", "/desktop/report", "open", 1, "The desktop app's Wi-Fi listener and update"),
+  E("POST", "/runners", "never", 2, "Turn this computer on as a runner: the desktop app, signed in"),
+  E("POST", "/runner/poll", "open", 1, "A runner asks for work, with its own secret"),
+  E("POST", "/runner/ops/:id/output", "open", 1, "A runner sends a command's output, with its own secret"),
+  E("POST", "/runner/ops/:id/done", "open", 1, "A runner says a command finished, with its own secret"),
   // Phones (2.1.0, f186): pairing and alerts are for a person, never a token.
   E("GET", "/phone/code/:code", "open", 1, "Whether a phone's sign-in code is still good"),
   E("GET", "/phone/manifest.webmanifest", "open", 1, "The Home Screen app for a phone's sign-in code"),

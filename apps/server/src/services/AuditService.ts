@@ -22,7 +22,7 @@ export interface AuditEvent {
 const SAFE_BODY_KEYS = ["name", "pipelineTarget", "target", "group", "groupPath", "path", "repoUrl", "branch", "enabled", "autoApprove", "cronExpression", "username", "key", "version", "scopes", "isAdmin", "canManageUsers", "theme", "level"];
 
 /** Writes nobody needs a record of (they change nothing a person would ask about), storage cleanup, which records its own with what it freed, and MCP, whose tools' writes are recorded as the API calls they make. */
-const SKIP = [/^\/logs-stream\/ticket$/, /^\/system\/storage\/clean$/, /^\/mcp$/, /^\/git-watches\/probe$/, /^\/auth\/mfa\/resend$/, /^\/settings\/preferences$/, /^\/settings\/mail\/test$/, /^\/me\/state\//, /^\/terminal\/input$/];
+const SKIP = [/^\/logs-stream\/ticket$/, /^\/system\/storage\/clean$/, /^\/mcp$/, /^\/git-watches\/probe$/, /^\/auth\/mfa\/resend$/, /^\/settings\/preferences$/, /^\/settings\/mail\/test$/, /^\/me\/state\//, /^\/terminal\/input$/, /^\/runner\/(poll|ops\/[^/]+\/(output|done))$/];
 
 function targetOf(req: Request): string | null {
   const p = req.params ?? {};

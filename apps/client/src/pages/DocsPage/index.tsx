@@ -35,6 +35,7 @@ import permissions from '../../../../../docs/permissions.md?raw';
 import assistant from '../../../../../docs/ai-assistant.md?raw';
 import apiReference from '../../../../../docs/api-reference.md?raw';
 import webhooks from '../../../../../docs/webhooks.md?raw';
+import runners from '../../../../../docs/runners.md?raw';
 
 interface Doc { slug: string; title: string; group: string; md: string; file?: string }
 
@@ -47,6 +48,7 @@ const DOCS: Doc[] = [
   { slug: 'runs', group: 'Runs', title: 'The Dashboard and runs', md: runs },
   { slug: 'permissions', group: 'Your instance', title: 'Permissions', md: permissions, file: 'permissions.md' },
   { slug: 'agents', group: 'Your instance', title: 'Connect an agent (MCP)', md: agents },
+  { slug: 'runners', group: 'Your instance', title: 'Where pipelines run', md: runners, file: 'runners.md' },
   { slug: 'webhooks', group: 'Your instance', title: 'Webhooks', md: webhooks, file: 'webhooks.md' },
   { slug: 'assistant', group: 'Your instance', title: 'The assistant', md: assistant, file: 'ai-assistant.md' },
   { slug: 'storage', group: 'Your instance', title: 'Storage and cleanup', md: storage },

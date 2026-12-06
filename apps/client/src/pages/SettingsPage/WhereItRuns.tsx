@@ -1,5 +1,6 @@
 /**
- * Settings › Admin › Where it runs (2.1.0, designs f183, f184; f198 took in Self-hosting).
+ * Settings › Admin › Where it runs (2.1.0, designs f183, f184; f198 took in Self-hosting; f201 the
+ * computers that run pipelines, Runners.tsx).
  * What this EZPipeline is now (on this computer natively, in a container on Docker or
  * Podman, or a server), and moving it with everything in it: between natively and a
  * container (the desktop app does that), or to a cloud (the self-host wizard), with each
@@ -18,6 +19,7 @@ import { Skeleton } from '../../components/ui/Feedback';
 import { cx } from '../../components/ui/cx';
 import { useConfirm } from '../../contexts/ConfirmationContext';
 import { useLive } from '../../contexts/LiveContext';
+import { RunnersSection } from './Runners';
 
 const LABEL = 'font-mono text-[10.5px] font-medium uppercase tracking-[.08em] text-fg-3';
 const size = (kb: number) => (kb >= 1024 * 1024 ? `${(kb / 1024 / 1024).toFixed(1)} GB` : `${Math.max(1, Math.round(kb / 1024))} MB`);
@@ -93,6 +95,8 @@ export default function WhereItRuns() {
           </dl>
         </div>
       </div>
+
+      <RunnersSection />
 
       <h3 className={cx(LABEL, 'mb-2.5 mt-6')}>Move it</h3>
       <div className="flex flex-col gap-2.5">

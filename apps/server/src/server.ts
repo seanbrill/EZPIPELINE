@@ -42,6 +42,8 @@ import { migrateTriggerVia } from "./migrations/020_trigger_via.js";
 import { migratePhones } from "./migrations/021_phones.js";
 import { migrateSignIn } from "./migrations/022_sign_in.js";
 import { migrateWebhooks } from "./migrations/023_webhooks.js";
+import { migrateRunners } from "./migrations/024_runners.js";
+import { startRunners } from "./services/runners.js";
 import { SchedulerService } from "./services/SchedulerService.js";
 import { BuildService } from "./services/BuildService.js";
 import { GitWatchService } from "./services/GitWatchService.js";
@@ -121,6 +123,7 @@ try {
     migratePhones();
     migrateSignIn();
     migrateWebhooks();
+    migrateRunners();
 } catch (e) {
     Logger.getInstance().warn(`Build triggered_by migration skipped or already applied: ${e}`);
 }
@@ -189,6 +192,9 @@ try {
 } catch (e) {
     Logger.getInstance().warn(`Webhooks not started: ${e}`);
 }
+
+// Runners (2.4.0, f201): ops whose computer went quiet fail, and their runs with them.
+startRunners();
 
 // Initialize scheduler
 const scheduler = SchedulerService.getInstance();

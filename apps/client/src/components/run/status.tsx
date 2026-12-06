@@ -16,9 +16,11 @@ import { cx } from '../ui/cx';
 export type RunState = 'queued' | 'starting' | 'running' | 'approval' | 'success' | 'warning' | 'failed' | 'aborted';
 export type StepState = 'done' | 'running' | 'failed' | 'approval' | 'waiting' | 'aborted' | 'skipped';
 
-export function runState(b: Pick<BuildHistoryEntry, 'status' | 'steps'>): RunState {
+export function runState(b: Pick<BuildHistoryEntry, 'status' | 'steps'> & Partial<Pick<BuildHistoryEntry, 'runner'>>): RunState {
   switch (b.status) {
     case 'running':
+      // Waiting for the computer it runs on (2.4.0, f201 ②): nothing runs yet.
+      if (b.runner?.waitingSince) return 'queued';
       return b.steps.some((s) => s.status !== 'pending') ? 'running' : 'starting';
     case 'paused':
       return 'approval';

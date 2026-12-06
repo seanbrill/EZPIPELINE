@@ -68,6 +68,20 @@ contextBridge.exposeInMainWorld("ezpDesktop", {
   showLog: () => ipcRenderer.invoke("ezp:show-log"),
   openExternal: (url) => ipcRenderer.invoke("ezp:open-external", url),
 
+  // Settings › Where it runs › Run pipelines on this Mac (2.4.0, f201), for the server the page is from.
+  runner: {
+    /** { name, os, arch, appVersion }: this computer, to turn it on with. */
+    computer: () => ipcRenderer.invoke("ezp:runner", "computer"),
+    /** { available, why?, id, on, folder, connected, error, busy, pipeline, since, lastRanAt } */
+    state: () => ipcRenderer.invoke("ezp:runner", "state"),
+    /** With { id, secret } from POST /runners, or nothing to turn the one it has back on. */
+    enable: (creds) => ipcRenderer.invoke("ezp:runner", "enable", creds ?? null),
+    disable: () => ipcRenderer.invoke("ezp:runner", "disable"),
+    forget: () => ipcRenderer.invoke("ezp:runner", "forget"),
+    openFolder: () => ipcRenderer.invoke("ezp:runner", "open-folder"),
+    onChange: (cb) => on("ezp:runner", cb),
+  },
+
   /** Touch ID on this Mac, for the EZPipeline on this computer: { ok, message? }. The app vouches to the server. */
   touchId: (reason, challengeId) => ipcRenderer.invoke("ezp:touchid", reason, challengeId),
   canTouchId: () => ipcRenderer.invoke("ezp:can-touchid"),

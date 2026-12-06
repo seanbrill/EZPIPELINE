@@ -41,3 +41,28 @@ test("the pipeline's host builds no installers: they come from a Mac", () => {
   assert.match(publish, /publish-release\.mjs "\$installers"/);
   assert.match(publish, /release-check\.mjs --strict "\$installers"/);
 });
+
+// Its Mac half (ci/ezpipeline/ezpipeline-release-mac.yaml, 2.4.0, f201): run on a Mac by the
+// desktop app, it builds the installers the release pipeline waits for.
+const mac = readFileSync(new URL("../../../ci/ezpipeline/ezpipeline-release-mac.yaml", import.meta.url), "utf8");
+const macSteps = (parse(mac) as { id: string; steps: { name: string; run: string }[] });
+
+test("the Mac half is a valid pipeline, with an id of its own", () => {
+  const problems = checkPipelineYaml(mac, parseDocument).filter((p) => p.severity !== "warning");
+  assert.deepEqual(problems, []);
+  assert.notEqual(macSteps.id, (parse(src) as { id: string }).id);
+});
+
+test("the Mac half builds only a version nobody has built: published, or on GitHub with its sums", () => {
+  const build = macSteps.steps.find((s) => s.name === "Build the installers")!.run;
+  const at = (re: RegExp) => build.search(re);
+  assert.ok(at(/release-check\.mjs --exists/) >= 0 && at(/release-check\.mjs --exists/) < at(/npm run release/));
+  assert.ok(at(/SHA256SUMS\.txt/) >= 0 && at(/SHA256SUMS\.txt/) < at(/npm run release/));
+  const unset = build.split("\n").find((l) => l.trim().startsWith("unset "))!;
+  for (const k of KEYS) assert.ok(unset.includes(k), `unsets ${k}`);
+  assert.ok(build.indexOf(unset) < at(/npm run release/));
+});
+
+test("the Mac half refuses to run anywhere but a Mac", () => {
+  assert.match(macSteps.steps[0].run, /uname -s\)" = Darwin \]/);
+});

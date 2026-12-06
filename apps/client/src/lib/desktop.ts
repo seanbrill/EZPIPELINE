@@ -73,6 +73,26 @@ export interface ConnectionsView {
   keepLocal: boolean;
   list: Connection[];
 }
+/** Settings › Where it runs › Run pipelines on this Mac (2.4.0, f201), for the server the window shows. */
+export interface RunnerHere {
+  available: boolean;
+  /** Not available: why (a server reached over plain http elsewhere). */
+  why?: string;
+  /** The runner this computer is for that server, once turned on. */
+  id?: string | null;
+  on?: boolean;
+  /** Where pipelines' folders are. */
+  folder?: string;
+  connected?: boolean;
+  error?: string | null;
+  /** Commands running here now, the pipeline last prepared, since when it has been busy, when it last ran one. */
+  busy?: number;
+  pipeline?: string | null;
+  since?: string | null;
+  lastRanAt?: string | null;
+}
+export interface ThisComputer { name: string; os: string; arch: string; appVersion: string }
+
 export type ProbeResult = { ok: true; origin: string; name: string; version: string | null; secure: boolean } | { ok: false; message: string };
 export interface TrayRun { id: string; pipeline: string; number: number; step: string | null; percent: number; endedAt?: string | null }
 interface Bridge {
@@ -90,6 +110,16 @@ interface Bridge {
     onChange(cb: (s: MoveState) => void): () => void;
   };
   showLog?(): Promise<void>;
+  /** 2.4.0: run pipelines on this computer for the server the window shows. */
+  runner?: {
+    computer(): Promise<ThisComputer>;
+    state(): Promise<RunnerHere>;
+    enable(creds?: { id: string; secret: string } | null): Promise<RunnerHere>;
+    disable(): Promise<RunnerHere>;
+    forget(): Promise<RunnerHere>;
+    openFolder(): Promise<void>;
+    onChange(cb: () => void): () => void;
+  };
   /**
    * Touch ID (2.2.0): the Mac asks, and on a pass the app vouches for the challenge to its own
    * server. Only in the app that runs EZPipeline on this Mac; absent before 2.2.0.
