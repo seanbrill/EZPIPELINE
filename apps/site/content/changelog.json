@@ -2,6 +2,16 @@
   "note": "What each version changed, newest first. The Download page shows it under each version. Add the new version here before releasing it (docs/RELEASING.md).",
   "entries": [
     {
+      "version": "2.4.0",
+      "date": "2026-12-06",
+      "notes": [
+        ["Pipelines that run on your computer.", "A pipeline can run on the server, in its container, or natively on a computer running the EZPipeline app, with its tools, keys and sign-ins: Run pipelines on this Mac, in Settings › Where it runs."],
+        ["Where it runs,", "in each pipeline's settings: on the server or on a computer. Only an admin chooses."],
+        ["One dashboard that says where", "each pipeline runs and each run ran, and why a run waits when its computer is away."],
+        ["EZPipeline's own release", "builds its installers on a Mac as a pipeline, so one push releases it."]
+      ]
+    },
+    {
       "version": "2.3.0",
       "date": "2026-12-06",
       "notes": [
