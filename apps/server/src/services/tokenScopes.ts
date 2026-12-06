@@ -32,7 +32,7 @@ export interface Area { id: AreaId; label: string; desc: string; kind: "see-chan
 
 export const AREAS: Area[] = [
   { id: "pipelines", label: "Pipelines and groups", short: "Pipelines", desc: "YAML, steps, groups: make, move, rename, delete", kind: "see-change", section: "Pipelines" },
-  { id: "runs", label: "Runs", short: "Runs", desc: "Runs and logs; Change starts, stops, re-runs, rolls back", kind: "see-change", section: "Pipelines" },
+  { id: "runs", label: "Runs", short: "Runs", desc: "Runs, logs and webhooks; Change starts, stops, re-runs, rolls back, adds webhooks", kind: "see-change", section: "Pipelines" },
   { id: "approvals", label: "Approval gates", short: "Approvals", desc: "Let a run waiting at a gate carry on", kind: "allow", section: "Pipelines" },
   { id: "variables", label: "Variables", short: "Variables", desc: "Names and plain values; secrets show as hidden", kind: "see-change", section: "Pipelines" },
   { id: "secrets", label: "Secret values", short: "Secrets", desc: "Read what a secret variable holds", kind: "allow", section: "Pipelines" },
@@ -153,6 +153,14 @@ export const ENDPOINTS: Endpoint[] = [
   E("DELETE", "/builds/:id", "runs", 2, "Delete one run"),
   E("DELETE", "/history/:pipeline", "runs", 2, "Delete one pipeline's runs"),
   E("DELETE", "/clear-builds", "runs", 2, "Delete every finished run"),
+  // Webhooks (2.3.0, f200): what a webhook hears is runs, so Runs it is. One a token makes is that token's, and goes when it is revoked.
+  E("GET", "/me/webhooks", "runs", 1, "The webhooks this token made: where run events are posted, each with its last delivery; and the events"),
+  E("GET", "/me/webhooks/:id/deliveries", "runs", 1, "A webhook's last 50 deliveries: event, run, answer, tries, next try"),
+  E("POST", "/me/webhooks", "runs", 2, "Post run events to an address, signed. Body {url, events: ['run.finished','run.waiting_approval','run.started'], pipelines?: [ids]} → {webhook, secret} (the secret is shown once; X-EZP-Signature is sha256= and the HMAC-SHA256 of the body with it). It is this token's: revoking the token deletes it"),
+  E("PATCH", "/me/webhooks/:id", "runs", 2, "Change a webhook. Body {url?, events?, pipelines? (null: every one you may see), enabled?, newSecret?: true} → {webhook, secret?}"),
+  E("DELETE", "/me/webhooks/:id", "runs", 2, "Delete a webhook"),
+  E("POST", "/me/webhooks/:id/test", "runs", 2, "Send a webhook a test now (event 'ping'), and what it answered"),
+  E("POST", "/me/webhooks/:id/deliveries/:delivery/redeliver", "runs", 2, "Send a delivery again now, with the same id and body"),
 
   // Approval gates
   E("POST", "/builds/:id/approve", "approvals", 2, "Approve a run waiting at a gate, so it carries on"),

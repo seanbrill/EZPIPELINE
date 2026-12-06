@@ -100,12 +100,12 @@ export class BuildService {
      * somewhere, and its result will simply never be collected. The message
      * says so, because "failed" on its own would be read as "nothing ran".
      */
-    public failOrphanedBuilds(): number {
+    public failOrphanedBuilds(): string[] {
         const db = this.db.getDb();
         const orphans = db
             .prepare("SELECT id, target, active_step, step_timings FROM builds WHERE status = 'running'")
             .all() as { id: string; target: string; active_step: string | null; step_timings: string | null }[];
-        if (orphans.length === 0) return 0;
+        if (orphans.length === 0) return [];
 
         const now = new Date().toISOString();
         const update = db.prepare(
@@ -127,7 +127,8 @@ export class BuildService {
                 );
             }
         })();
-        return orphans.length;
+        // Their ids, so webhooks can say these runs finished (services/webhooks.ts).
+        return orphans.map((o) => o.id);
     }
 
     /**

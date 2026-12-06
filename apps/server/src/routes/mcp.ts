@@ -36,6 +36,8 @@ import { runningVersion } from "../services/version.js";
 import { needsPerson } from "../services/safety.js";
 import type { Safety } from "../controllers/EZPipelineController.js";
 import { allows, AREAS, endpointFor, endpointsFor, PRESETS, type AreaId, type Grant } from "../services/tokenScopes.js";
+import { onRunEvent } from "../services/runEvents.js";
+import { DatabaseService } from "../services/Database.js";
 
 const router = Router();
 
@@ -77,6 +79,27 @@ async function findPipeline(call: Call, ref: string): Promise<Target> {
   throw new Error(`No pipeline "${ref}" that this token can see. list_pipelines shows them.`);
 }
 
+/** get_run's longest wait: under the minute many MCP clients give a call. */
+const WAIT_MAX = 50;
+
+/**
+ * Until this run's status is no longer `was`, or `ms` go by: true when it changed. The run's
+ * events are the ones webhooks and phone alerts hear (services/runEvents.ts). Who may see the
+ * run was checked before, through the API.
+ */
+function waitForRun(id: string, was: string, ms: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    let settled = false;
+    let off: () => void = () => {};
+    const done = (v: boolean) => { if (settled) return; settled = true; clearTimeout(timer); off(); resolve(v); };
+    const timer = setTimeout(() => done(false), ms);
+    off = onRunEvent((e) => { if (e.id === id && e.status !== was) done(true); });
+    // It may have changed between reading it and listening.
+    const now = (DatabaseService.getInstance().getDb().prepare("SELECT status FROM builds WHERE id = ?").get(id) as { status?: string } | undefined)?.status;
+    if (now && now !== was) done(true);
+  });
+}
+
 const runSummary = (r: Run) => ({
   run_id: r.id, pipeline: r.pipelineName, pipeline_id: r.pipelineId, number: r.buildNumber, status: r.status,
   started: r.startTime, ended: r.endTime ?? null, duration_ms: r.duration ?? null, triggered_by: r.triggeredBy ?? null,
@@ -86,7 +109,7 @@ const runSummary = (r: Run) => ({
 
 function buildServer(call: Call, grant: Grant): McpServer {
   const server = new McpServer({ name: "ezpipeline", version: runningVersion() }, {
-    instructions: "EZPipeline runs CI/CD pipelines described in YAML. Find pipelines with list_pipelines, see runs with list_runs, read why one failed with get_run and get_run_log, start one with run_pipeline; auto deploy with list_watches and set_watch. For anything else the API can do, api_reference lists the endpoints this token may call and api_request calls one. What you can do is what the API token you connected with was granted, and never more than its person may.",
+    instructions: "EZPipeline runs CI/CD pipelines described in YAML. Find pipelines with list_pipelines, see runs with list_runs, read why one failed with get_run and get_run_log, start one with run_pipeline and follow it with get_run's wait_seconds; auto deploy with list_watches and set_watch. A program with an address of its own can be told instead: a webhook (POST /me/webhooks through api_request) posts when a run starts, waits at a gate, or finishes. For anything else the API can do, api_reference lists the endpoints this token may call and api_request calls one. What you can do is what the API token you connected with was granted, and never more than its person may.",
   });
   // A tool the token cannot use is not listed: an agent should not plan around something it will be refused.
   const gate = (area: AreaId | null, need: 1 | 2, t: RegisteredTool) => { if (area && !allows(grant, area, need)) t.disable(); return t; };
@@ -163,16 +186,26 @@ function buildServer(call: Call, grant: Grant): McpServer {
   }));
 
   gate("runs", 1, server.registerTool("get_run", {
-    title: "Get a run", description: "One run: its steps with their status and time, why a failed step failed, and its commits.",
-    inputSchema: { run_id: z.string() },
+    title: "Get a run", description: "One run: its steps with their status and time, why a failed step failed, and its commits. To follow a run, pass wait_seconds: it answers as soon as the run starts waiting at a gate or finishes, or when the wait ends, so call it again until the status is success, failed or aborted, instead of asking every few seconds.",
+    inputSchema: {
+      run_id: z.string(),
+      wait_seconds: z.number().int().min(1).max(WAIT_MAX).optional().describe(`Wait up to this long (at most ${WAIT_MAX}) for the run's status to change before answering. Only while it is running or waiting at a gate.`),
+    },
     annotations: { readOnlyHint: true },
-  }, async ({ run_id }) => {
+  }, async ({ run_id, wait_seconds }) => {
     try {
-      const { history } = await call<{ history: Run[] }>("/builds/history");
-      const r = history.find((x) => x.id === run_id);
+      const find = async () => (await call<{ history: Run[] }>("/builds/history")).history.find((x) => x.id === run_id);
+      let r = await find();
       if (!r) throw new Error("No such run that this token can see.");
+      let changed: boolean | undefined;
+      if (wait_seconds && (r.status === "running" || r.status === "paused")) {
+        const was = r.status;
+        changed = await waitForRun(run_id, was, wait_seconds * 1000);
+        r = (await find()) ?? r;
+        changed = changed || r.status !== was;
+      }
       return text({
-        ...runSummary(r), error: r.error ?? null,
+        ...runSummary(r), ...(changed !== undefined ? { changed } : {}), error: r.error ?? null,
         steps: r.steps.filter((s) => s.type !== "action").map((s, i) => ({ n: i + 1, name: s.name, status: s.status, duration_ms: s.duration ?? null, ...(s.failure ? { failure: { exit_code: s.failure.exitCode ?? null, meaning: s.failure.meaning ?? null, last_lines: s.failure.lastLines?.slice(-10) ?? [] } } : {}) })),
         commits: r.commits ?? [],
       });
@@ -213,7 +246,7 @@ function buildServer(call: Call, grant: Grant): McpServer {
     try {
       const t = await findPipeline(call, pipeline);
       const r = await call<{ buildId: string }>("/run-pipeline", { body: { target: t.id, fromStep: from_step, confirmed } });
-      return text({ started: true, run_id: r.buildId, pipeline: t.appName, hint: "Follow it with get_run; read its log with get_run_log." });
+      return text({ started: true, run_id: r.buildId, pipeline: t.appName, hint: "Follow it with get_run and wait_seconds (it answers when the run waits at a gate or finishes); read its log with get_run_log." });
     } catch (e) { return fail(e); }
   }));
 

@@ -20,9 +20,11 @@ interface SwitchProps {
   disabled?: boolean;
   id?: string;
   className?: string;
+  /** Its name for a screen reader, when no label is shown beside it. */
+  ariaLabel?: string;
 }
 
-export function Switch({ checked, onChange, label, description, disabled, id, className }: SwitchProps) {
+export function Switch({ checked, onChange, label, description, disabled, id, className, ariaLabel }: SwitchProps) {
   const auto = useId();
   const sid = id ?? auto;
   const control = (
@@ -31,6 +33,7 @@ export function Switch({ checked, onChange, label, description, disabled, id, cl
       type="button"
       role="switch"
       aria-checked={checked}
+      aria-label={label ? undefined : ariaLabel}
       aria-describedby={description ? `${sid}-d` : undefined}
       disabled={disabled}
       onClick={() => onChange(!checked)}

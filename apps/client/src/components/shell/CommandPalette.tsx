@@ -86,7 +86,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
       ['Failed runs', '/?status=failed', <Activity />, 'runs errors'], ['Runs waiting for approval', '/?status=approval', <Activity />, 'runs approve gate'],
       ['Settings · Connect an agent', '/settings/tokens?connect=1', <Settings />, 'mcp claude cursor agent connect'], ['Settings · Profile picture', '/settings/account', <Settings />, 'avatar photo picture'],
       ['Settings · Account', '/settings/account', <Settings />, 'password codes mfa email profile'], ['Settings · Appearance', '/settings/appearance', <Settings />, 'theme dark light motion'],
-      ['Settings · Tokens & agents', '/settings/tokens', <Settings />, 'api token ci script mcp agent'], ['Settings · Plugins', '/settings/plugins', <Settings />, 'filefreak cli aws azure gcloud kubectl'],
+      ['Settings · Tokens & agents', '/settings/tokens', <Settings />, 'api token ci script mcp agent'], ['Settings · Webhooks', '/settings/webhooks', <Settings />, 'webhook callback notify post signed hmac'], ['Settings · Plugins', '/settings/plugins', <Settings />, 'filefreak cli aws azure gcloud kubectl'],
     ];
     if (isAdmin) pages.push(
       ['Settings · General', '/settings/general', <Shield />, 'instance name url mail setup'], ['Settings · Where it runs', '/settings/where-it-runs', <Shield />, 'move container docker podman cloud aws self-host deploy'],

@@ -37,12 +37,15 @@ scripts (Settings › Tokens & agents › New API token) choose their permission
 | Tool | Does |
 |---|---|
 | `list_pipelines`, `get_pipeline`, `list_groups` | Pipelines, a pipeline's YAML, groups |
-| `list_runs`, `get_run`, `get_run_log` | Runs, their steps, why one failed, its log |
+| `list_runs`, `get_run`, `get_run_log` | Runs, their steps, why one failed, its log. `get_run` with `wait_seconds` waits for the run to reach a gate or finish |
 | `run_pipeline`, `approve_run`, `abort_run` | Start, approve or stop a run |
 | `update_pipeline_yaml`, `list_env`, `set_env_var` | Change a pipeline and its variables |
 | `list_watches`, `set_watch`, `list_schedules`, `set_schedule` | Auto deploy and schedules: see them, turn them on or off |
 | `api_reference`, `api_request` | Everything else the API can do: the endpoints this agent may call, and a call to one |
 | `list_docs`, `read_doc` | This documentation, and the YAML reference |
+
+A program with an address of its own can be told when a run finishes instead
+of asking: see [Webhooks](/docs/webhooks).
 
 It only sees the tools its permissions allow. An agent can never do more than
 you can: each tool goes through the same checks as the web app, as you, and

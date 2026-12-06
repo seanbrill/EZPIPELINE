@@ -1,5 +1,5 @@
 /**
- * Settings (design sheet f21–f28, f145–f148; one page since f198). What is yours, then the
+ * Settings (design sheet f21–f28, f145–f148; one page since f198; Webhooks f200). What is yours, then the
  * Admin section: this instance, every pipeline, people, and the server. Admins see all of
  * Admin; someone who manages users sees People's first two, and anyone allowed the terminal
  * sees Terminal. Each thing is in one place only. One URL per section, so a link or the back
@@ -9,7 +9,7 @@
 import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react';
 import { Link, Navigate, useLocation, useParams } from 'react-router-dom';
 import {
-  Activity, ChevronLeft, Database, FileText, KeyRound, Palette, Plug, ScrollText, Settings2, ShieldCheck, Smartphone, SquareTerminal, Tag, UserCircle, Users, Variable, Waypoints,
+  Activity, ChevronLeft, Database, FileText, KeyRound, Palette, Plug, ScrollText, Settings2, ShieldCheck, Smartphone, SquareTerminal, Tag, UserCircle, Users, Variable, Waypoints, Webhook,
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../contexts/ThemeContext';
@@ -27,6 +27,7 @@ const Account = lazy(() => import('./Account'));
 const Appearance = lazy(() => import('./Appearance'));
 const Phone = lazy(() => import('./Phone'));
 const Tokens = lazy(() => import('./Tokens'));
+const Webhooks = lazy(() => import('./Webhooks'));
 const General = lazy(() => import('./General'));
 const WhereItRuns = lazy(() => import('./WhereItRuns'));
 const Data = lazy(() => import('./Data'));
@@ -39,7 +40,7 @@ const Health = lazy(() => import('./Health'));
 const Terminal = lazy(() => import('./Terminal'));
 
 const TITLES: Record<string, string> = {
-  account: 'Account', appearance: 'Appearance', phone: 'Your phone', tokens: 'Tokens & agents',
+  account: 'Account', appearance: 'Appearance', phone: 'Your phone', tokens: 'Tokens & agents', webhooks: 'Webhooks',
   general: 'General', 'where-it-runs': 'Where it runs', data: 'Data', plugins: 'Plugins',
   environment: 'Environment variables', resources: 'Resources', environments: 'Environments',
   users: 'Users & roles', permissions: 'Permissions', audit: 'Audit log',
@@ -103,6 +104,7 @@ export default function SettingsPage() {
     item('appearance', <Palette />, { value: theme[0].toUpperCase() + theme.slice(1) }),
     item('phone', <Smartphone />),
     item('tokens', <KeyRound />, { count: tokens || undefined, value: tokens ? String(tokens) : undefined }),
+    item('webhooks', <Webhook />),
     ...(isAdmin ? [] : [item('plugins', <Plug />)]),
   ] };
   const admin: NavGroup[] = [
@@ -143,6 +145,7 @@ function Section({ id, onPeople }: { id: string; onPeople: (n: number) => void }
     case 'appearance': return <Appearance />;
     case 'phone': return <Phone />;
     case 'tokens': return <Tokens />;
+    case 'webhooks': return <Webhooks />;
     case 'general': return <General />;
     case 'where-it-runs': return <WhereItRuns />;
     case 'data': return <Data />;

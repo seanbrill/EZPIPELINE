@@ -42,6 +42,7 @@ import pipelineAdminRouter from "./pipelineAdmin.js";
 import gitCredentialsRouter from "./gitCredentials.js";
 import setupRouter from "./setup.js";
 import meRouter from "./me.js";
+import webhooksRouter from "./webhooks.js";
 import bundleRouter from "./bundle.js";
 import desktopRouter from "./desktop.js";
 import phoneRouter from "./phone.js";
@@ -406,6 +407,7 @@ router.use(signinRouter);
 router.use(selfhostRouter);
 router.use(environmentsRouter);
 router.use(meRouter);
+router.use(webhooksRouter);
 router.use(mcpRouter); // POST /mcp: authenticates itself with a personal API token
 
 router.get("/setup-status", (req, res) => {

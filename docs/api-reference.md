@@ -386,6 +386,33 @@ answer is a 500, never an empty list.
 
 ---
 
+## Webhooks
+
+| Method | Path | What it does |
+|---|---|---|
+| GET | `/api/me/webhooks` | your webhooks, each with its last delivery, and the events |
+| POST | `/api/me/webhooks` | add one: `{url, events, pipelines?}` → `{webhook, secret}` |
+| PATCH | `/api/me/webhooks/:id` | change one: `{url?, events?, pipelines?, enabled?, newSecret?: true}` → `{webhook, secret?}` |
+| DELETE | `/api/me/webhooks/:id` | delete one |
+| GET | `/api/me/webhooks/:id/deliveries` | its last 50 deliveries |
+| POST | `/api/me/webhooks/:id/test` | send a `ping` now → `{delivery}` |
+| POST | `/api/me/webhooks/:id/deliveries/:delivery/redeliver` | send one again now → `{delivery}` |
+
+EZPipeline posts to a webhook when one of your runs starts (`run.started`),
+waits at a gate (`run.waiting_approval`), or finishes (`run.finished`),
+signed with the webhook's secret in `X-EZP-Signature: sha256=<hex HMAC-SHA256
+of the body>`. The secret is returned once, when the webhook is added or given
+a new one. A webhook hears only about pipelines its person may view, and only
+the ones in `pipelines` when that is given. A 2xx answer is delivered;
+anything else is tried again for an hour. The body, the headers and how to
+check a signature are in [Webhooks](webhooks.md).
+
+A signed-in person can call all of these. An API token needs **Runs: see** to
+list and **Runs: change** for the rest. A token reaches only the webhooks it
+added; they are that token's, and revoking the token deletes them.
+
+---
+
 ## Settings
 
 | Method | Path | Who |
@@ -528,6 +555,11 @@ for everything else `api_reference` (the endpoints this token may call) and
 `api_request` (call one). A tool the token may not use is not listed.
 `list_env` never returns a secret's value. File uploads (multipart) are not
 available through `api_request`.
+
+To follow a run, `get_run` takes `wait_seconds` (up to 50): it answers as soon
+as the run waits at a gate or finishes, or when the wait ends, with `changed`
+saying which. A program with an address of its own can be told instead, with a
+[webhook](webhooks.md).
 
 ---
 

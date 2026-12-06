@@ -41,12 +41,14 @@ import { migrateEnvironments } from "./migrations/019_environments.js";
 import { migrateTriggerVia } from "./migrations/020_trigger_via.js";
 import { migratePhones } from "./migrations/021_phones.js";
 import { migrateSignIn } from "./migrations/022_sign_in.js";
+import { migrateWebhooks } from "./migrations/023_webhooks.js";
 import { SchedulerService } from "./services/SchedulerService.js";
 import { BuildService } from "./services/BuildService.js";
 import { GitWatchService } from "./services/GitWatchService.js";
 import { pairPage } from "./routes/phone.js";
 import { phonePaired } from "./services/phone/store.js";
 import { alertUpdate, startRunAlerts } from "./services/phone/alerts.js";
+import { onRun as webhookRun, startWebhooks } from "./services/webhooks.js";
 import { PermissionsService } from "./services/PermissionsService.js";
 import { SettingsService } from "./services/SettingsService.js";
 import { runningVersion } from "./services/version.js";
@@ -118,6 +120,7 @@ try {
     migrateTriggerVia();
     migratePhones();
     migrateSignIn();
+    migrateWebhooks();
 } catch (e) {
     Logger.getInstance().warn(`Build triggered_by migration skipped or already applied: ${e}`);
 }
@@ -129,11 +132,12 @@ try {
 // does not merely look wrong - it silently stops every future automatic deploy
 // of that pipeline until somebody notices. Settling it first means they start
 // from the truth.
+let orphaned: string[] = [];
 try {
-    const orphaned = BuildService.getInstance().failOrphanedBuilds();
-    if (orphaned > 0) {
+    orphaned = BuildService.getInstance().failOrphanedBuilds();
+    if (orphaned.length > 0) {
         Logger.getInstance().warn(
-            `Marked ${orphaned} build(s) as failed: they were running when the server last stopped.`
+            `Marked ${orphaned.length} build(s) as failed: they were running when the server last stopped.`
         );
     }
 } catch (e) {
@@ -165,6 +169,25 @@ try {
     }
 } catch (e) {
     Logger.getInstance().warn(`Phone alerts not started: ${e}`);
+}
+
+// Webhooks (2.3.0, f200): the same run events, posted to the addresses people gave, signed.
+// A run the restart ended is finished too: its webhooks hear so, as they would have.
+try {
+    const perms = PermissionsService.getInstance();
+    startWebhooks({
+        pipeline: (id) => {
+            const t = EZPipelineController.instance?.targets.find((x) => x.id === id);
+            return t ? { name: t.appName || t.id, group: t.group || undefined, steps: (t.steps ?? []).map((st: { name: string; type?: string }) => ({ name: st.name, type: st.type })) } : null;
+        },
+        may: (userId, pipelineId) => perms.checkPermission(userId, pipelineId, "view"),
+    });
+    for (const id of orphaned) {
+        void webhookRun({ id, status: "failed", prior: "running" })
+            .catch((e) => Logger.getInstance().warn(`Webhooks for run ${id}: ${e}`));
+    }
+} catch (e) {
+    Logger.getInstance().warn(`Webhooks not started: ${e}`);
 }
 
 // Initialize scheduler

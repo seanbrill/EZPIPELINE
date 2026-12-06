@@ -1580,11 +1580,15 @@ export default class EZPipelineController extends EventEmitter {
           status: 'running'
         };
 
-        // Update DB
+        // Update DB. RUNNING, SAID OUTRIGHT: the percentage is the step it is on, so the last
+        // step's is 100, and left to infer (statusToWrite) that read as success while the last
+        // step had not run. The run page said Succeeded during a deploy, a phone got
+        // "succeeded" then "failed", and a webhook heard run.finished before the deploy did.
         this.buildService.updateBuild(build.id, {
           activeStep: build.activeStep,
           percentage: build.percentage,
-          stepTimings: build.stepTimings
+          stepTimings: build.stepTimings,
+          status: 'running'
         });
         // Update Metadata File
         fs.writeFileSync(metaFilePath, JSON.stringify(build, null, 2));
