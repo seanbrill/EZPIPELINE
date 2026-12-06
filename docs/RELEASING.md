@@ -15,8 +15,8 @@ installed apps both read that folder.
 | Where the self-host image goes on FileFreak's container registry, without a tag | `EZP_IMAGE` (`api.filefreak.io/ezpipeline/ezpipeline`) |
 | A key made for the EZPipeline organisation on FileFreak, allowed `containers:write` (a personal key reaches only its own account's images) | `FILEFREAK_IMAGE_KEY` |
 | The repository, which the pipeline clones and whose GitHub releases hold the Mac's installers. HTTPS reads a public repository with no key | `EZP_REPO_URL` (`https://github.com/seanbrill/EZPIPELINE.git`) |
-| On the Mac that builds: GitHub's CLI, signed in to an account that can make releases | `gh auth login` |
-| On the Mac that builds: the EZPipeline app, signed in to the server that holds the pipelines, with **Run pipelines on this Mac** on ([Where pipelines run](runners.md)) | Settings › Where it runs |
+| For `npm run release` on a Mac: GitHub's CLI, signed in to an account that can make releases | `gh auth login` |
+| To release from a Mac by the pipeline itself: the EZPipeline app on it, signed in to the server that holds the pipeline, with **Run pipelines on this Mac** on ([Where pipelines run](runners.md)), and Docker, the FileFreak CLI (`filefreak`) and Node 20 there | Settings › Where it runs |
 
 ## The version
 
@@ -27,16 +27,17 @@ names (`ezpipeline-<version>-<mac|win|linux>-<arch>.<ext>`) and the release fold
 
 ## Releasing
 
-Two halves. A Mac builds every installer, since only macOS makes the Mac app and anywhere
-else the Windows installer needs Wine. The pipeline holds the FileFreak keys and publishes.
-They meet at the GitHub release `v<version>`, so the Mac needs no FileFreak key.
+Only macOS makes the Mac app, and anywhere else the Windows installer needs Wine, so the
+installers are built on a Mac, in one of two ways:
 
-1. Raise the version, commit, and push.
-2. The push starts both pipelines, each with a git watch on `main`: the Mac's builds the
-   installers (`npm run release`, below), the server's waits for them and publishes them.
-
-Without the Mac's pipeline, step 2 is `npm run release` on a Mac, by hand
-(`scripts/release-mac.mjs`); the server's pipeline is the same either way.
+- **The pipeline on a Mac.** Set the release pipeline's **Pipeline settings › Where it runs**
+  to a Mac ([Where pipelines run](runners.md)). Raise the version, commit, and push: the push
+  starts it, and it tests, builds every installer there, and publishes them, the image and
+  the site.
+- **The pipeline on a server, and the Mac by hand.** Raise the version, commit, and push: the
+  push starts the pipeline, which waits for the installers. Then on a Mac: `npm run release`
+  (`scripts/release-mac.mjs`), which puts them on the GitHub release `v<version>`, where the
+  pipeline finds them. That way the Mac needs no FileFreak key.
 
 `npm run release` refuses a version FileFreak already has, uncommitted changes, and a commit
 that is not on GitHub, so the installers are the pushed commit. It builds every system
@@ -45,37 +46,22 @@ that is not on GitHub, so the installers are the pushed commit. It builds every 
 last. A GitHub release for a version that was never published is replaced. It needs
 GitHub's CLI signed in (`gh auth login`).
 
-## The Mac's pipeline
-
-`ci/ezpipeline/ezpipeline-release-mac.yaml`, *EZPipeline release (Mac)*, runs on the Mac:
-add it next to the release pipeline, in the same group (it needs that group's
-`EZP_REPO_URL`), and in its **Pipeline settings › Where it runs** choose the Mac. There it
-runs natively, as the person signed in: only macOS makes the Mac app, and `gh` is their
-sign-in. It needs no FileFreak key, and unsets them before anything from npm runs. It:
-
-1. checks it is on a Mac with git, Node 20 or newer, npm and `gh` signed in;
-2. clones the repository at the pushed commit (`EZP_COMMIT_SHA`, from the git watch);
-3. runs `npm run release`, unless that version is published already or its GitHub release
-   has its `SHA256SUMS.txt`: a push that is not a release builds nothing.
-
-The Mac must be on with the app open. While it is away, the run waits for it for an hour
-and says why; the server's pipeline waits for the installers as long as
-`EZP_INSTALLERS_WAIT` says. If either gave up, run it again.
-
 ## The pipeline
 
 `ci/ezpipeline/ezpipeline-release.yaml` is a pipeline for EZPipeline itself. Add it, set its
 variables on it or its group (`EZP_REPO_URL`, `EZP_RELEASE_FOLDER`, `FILEFREAK_KEY`,
 `FILEFREAK_SITE_KEY`, `EZP_SITE_NAME`, `EZP_IMAGE`, `FILEFREAK_IMAGE_KEY`), and install the
-FileFreak CLI plugin (Settings, Plugins). Its host can be Linux, in a container or not. It:
+FileFreak CLI plugin (Settings, Plugins), or on a Mac the FileFreak CLI itself. It runs on a
+server, in a container or not, or on a Mac. It:
 
 1. checks the programs, the variables, and that the site key can deploy;
 2. clones the repository and runs every package's tests;
-3. publishes the installers **only if** `v<version>` is not in the release folder yet: it
-   waits for the Mac's GitHub release (`scripts/fetch-installers.mjs`, up to
-   `EZP_INSTALLERS_WAIT` minutes, 60 if unset), checks each installer against the Mac's
-   `SHA256SUMS.txt`, uploads them with `FILEFREAK_KEY`, and reads them back the way the apps
-   will (`release-check.mjs --strict`). Any other run only checks the key can still write;
+3. publishes the installers **only if** `v<version>` is not in the release folder yet. On a
+   Mac it builds them (`apps/desktop/scripts/dist.mjs --all`, about 15 minutes); anywhere else
+   it waits for the Mac's GitHub release (`scripts/fetch-installers.mjs`, up to
+   `EZP_INSTALLERS_WAIT` minutes, 60 if unset) and checks each installer against the Mac's
+   `SHA256SUMS.txt`. Then it uploads them with `FILEFREAK_KEY` and reads them back the way the
+   apps will (`release-check.mjs --strict`). Any other run only checks the key can still write;
 4. publishes the container image the self-host wizard deploys, for x86 and Arm, as
    `$EZP_IMAGE:<version>` and `:latest`, unless that version is there already, then checks
    that a visitor with no key can pull it;

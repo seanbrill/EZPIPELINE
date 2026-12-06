@@ -1,10 +1,11 @@
 # EZPipeline, released by EZPipeline: check the code, publish a new version's installers to
 # the FileFreak release folder, build the public site from that folder, and deploy it.
 #
-# A version already in the release folder is left alone. The installers are built on a Mac
-# (`npm run release`), which puts them on the GitHub release v<version>: only macOS makes the
-# Mac app, and anywhere else the Windows installer needs Wine. This pipeline waits for them,
-# checks them, and uploads them with the key it holds (docs/RELEASING.md).
+# A version already in the release folder is left alone. The installers come from a Mac: only
+# macOS makes the Mac app, and anywhere else the Windows installer needs Wine. Set to run on a
+# Mac (Pipeline settings, Where it runs), this pipeline builds them itself. Anywhere else it
+# waits for the ones `npm run release` on a Mac puts on the GitHub release v<version>. Either
+# way it checks them and uploads them with the key it holds (docs/RELEASING.md).
 #
 # Variables live in EZPipeline, not here: docs/RELEASING.md lists them.
 
@@ -72,10 +73,11 @@ steps:
 
   - name: Publish the installers
     description: >
-      Only for a version the release folder does not have yet. Waits for the installers a Mac
-      built (`npm run release` puts them on the GitHub release v<version>), checks each against
-      the Mac's SHA256SUMS.txt, uploads them with FILEFREAK_KEY, then reads them back the way
-      the apps will. Any other run checks the key can still write, and goes on.
+      Only for a version the release folder does not have yet. Run on a Mac, builds every
+      system's installers here (about 15 minutes). Anywhere else, waits for the ones a Mac built
+      (`npm run release` puts them on the GitHub release v<version>) and checks each against the
+      Mac's SHA256SUMS.txt. Then uploads them with FILEFREAK_KEY and reads them back the way the
+      apps will. Any other run checks the key can still write, and goes on.
     shell: /bin/bash
     cwd: ./ezpipeline
     run: |
@@ -84,11 +86,18 @@ steps:
         node scripts/publish-release.mjs --check
         exit 0
       fi
-      # From the Mac, through GitHub, with no key in reach; only the upload holds the write key.
-      # EZP_INSTALLERS_WAIT: minutes to wait for the Mac (60), which builds for about 15.
-      installers="$PWD/../installers"
-      env -u FILEFREAK_KEY -u FILEFREAK_SITE_KEY -u FILEFREAK_IMAGE_KEY \
-        node scripts/fetch-installers.mjs --repo "$EZP_REPO_URL" --wait "${EZP_INSTALLERS_WAIT:-60}" "$installers"
+      if [ "$(uname -s)" = Darwin ]; then
+        # On a Mac, natively: built here from the packages the tests used, with no key in reach.
+        installers="$PWD/apps/desktop/dist"
+        env -u FILEFREAK_KEY -u FILEFREAK_SITE_KEY -u FILEFREAK_IMAGE_KEY NODE_ENV=production \
+          node apps/desktop/scripts/dist.mjs --all
+      else
+        # From a Mac, through GitHub, with no key in reach; only the upload holds the write key.
+        # EZP_INSTALLERS_WAIT: minutes to wait for the Mac (60), which builds for about 15.
+        installers="$PWD/../installers"
+        env -u FILEFREAK_KEY -u FILEFREAK_SITE_KEY -u FILEFREAK_IMAGE_KEY \
+          node scripts/fetch-installers.mjs --repo "$EZP_REPO_URL" --wait "${EZP_INSTALLERS_WAIT:-60}" "$installers"
+      fi
       env -u FILEFREAK_SITE_KEY -u FILEFREAK_IMAGE_KEY node scripts/publish-release.mjs "$installers"
       node scripts/release-check.mjs --strict "$installers"
 
