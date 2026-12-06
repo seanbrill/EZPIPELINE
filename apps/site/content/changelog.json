@@ -2,6 +2,16 @@
   "note": "What each version changed, newest first. The Download page shows it under each version. Add the new version here before releasing it (docs/RELEASING.md).",
   "entries": [
     {
+      "version": "2.3.0",
+      "date": "2026-12-06",
+      "notes": [
+        ["Webhooks.", "EZPipeline posts to an address of yours when a run starts, waits at a gate, or finishes, signed so the receiver knows it came from you, and tries again for an hour. Settings › Webhooks."],
+        ["An agent's own webhook.", "A token that may run pipelines can add one, and it goes when the token is revoked."],
+        ["Agents follow a run", "without asking again and again: get_run waits until the run reaches a gate or finishes."],
+        ["Fixed:", "a run no longer says Succeeded while its last step is still running."]
+      ]
+    },
+    {
       "version": "2.2.1",
       "date": "2026-12-05",
       "notes": [
