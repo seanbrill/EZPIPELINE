@@ -2,6 +2,13 @@
   "note": "What each version changed, newest first. The Download page shows it under each version. Add the new version here before releasing it (docs/RELEASING.md).",
   "entries": [
     {
+      "version": "2.4.1",
+      "date": "2026-12-06",
+      "notes": [
+        ["EZPipeline's release runs whole on a Mac:", "set to run on one, the release pipeline builds every installer itself, so a push is all a release needs."]
+      ]
+    },
+    {
       "version": "2.4.0",
       "date": "2026-12-06",
       "notes": [
