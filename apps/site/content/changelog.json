@@ -2,6 +2,14 @@
   "note": "What each version changed, newest first. The Download page shows it under each version. Add the new version here before releasing it (docs/RELEASING.md).",
   "entries": [
     {
+      "version": "2.4.4",
+      "date": "2026-12-07",
+      "notes": [
+        ["Filter runs by where they ran,", "on the Dashboard: this Mac, another computer, or the server."],
+        ["Take your profile picture with the camera,", "or the phone's own, then place it like an upload."]
+      ]
+    },
+    {
       "version": "2.4.3",
       "date": "2026-12-06",
       "notes": [
