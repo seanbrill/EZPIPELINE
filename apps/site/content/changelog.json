@@ -2,6 +2,14 @@
   "note": "What each version changed, newest first. The Download page shows it under each version. Add the new version here before releasing it (docs/RELEASING.md).",
   "entries": [
     {
+      "version": "2.4.2",
+      "date": "2026-12-06",
+      "notes": [
+        ["New versions show sooner:", "the app looks every 30 minutes, and when your computer wakes or you come back to it."],
+        ["Clear notifications,", "beside Mark all read. The runs stay in the Runs list."]
+      ]
+    },
+    {
       "version": "2.4.1",
       "date": "2026-12-06",
       "notes": [
