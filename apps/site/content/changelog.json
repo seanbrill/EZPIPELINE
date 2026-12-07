@@ -2,6 +2,14 @@
   "note": "What each version changed, newest first. The Download page shows it under each version. Add the new version here before releasing it (docs/RELEASING.md).",
   "entries": [
     {
+      "version": "2.4.3",
+      "date": "2026-12-06",
+      "notes": [
+        ["The assistant can be closed in a narrower window:", "its header no longer sits under the Mac title bar."],
+        ["A variable's description can be changed on its own,", "without its value. A secret stays as it was and is not revealed."]
+      ]
+    },
+    {
       "version": "2.4.2",
       "date": "2026-12-06",
       "notes": [
