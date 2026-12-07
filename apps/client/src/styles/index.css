@@ -335,6 +335,9 @@ body {
 html[data-desktop="mac"] body { padding-top: 38px; }
 html[data-desktop="mac"] .h-dvh { height: calc(100dvh - 38px); }
 html[data-desktop="mac"] .min-h-dvh { min-height: calc(100dvh - 38px); }
+/* A panel fixed to the window's edges starts below the title bar, which is drawn over it otherwise:
+   in a narrower window the assistant's header, and its close button, were under it. */
+html[data-desktop="mac"] .ezp-below-titlebar { top: 38px; }
 
 /* The assistant (R9, f165): the caret at the end of an answer being written,
    the three dots while it works, and the panel sliding in when it overlays. */

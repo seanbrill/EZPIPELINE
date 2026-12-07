@@ -384,8 +384,8 @@ export function AssistantPanel({ open, layout, onClose }: { open: boolean; layou
 
   const shell = cx('flex min-h-0 flex-col bg-bg-2',
     layout === 'dock' && 'h-full w-[460px] shrink-0 border-l border-line',
-    layout === 'overlay' && 'ezp-panel-in fixed inset-y-0 right-0 z-40 w-[460px] max-w-[calc(100vw-64px)] border-l border-line shadow-e3',
-    layout === 'sheet' && 'ezp-panel-in fixed inset-0 z-50 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]');
+    layout === 'overlay' && 'ezp-panel-in ezp-below-titlebar fixed inset-y-0 right-0 z-40 w-[460px] max-w-[calc(100vw-64px)] border-l border-line shadow-e3',
+    layout === 'sheet' && 'ezp-panel-in ezp-below-titlebar fixed inset-0 z-50 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]');
 
   return (
     <aside className={shell} aria-label="Assistant">
