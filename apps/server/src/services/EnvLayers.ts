@@ -145,6 +145,30 @@ export function writeEnv(file: string, key: string, value: string, secret: boole
   fs.writeFileSync(file, lines.join("\n") + "\n", { encoding: "utf-8", mode: 0o600 });
 }
 
+/**
+ * Change only a variable's description: its `# @description` line, and no other.
+ * The `KEY=` line and any `# @secret` mark stay byte for byte as written: a value
+ * sent back through writeEnv could change (encode() escapes what dotenv will not
+ * unescape), and a secret's value is never read here. "" or null removes the
+ * description. False when the file does not set the key.
+ */
+export function describeEnv(file: string, key: string, description: string | null): boolean {
+  if (!KEY_OK.test(key)) throw Object.assign(new Error("A name is letters, digits and _, and does not start with a digit."), { status: 400 });
+  if (!fs.existsSync(file)) return false;
+  const text = fs.readFileSync(file, "utf-8");
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const lines = text.split(/\r?\n/);
+  const at = lines.findIndex((l) => keyLine(l, key));
+  if (at < 0) return false;
+  const from = marksStart(lines, at);
+  const desc = cleanDescription(description);
+  const marks = lines.slice(from, at).filter((l) => !isDesc(l.trim()));
+  lines.splice(from, at - from, ...(desc ? [`${DESC} ${desc}`] : []), ...marks);
+  const out = lines.join(eol);
+  if (out !== text) fs.writeFileSync(file, out, "utf-8");
+  return true;
+}
+
 /** Remove a variable (every line that sets it) and the marks above it. */
 export function deleteEnv(file: string, key: string): boolean {
   if (!fs.existsSync(file)) return false;

@@ -368,6 +368,24 @@ than seeing what it is set to.
 `{"variables": [...]}`. Before the first variable is set there is no file,
 and both lists are empty. A file that cannot be read is a 500.
 
+### Variables, layer by layer
+
+`layer` is `global`, `group:<path>` or `pipeline:<id>`. Changing one needs
+`editEnv` on it, and a token needs **Variables: change**; a secret's value
+needs **Secrets** as well.
+
+| Method | Path | Does |
+|---|---|---|
+| GET | `/api/env?pipeline=<id>` or `?group=<path>` | Each layer's variables; secrets without their values |
+| PUT | `/api/env` | Set one. Body `{layer, key, value, secret?, description?}` |
+| PUT | `/api/env/description` | Change only its description. Body `{layer, key, description}` |
+| DELETE | `/api/env` | Delete one. Body `{layer, key}` |
+| POST | `/api/env/reveal` | A secret's value. Body `{layer, key}` |
+
+`PUT /api/env/description` leaves the variable's value and its secret mark
+exactly as written, and reads neither, so describing a secret reveals nothing.
+`""` or `null` removes the description. A key the layer does not set is a 404.
+
 ---
 
 ## Schedules
@@ -581,11 +599,12 @@ your per-pipeline permissions apply, and writes are audited under your name.
 An agent can do anything the API can, within that grant: tools for the common
 work (`whoami`, `list_pipelines`, `get_pipeline`, `list_groups`, `list_runs`,
 `get_run`, `get_run_log`, `run_pipeline`, `approve_run`, `abort_run`,
-`update_pipeline_yaml`, `list_env`, `set_env_var`, `list_watches`,
+`update_pipeline_yaml`, `list_env`, `set_env_var`, `describe_env_var`, `list_watches`,
 `set_watch`, `list_schedules`, `set_schedule`, `list_docs`, `read_doc`), and
 for everything else `api_reference` (the endpoints this token may call) and
 `api_request` (call one). A tool the token may not use is not listed.
-`list_env` never returns a secret's value. File uploads (multipart) are not
+`list_env` never returns a secret's value, and `describe_env_var` changes
+only a description, on a pipeline, a group or app-wide, without reading one. File uploads (multipart) are not
 available through `api_request`.
 
 To follow a run, `get_run` takes `wait_seconds` (up to 50): it answers as soon

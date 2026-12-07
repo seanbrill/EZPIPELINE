@@ -170,6 +170,7 @@ export const ENDPOINTS: Endpoint[] = [
   E("GET", "/global-env/keys", "variables", 1, "App-wide variable names"),
   E("GET", "/group-env/:group/keys", "variables", 1, "A group's variable names"),
   E("PUT", "/env", "variables", 2, "Set a variable. Body {layer:'global'|'group:<path>'|'pipeline:<id>', key, value, secret?, description?}"),
+  E("PUT", "/env/description", "variables", 2, "Change only a variable's description; its value and secret mark stay as written, unread. Body {layer, key, description ('' or null removes it)}"),
   E("DELETE", "/env", "variables", 2, "Delete a variable. Body {layer, key}"),
   E("POST", "/global-env/set", "variables", 2, "Set an app-wide variable. Body {key, value}"),
   E("DELETE", "/global-env/:key", "variables", 2, "Delete an app-wide variable"),

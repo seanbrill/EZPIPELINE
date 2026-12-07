@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { readEnv, writeEnv, deleteEnv, resourcePath, SECRET_KEY } from "../src/services/EnvLayers.js";
+import { readEnv, writeEnv, deleteEnv, describeEnv, resourcePath, SECRET_KEY } from "../src/services/EnvLayers.js";
 
 const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "ezp-env-")), ".env");
 
@@ -91,6 +91,41 @@ describe("writeEnv / deleteEnv", () => {
     const v = 'has "quotes", a # and\na newline';
     writeEnv(f, "X", v, false);
     assert.equal(readEnv(f)[0].value, v);
+  });
+});
+
+describe("describeEnv", () => {
+  // A value sent back through writeEnv could change (encode() escapes \ and ", which dotenv
+  // does not unescape), so a description alone must not touch the KEY= line at all.
+  test("a secret's line and mark stay byte for byte; only the description changes", () => {
+    const f = tmp();
+    const before = '# keep me\r\n# @secret\r\nWEIRD="a\\b \\"q\\""   \r\nAPI_TOKEN=xyz\r\n';
+    fs.writeFileSync(f, before);
+    assert.equal(describeEnv(f, "WEIRD", "What it is for"), true);
+    assert.equal(fs.readFileSync(f, "utf8"), '# keep me\r\n# @description What it is for\r\n# @secret\r\nWEIRD="a\\b \\"q\\""   \r\nAPI_TOKEN=xyz\r\n');
+    assert.equal(describeEnv(f, "WEIRD", "Changed,\nand one line"), true);
+    assert.equal(readEnv(f)[0].description, "Changed, and one line");
+    assert.equal(describeEnv(f, "WEIRD", ""), true);
+    assert.equal(fs.readFileSync(f, "utf8"), before, "removed, the file is as it was");
+    assert.equal(describeEnv(f, "API_TOKEN", null), true);
+    assert.equal(fs.readFileSync(f, "utf8"), before, "no description to remove: nothing written");
+  });
+
+  test("a key the file does not set is false, and so is no file", () => {
+    const f = tmp();
+    fs.writeFileSync(f, "A=1\n");
+    assert.equal(describeEnv(f, "B", "x"), false);
+    assert.equal(describeEnv(f, "A_LONGER", "x"), false);
+    assert.equal(describeEnv(path.join(path.dirname(f), "none.env"), "A", "x"), false);
+    assert.equal(fs.readFileSync(f, "utf8"), "A=1\n");
+    assert.throws(() => describeEnv(f, "1BAD", "x"), /letters, digits/);
+  });
+
+  test("an export line and a missing last newline are kept", () => {
+    const f = tmp();
+    fs.writeFileSync(f, "# @description old\nexport A=1");
+    assert.equal(describeEnv(f, "A", "new"), true);
+    assert.equal(fs.readFileSync(f, "utf8"), "# @description new\nexport A=1");
   });
 });
 

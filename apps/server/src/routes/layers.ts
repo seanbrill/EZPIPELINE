@@ -4,6 +4,7 @@
  *
  *   GET    /env?pipeline=ID | ?group=PATH | ?global=1
  *   PUT    /env            { layer, key, value, secret, description? }
+ *   PUT    /env/description { layer, key, description }  (the value untouched, unread)
  *   DELETE /env            { layer, key }
  *   POST   /env/reveal     { layer, key }        → { value }   (audited)
  *   GET    /resources?pipeline=ID | ?group=PATH | ?global=1
@@ -22,7 +23,7 @@ import { canOnPipeline } from "../services/access.js";
 import { authenticateToken } from "../middleware/auth.js";
 import { DATA_DIR, PIPELINES_DIR } from "../config/index.js";
 import {
-  deleteEnv, globalLayer, groupLayer, layersFor, listResources, pipelineLayer, readEnv, resourcePath, writeEnv, type Layer,
+  deleteEnv, describeEnv, globalLayer, groupLayer, layersFor, listResources, pipelineLayer, readEnv, resourcePath, writeEnv, type Layer,
 } from "../services/EnvLayers.js";
 import { DatabaseService } from "../services/Database.js";
 import { listCredentials } from "../services/gitCredentials.js";
@@ -200,11 +201,25 @@ router.get("/groups/summary", authenticateToken, (req, res) => {
 router.put("/env", authenticateToken, (req, res) => {
   try {
     const { layer, key, value, secret, description } = req.body ?? {};
-    if (typeof key !== "string" || typeof value !== "string") { res.status(400).json({ error: "key and value are required" }); return; }
+    if (typeof key !== "string" || typeof value !== "string") { res.status(400).json({ error: "key and value are required (to change only a description, PUT /env/description)" }); return; }
     if (description !== undefined && description !== null && typeof description !== "string") { res.status(400).json({ error: "description is text" }); return; }
     const l = layerFor(req, layer, "write", "env");
     // Absent keeps the description the variable has; "" removes it.
     writeEnv(l.envFile, key.trim(), value, !!secret, description);
+    res.json({ ok: true });
+  } catch (e) { fail(res, e); }
+});
+
+// Only a variable's description: its value and secret mark stay exactly as
+// written, and none is read, so this needs no right to see secrets. Its own
+// path, so the audit log says it was the description that changed.
+router.put("/env/description", authenticateToken, (req, res) => {
+  try {
+    const { layer, key, description } = req.body ?? {};
+    if (typeof key !== "string") { res.status(400).json({ error: "key is required" }); return; }
+    if (description !== null && typeof description !== "string") { res.status(400).json({ error: "description is text (\"\" or null removes it)" }); return; }
+    const l = layerFor(req, layer, "write", "env");
+    if (!describeEnv(l.envFile, key.trim(), description)) { res.status(404).json({ error: "No such variable." }); return; }
     res.json({ ok: true });
   } catch (e) { fail(res, e); }
 });

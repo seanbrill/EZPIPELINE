@@ -40,6 +40,7 @@ scripts (Settings › Tokens & agents › New API token) choose their permission
 | `list_runs`, `get_run`, `get_run_log` | Runs, their steps, why one failed, its log. `get_run` with `wait_seconds` waits for the run to reach a gate or finish |
 | `run_pipeline`, `approve_run`, `abort_run` | Start, approve or stop a run |
 | `update_pipeline_yaml`, `list_env`, `set_env_var` | Change a pipeline and its variables |
+| `describe_env_var` | Describe a variable on a pipeline, a group or app-wide, without its value |
 | `list_watches`, `set_watch`, `list_schedules`, `set_schedule` | Auto deploy and schedules: see them, turn them on or off |
 | `api_reference`, `api_request` | Everything else the API can do: the endpoints this agent may call, and a call to one |
 | `list_docs`, `read_doc` | This documentation, and the YAML reference |

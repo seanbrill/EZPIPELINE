@@ -312,6 +312,19 @@ function buildServer(call: Call, grant: Grant): McpServer {
     } catch (e) { return fail(e); }
   }));
 
+  gate("variables", 2, server.registerTool("describe_env_var", {
+    title: "Describe a variable", description: "Change only a variable's description, on a pipeline's own layer, a group's, or the app-wide one (global: true). Say which with exactly one of pipeline, group or global. Its value and secret mark stay exactly as written and are never read, so this works on secrets too. An empty description removes it.",
+    inputSchema: { pipeline: z.string().optional(), group: z.string().optional(), global: z.boolean().optional(), key: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), description: z.string() },
+    annotations: { idempotentHint: true },
+  }, async ({ pipeline, group, global, key, description }) => {
+    try {
+      if ([pipeline, group, global || undefined].filter((x) => x !== undefined).length !== 1) throw new Error("Say which layer: exactly one of pipeline, group or global: true.");
+      const layer = pipeline !== undefined ? `pipeline:${(await findPipeline(call, pipeline)).id}` : group !== undefined ? `group:${group}` : "global";
+      await call("/env/description", { method: "PUT", body: { layer, key, description } });
+      return text({ saved: true, key, description: description.trim() || null });
+    } catch (e) { return fail(e); }
+  }));
+
   gate(null, 1, server.registerTool("list_docs", {
     title: "List the documentation", description: "EZPipeline's documentation pages (the YAML schema, guides, configuration).",
     annotations: { readOnlyHint: true },
