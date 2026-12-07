@@ -157,6 +157,8 @@ interface Bridge {
   changeServer(): Promise<void>;
   showDataFolder(): Promise<void>;
   openExternal(url: string): Promise<void>;
+  /** 2.4.4 on: the system's camera switch for apps (System Settings › Privacy & Security › Camera). */
+  openCameraSettings?(): Promise<void>;
 }
 
 export const desktop: Bridge | undefined = (window as unknown as { ezpDesktop?: Bridge }).ezpDesktop;

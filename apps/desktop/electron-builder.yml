@@ -30,6 +30,9 @@ mac:
   icon: build/icon.png
   identity: "-"
   hardenedRuntime: false
+  # Asked once, the first time someone takes a profile picture (f204); never the microphone.
+  extendInfo:
+    NSCameraUsageDescription: EZPipeline uses the camera only when you take a profile picture.
 win:
   target:
     - { target: nsis, arch: [x64] }

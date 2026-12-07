@@ -67,6 +67,8 @@ contextBridge.exposeInMainWorld("ezpDesktop", {
   showDataFolder: () => ipcRenderer.invoke("ezp:show-data"),
   showLog: () => ipcRenderer.invoke("ezp:show-log"),
   openExternal: (url) => ipcRenderer.invoke("ezp:open-external", url),
+  /** The system's camera switch for apps (2.4.4, f204), when the camera was turned off for EZPipeline. */
+  openCameraSettings: () => ipcRenderer.invoke("ezp:camera-settings"),
 
   // Settings › Where it runs › Run pipelines on this Mac (2.4.0, f201), for the server the page is from.
   runner: {

@@ -27,6 +27,7 @@ import { createLan, renderTrust } from "./lan.mjs";
 import { createMover } from "./move.mjs";
 import { allowedBase, createLoop, thisComputer } from "./runner.mjs";
 import { createLocalServer, loginPath } from "./server.mjs";
+import { cameraSettingsUrl, createPermissions } from "./camera.mjs";
 import { createTouchId } from "./touchid.mjs";
 import { createTray } from "./tray.mjs";
 import { createUpdater } from "./update.mjs";
@@ -111,9 +112,10 @@ const updater = createUpdater({ app, net, BrowserWindow }, {
 });
 
 /** Requests from a page the app trusts: its own pages, or the EZPipeline the window shows. */
+/** A page of EZPipeline's own: this app's, or the server the window shows. */
+const trustedUrl = (u) => u.startsWith(UI_URL) || (!!origin && (u === origin || u.startsWith(`${origin}/`)));
 function trusted(e) {
-  const u = e.senderFrame?.url ?? "";
-  return u.startsWith(UI_URL) || (!!origin && (u === origin || u.startsWith(`${origin}/`)));
+  return trustedUrl(e.senderFrame?.url ?? "");
 }
 
 function makeWindow({ width = 1360, height = 860, about = false } = {}) {
@@ -747,6 +749,8 @@ ipcMain.handle("ezp:connections", async (e, what, arg) => {
 ipcMain.handle("ezp:show-data", (e) => (trusted(e) && server?.dataDir ? shell.openPath(server.dataDir) : null));
 ipcMain.handle("ezp:show-log", (e) => (trusted(e) && logFile ? shell.showItemInFolder(logFile) : null));
 ipcMain.handle("ezp:open-external", (e, url) => (trusted(e) && /^https:\/\//.test(String(url)) ? shell.openExternal(String(url)) : null));
+// The system's camera switch for apps, when the camera was turned off for EZPipeline (f204).
+ipcMain.handle("ezp:camera-settings", (e) => { const u = cameraSettingsUrl(process.platform); return trusted(e) && u ? shell.openExternal(u) : null; });
 
 // Touch ID (2.2.0, f191): see touchid.mjs. Only the page the server on this computer serves.
 const touchId = createTouchId({
@@ -847,8 +851,12 @@ app.whenReady().then(async () => {
   startLog();
   log(`EZPipeline ${VERSION} on ${process.platform}-${process.arch}, Electron ${process.versions.electron}, ${prod ? "prod" : "dev"}, started ${new Date().toString()}`);
   if (mac && !smoke) app.dock?.setIcon(nativeImage.createFromPath(join(here, "../build/icon.png")));
-  // Nothing EZPipeline does needs a camera, a microphone or a location.
-  session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(["clipboard-sanitized-write", "fullscreen", "notifications"].includes(permission)));
+  // No microphone or location; the camera only for a profile picture (camera.mjs).
+  session.defaultSession.setPermissionRequestHandler(createPermissions({
+    mac, trustedUrl,
+    cameraStatus: () => systemPreferences.getMediaAccessStatus("camera"),
+    askCamera: () => systemPreferences.askForMediaAccess("camera"),
+  }));
 
   tray = createTray({ app, Tray, Menu, nativeImage, Notification }, {
     icons: ICONS, where,
