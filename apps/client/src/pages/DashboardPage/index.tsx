@@ -4,11 +4,11 @@
  * things are going (waiting runs, the four numbers, each group's health), and
  * under it every run, newest first, grouped by day, with the search and
  * filters Runs had. Filters live in the URL (?q, ?status, ?group, ?trigger,
- * ?pipeline), so a filtered view can be linked; /runs?… lands here.
+ * ?where, ?pipeline), so a filtered view can be linked; /runs?… lands here.
  */
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Activity, Search, ShieldAlert, X } from 'lucide-react';
+import { Activity, Laptop, Package, Search, Server, ShieldAlert, X } from 'lucide-react';
 import { format, isToday, isYesterday } from 'date-fns';
 import { useLive } from '../../contexts/LiveContext';
 import { usePageChrome } from '../../components/shell/chrome';
@@ -28,6 +28,7 @@ import { Button, buttonClass } from '../../components/ui/Button';
 import { Banner, Card, EmptyState, ErrorState, Skeleton } from '../../components/ui/Feedback';
 import { cx } from '../../components/ui/cx';
 import { useIsPhone } from '../../hooks/useMediaQuery';
+import { THIS_COMPUTER, useRunners, useWhere } from '../../hooks/useRunners';
 import { GettingStarted } from '../../components/onboarding/GettingStarted';
 import type { BuildHistoryEntry } from '../../types/build';
 
@@ -92,6 +93,11 @@ export default function DashboardPage() {
   };
   const range = (RANGES.some((r) => r.id === params.get('range')) ? params.get('range') : 'all') as RangeId;
   const trigger = params.get('trigger') ?? '';
+  // Where a run ran (2.4.4, f203): 'server', or a computer's id. Only once some pipeline runs on
+  // a computer, like the place tags; until then every run is on the server.
+  const where = useWhere();
+  const runners = useRunners(where.show);
+  const place = where.show ? params.get('where') ?? '' : '';
   const pipeline = params.get('pipeline') ?? '';
   const [limit, setLimit] = useState(PAGE);
   const setParam = (k: string, v: string) => {
@@ -102,6 +108,30 @@ export default function DashboardPage() {
   };
 
   const all = useMemo(() => sortRuns(history), [history]);
+  // This computer first, then every other computer by name that has pipelines or runs, then
+  // those that were removed, by the name their runs keep: one option for each name, since a
+  // computer forgotten and turned on again is a new one under the same name. The server is
+  // the last option. An option's value is its computers' ids, joined with commas.
+  const places = useMemo(() => {
+    if (!where.show) return [];
+    const known = runners ? new Map(runners.runners.map((r) => [r.id, r])) : null;
+    const ran = new Map<string, string | null>();
+    for (const r of all) if (r.runner && !ran.has(r.runner.id)) ran.set(r.runner.id, r.runner.name ?? null);
+    const ids = new Set([...ran.keys(), ...(runners?.runners ?? []).filter((r) => r.pipelines.length).map((r) => r.id)]);
+    const out = new Map<string, { ids: string[]; here: boolean; gone: boolean; label: string }>();
+    for (const id of ids) {
+      const gone = !!known && !known.has(id);
+      const here = id === where.hereId;
+      const name = known?.get(id)?.name ?? ran.get(id) ?? 'A computer';
+      const label = here ? THIS_COMPUTER : gone ? `${name} (removed)` : name;
+      const key = gone ? `gone:${label}` : id;
+      const o = out.get(key);
+      if (o) o.ids.push(id); else out.set(key, { ids: [id], here, gone, label });
+    }
+    return [...out.values()].map((o) => ({ ...o, id: o.ids.join(',') }))
+      .sort((a, b) => Number(b.here) - Number(a.here) || Number(a.gone) - Number(b.gone) || a.label.localeCompare(b.label));
+  }, [all, runners, where.show, where.hereId]);
+  const placeIds = useMemo(() => new Set(place && place !== 'server' ? place.split(',') : []), [place]);
   const counts = useMemo(() => ({
     running: all.filter((r) => r.status === 'running').length,
     approval: all.filter((r) => r.status === 'paused').length,
@@ -138,13 +168,15 @@ export default function DashboardPage() {
       if (pickedSet && !pickedSet.has((r.group ?? '').split('/').filter(Boolean).join('/'))) return false;
       if (pipeline && r.pipelineId !== pipeline) return false;
       if (trigger && triggerOf(r.triggeredBy, r.triggerVia).kind !== trigger) return false;
+      // By where the run ran, not where its pipeline runs now.
+      if (place === 'server' ? !!r.runner : place && !(r.runner && placeIds.has(r.runner.id))) return false;
       if (term) {
         const hay = [r.pipelineName, String(r.buildNumber), r.commitSha ?? '', ...(r.commits ?? []).flatMap((c) => [c.sha, c.subject, c.author])].join(' ').toLowerCase();
         if (!hay.includes(term)) return false;
       }
       return true;
     });
-  }, [all, q, status, pickedSet, trigger, pipeline, range, now]);
+  }, [all, q, status, pickedSet, trigger, place, placeIds, pipeline, range, now]);
 
   const shown = filtered.slice(0, limit);
   const opened = useOpenBlocks('runs');
@@ -235,6 +267,15 @@ export default function DashboardPage() {
             <option value="">Any trigger</option>
             {TRIGGERS.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
           </Select>
+          {where.show && (
+            <Select aria-label="Where it ran" value={place} onChange={(e) => setParam('where', e.target.value)} className="w-auto"
+              leading={!place ? undefined : place !== 'server' ? <Laptop /> : where.serverLabel === 'Container' ? <Package /> : <Server />}>
+              <option value="">Anywhere</option>
+              {places.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+              {place && place !== 'server' && !places.some((p) => p.id === place) && <option value={place}>A computer no longer listed</option>}
+              <option value="server">{where.serverLabel}</option>
+            </Select>
+          )}
           {shown.length > 0 && <ExpandAll allOpen={allOpen} onAll={(o) => opened.setAll(shown.map((r) => r.id), o)} />}
         </div>
         {onlyPipeline && (
