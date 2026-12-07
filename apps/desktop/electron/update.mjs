@@ -31,7 +31,10 @@ import { pipeline } from "node:stream/promises";
 import { DOWNLOADS, FILES, RELEASES, SITE } from "./release.mjs";
 
 export { FILES, RELEASES };
-const HOURS6 = 6 * 60 * 60 * 1000;
+/** On its own it looks every 30 minutes, so a new version shows within the half hour. */
+export const EVERY = 30 * 60 * 1000;
+/** And when the computer wakes or the window comes to the front, if it last looked this long ago. */
+export const AGAIN = 10 * 60 * 1000;
 const NOTES_MAX = 64 * 1024;
 
 const parse = (v) => {
@@ -189,11 +192,12 @@ export function untranslocated(bundle, mounts) {
  * notes is the release's NOTES.md (scripts/release-notes.mjs), for the card and What's new.
  * "updated" is the first start of a new version: the card says so once, with its notes.
  * Dismissing an offer hides it until a newer version (prefs.skipped); Check for Updates
- * in the menu still shows it.
+ * in the menu still shows it. It looks on its own every 30 minutes, and when the computer
+ * wakes or the window comes to the front (nudge), quietly: see check().
  *
  * platform and arch are this computer's; a test names them, so it means the same on any host.
  */
-export function createUpdater({ app, net, BrowserWindow }, { version, onChange, quit, busy = () => 0, feed = process.env.EZP_UPDATE_URL, platform = process.platform, arch = process.arch }) {
+export function createUpdater({ app, net, BrowserWindow }, { version, onChange, quit, busy = () => 0, feed = process.env.EZP_UPDATE_URL, platform = process.platform, arch = process.arch, now = Date.now }) {
   const dir = join(app.getPath("userData"), "update");
   const prefsFile = join(app.getPath("userData"), "updates.json");
   const current = version ?? app.getVersion();
@@ -205,6 +209,7 @@ export function createUpdater({ app, net, BrowserWindow }, { version, onChange, 
   let afterRuns = null;    // the timer waiting for runs to finish before a restart
   let timer = null;
   let looking = false;     // a check is under way (the "updated" note stays up while it looks)
+  let lastLook = 0;        // when it last looked, asked or not
 
   const set = (patch) => { state = { current, ...patch }; onChange?.(state); };
   const prefs = () => { try { return JSON.parse(readFileSync(prefsFile, "utf8")); } catch { return {}; } };
@@ -327,18 +332,23 @@ export function createUpdater({ app, net, BrowserWindow }, { version, onChange, 
   }
 
   /**
-   * Looks for a newer version. Returns the state it ends in. On its own (every 6 hours) it
-   * stays quiet about a version the person dismissed; asked (manual), it shows it again.
+   * Looks for a newer version. Returns the state it ends in. Asked (manual, Check for Updates),
+   * it says it is checking, says so if it could not, and shows a dismissed version again. On
+   * its own it is quiet: what the card shows stays while it looks, a look that fails (asleep,
+   * offline, the website down) changes nothing and the next one tries again, and a version the
+   * person dismissed stays hidden. The "updated" note stays up while it looks, either way.
    */
   async function check({ manual = false } = {}) {
     if (looking || ["downloading", "ready"].includes(state.phase)) return state;
     const note = state.phase === "updated" ? state : null;
+    const loud = manual && !note;
     looking = true;
-    if (!note) set({ phase: "checking" });
+    lastLook = now();
+    if (loud) set({ phase: "checking" });
     try {
       found = await find();
     } catch (e) {
-      if (!note) set({ phase: "failed", message: `EZPipeline could not check for updates. ${e?.message ?? e}`, page: DOWNLOADS });
+      if (loud) set({ phase: "failed", message: `EZPipeline could not check for updates. ${e?.message ?? e}`, page: DOWNLOADS });
       return state;
     } finally { looking = false; }
     if (!found || (!manual && prefs().skipped === found.version)) {
@@ -413,7 +423,7 @@ export function createUpdater({ app, net, BrowserWindow }, { version, onChange, 
     keep({ auto: on });
     clearInterval(timer);
     // unref: Electron keeps the app up; plain Node (the tests) may end.
-    if (on) (timer = setInterval(() => void check(), HOURS6)).unref?.();
+    if (on) (timer = setInterval(() => void check(), EVERY)).unref?.();
   }
 
   return {
@@ -431,7 +441,12 @@ export function createUpdater({ app, net, BrowserWindow }, { version, onChange, 
       if (["available", "failed", "manual", "current", "updated"].includes(state.phase)) set({ phase: "idle" });
     },
     setAuto,
-    /** After the window opens: tidy what an earlier update left, then check now and every 6 hours. */
+    /** The computer woke, or the window came to the front: look, if it last looked a while ago. */
+    nudge() {
+      if (prefs().auto === false || !app.isPackaged || now() - lastLook < AGAIN) return;
+      void check();
+    },
+    /** After the window opens: tidy what an earlier update left, then check now and every 30 minutes. */
     start() {
       if (app.isPackaged) welcome();
       rm(dir, { recursive: true, force: true }).catch(() => {});

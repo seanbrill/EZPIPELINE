@@ -16,7 +16,7 @@
 //   Connect to a server  the window shows an EZPipeline that runs elsewhere. The app is a
 //                      window onto it; quitting stops nothing there.
 
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, Notification, powerSaveBlocker, safeStorage, session, shell, systemPreferences, Tray } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, Notification, powerMonitor, powerSaveBlocker, safeStorage, session, shell, systemPreferences, Tray } from "electron";
 import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -907,6 +907,10 @@ app.whenReady().then(async () => {
       await win.loadURL(origin);
     }
     updater.start();
+    // A new version shows soon after it is out: on waking (once the network is back) and on
+    // coming to the front, as well as every 30 minutes (update.mjs).
+    powerMonitor.on("resume", () => setTimeout(() => updater.nudge(), 30_000).unref?.());
+    app.on("browser-window-focus", () => updater.nudge());
     for (const key of Object.keys(runnerConfig())) if (key !== "local") startRunner(key);
   } catch (e) {
     await failed(e);

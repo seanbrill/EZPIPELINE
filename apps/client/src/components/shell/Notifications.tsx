@@ -2,6 +2,7 @@
  * The notification centre (design sheet f70): what happened to runs this
  * person can see, from the same history the rest of the app reads. Approvals
  * waiting stay at the top and never count as read until someone acts.
+ * Clear (f202) empties this person's list; the runs stay in the Runs list.
  */
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -23,9 +24,15 @@ const KIND = {
 } as const;
 
 function NoticeList({ onPick }: { onPick: () => void }) {
-  const { notices, seenAt } = useLive();
+  const { notices, seenAt, clearedAt } = useLive();
   const ordered = [...notices.filter((n) => n.kind === 'approval'), ...notices.filter((n) => n.kind !== 'approval')];
-  if (!ordered.length) return <p className="px-4 py-10 text-center text-[13.5px] text-fg-3">Nothing in the last 7 days. Failures, approvals and finished runs show up here.</p>;
+  if (!ordered.length) {
+    return (
+      <p className="px-4 py-10 text-center text-[13.5px] text-fg-3">
+        {clearedAt ? 'All clear. New failures, approvals and finished runs show up here.' : 'Nothing in the last 7 days. Failures, approvals and finished runs show up here.'}
+      </p>
+    );
+  }
   return (
     <ul className="flex flex-col">
       {ordered.map((n: Notice) => {
@@ -53,7 +60,9 @@ function NoticeList({ onPick }: { onPick: () => void }) {
 }
 
 export function NotificationBell() {
-  const { unread, markAllRead } = useLive();
+  const { unread, markAllRead, clearAll, notices } = useLive();
+  // Something an approval does not keep: a notice Clear would take away.
+  const clearable = notices.some((n) => n.kind !== 'approval');
   const phone = useIsPhone();
   const [open, setOpen] = useState(false);
   const [rect, setRect] = useState<DOMRect | null>(null);
@@ -80,7 +89,10 @@ export function NotificationBell() {
       </button>
       {phone ? (
         <Modal open={open} onClose={() => setOpen(false)} title="Notifications" size="sm"
-          footer={<Button variant="ghost" onClick={() => { markAllRead(); setOpen(false); }}>Mark all read</Button>}>
+          footer={<>
+            <Button variant="ghost" disabled={!clearable} onClick={clearAll}>Clear</Button>
+            <Button variant="ghost" onClick={() => { markAllRead(); setOpen(false); }}>Mark all read</Button>
+          </>}>
           <div className="-mx-3"><NoticeList onPick={() => setOpen(false)} /></div>
         </Modal>
       ) : open && rect && createPortal(
@@ -88,7 +100,11 @@ export function NotificationBell() {
           className="menu-enter fixed z-[150] flex max-h-[70vh] w-[380px] flex-col rounded-card border border-line-2 bg-surface-2 shadow-e2">
           <div className="flex items-center justify-between border-b border-line px-4 py-3">
             <span className="text-[14px] font-semibold">Notifications</span>
-            <button type="button" className="text-[12.5px] text-fg-2 hover:text-fg" onClick={markAllRead}>Mark all read</button>
+            <span className="flex items-center gap-2.5">
+              <button type="button" className="text-[12.5px] text-fg-2 hover:text-fg" onClick={markAllRead}>Mark all read</button>
+              <span aria-hidden="true" className="h-3 w-px bg-line-2" />
+              <button type="button" disabled={!clearable} title="Empty the list. The runs stay in the Runs list." className="text-[12.5px] text-fg-2 hover:text-fg disabled:pointer-events-none disabled:opacity-40" onClick={clearAll}>Clear</button>
+            </span>
           </div>
           <div className="min-h-0 overflow-y-auto p-1.5"><NoticeList onPick={() => setOpen(false)} /></div>
         </div>,

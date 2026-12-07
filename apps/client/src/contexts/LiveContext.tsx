@@ -49,6 +49,10 @@ interface LiveState {
   unread: number;
   seenAt: string | null;
   markAllRead: () => void;
+  /** Empties this person's list and marks it read (f202). Runs are untouched; an approval still waiting stays. */
+  clearAll: () => void;
+  /** When the list was last cleared: an empty list says so. */
+  clearedAt: string | null;
 }
 
 const LiveContext = createContext<LiveState | null>(null);
@@ -76,6 +80,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   const [connection, setConnection] = useState<Connection>('connecting');
   const [resolved, setResolved] = useState<Record<string, Commit>>({});
   const [seenAt, setSeenAt] = useState<string | null>(null);
+  const [clearedAt, setClearedAt] = useState<string | null>(null);
   const lineSubs = useRef(new Set<(l: LogLine) => void>());
   const eventSubs = useRef(new Set<(e: StreamEvent) => void>());
 
@@ -109,7 +114,11 @@ export function LiveProvider({ children }: { children: ReactNode }) {
     if (!isAuthenticated) return;
     void refresh();
     api<{ state: Record<string, unknown> }>('/me/state')
-      .then((r) => setSeenAt(typeof r.state['notifications.seenAt'] === 'string' ? (r.state['notifications.seenAt'] as string) : null))
+      .then((r) => {
+        const at = (k: string) => (typeof r.state[k] === 'string' ? (r.state[k] as string) : null);
+        setSeenAt(at('notifications.seenAt'));
+        setClearedAt(at('notifications.clearedAt'));
+      })
       .catch(() => {});
   }, [isAuthenticated, refresh]);
 
@@ -197,7 +206,10 @@ export function LiveProvider({ children }: { children: ReactNode }) {
     return () => { eventSubs.current.delete(fn); };
   }, []);
 
-  const notices = useMemo(() => noticesFrom(history), [history]);
+  const notices = useMemo(
+    () => noticesFrom(history).filter((n) => n.kind === 'approval' || !clearedAt || Date.parse(n.at) > Date.parse(clearedAt)),
+    [history, clearedAt],
+  );
   const unread = useMemo(
     () => notices.filter((n) => n.kind === 'approval' || !seenAt || Date.parse(n.at) > Date.parse(seenAt)).length,
     [notices, seenAt],
@@ -207,10 +219,17 @@ export function LiveProvider({ children }: { children: ReactNode }) {
     setSeenAt(now);
     void api('/me/state/notifications.seenAt', { method: 'PUT', body: { value: now } }).catch(() => {});
   }, []);
+  const clearAll = useCallback(() => {
+    const now = new Date().toISOString();
+    setSeenAt(now);
+    setClearedAt(now);
+    void api('/me/state/notifications.seenAt', { method: 'PUT', body: { value: now } }).catch(() => {});
+    void api('/me/state/notifications.clearedAt', { method: 'PUT', body: { value: now } }).catch(() => {});
+  }, []);
 
   const value = useMemo<LiveState>(
-    () => ({ pipelines, history, loaded, error, connection, refresh, onLine, onEvent, resolved, notices, unread, seenAt, markAllRead }),
-    [pipelines, history, loaded, error, connection, refresh, onLine, onEvent, resolved, notices, unread, seenAt, markAllRead],
+    () => ({ pipelines, history, loaded, error, connection, refresh, onLine, onEvent, resolved, notices, unread, seenAt, markAllRead, clearAll, clearedAt }),
+    [pipelines, history, loaded, error, connection, refresh, onLine, onEvent, resolved, notices, unread, seenAt, markAllRead, clearAll, clearedAt],
   );
   return <LiveContext.Provider value={value}>{children}</LiveContext.Provider>;
 }

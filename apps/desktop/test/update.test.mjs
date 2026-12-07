@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkable, createUpdater, fileFor, FILES, newer, notesOf, offered, pickUpdate, RELEASES, releaseIn, untranslocated } from "../electron/update.mjs";
+import { AGAIN, checkable, createUpdater, EVERY, fileFor, FILES, newer, notesOf, offered, pickUpdate, RELEASES, releaseIn, untranslocated } from "../electron/update.mjs";
 import { notesFrom } from "../../../scripts/release-notes.mjs";
 
 const sha = "a".repeat(64);
@@ -98,14 +98,14 @@ test("a version's notes and file sizes come from its folder; a release without N
 });
 
 // The updater with a fake Electron: its own userData, a version, and FileFreak's answers.
-function updater({ version = "2.1.0", prefs, fetch = folder().fetch } = {}) {
+function updater({ version = "2.1.0", prefs, fetch = folder().fetch, now } = {}) {
   const data = mkdtempSync(join(tmpdir(), "ezp-update-"));
   if (prefs) writeFileSync(join(data, "updates.json"), JSON.stringify(prefs));
   const states = [];
   const app = { getPath: (k) => (k === "exe" ? join(data, "EZPipeline") : data), getVersion: () => version, isPackaged: true, relaunch() {} };
   // A Mac on Arm wherever the test runs: the folder below has that file only. The release
   // pipeline runs these tests on Linux too, where an updater left to its host found no file.
-  const u = createUpdater({ app, net: { fetch }, BrowserWindow: { getAllWindows: () => [] } }, { version, feed: "", onChange: (s) => states.push(s), quit() {}, platform: "darwin", arch: "arm64" });
+  const u = createUpdater({ app, net: { fetch }, BrowserWindow: { getAllWindows: () => [] } }, { version, feed: "", onChange: (s) => states.push(s), quit() {}, platform: "darwin", arch: "arm64", now });
   return { u, states, prefs: () => JSON.parse(readFileSync(join(data, "updates.json"), "utf8")) };
 }
 const settle = () => new Promise((r) => setTimeout(r, 20));
@@ -158,4 +158,54 @@ test("the updated note stays up while it looks for a newer version", async () =>
   const s = await t.u.check();
   assert.equal(s.phase, "updated");
   assert.ok(!t.states.some((x) => x.phase === "checking"));
+});
+
+test("on its own it looks quietly: the card stays while it looks, and a look that fails changes nothing", async () => {
+  const f = folder();
+  let down = false;
+  const fetch = (url) => (down ? Promise.reject(new Error("offline")) : f.fetch(url));
+  const t = updater({ version: "2.0.5", prefs: { auto: false, lastVersion: "2.0.5" }, fetch });
+  assert.equal((await t.u.check()).phase, "manual");
+  const seen = t.states.length;
+
+  // Asleep or offline: the offer stays up, with no "checking" in between and no failure.
+  down = true;
+  const s = await t.u.check();
+  assert.equal(s.phase, "manual");
+  assert.equal(s.version, "2.1.0");
+  assert.deepEqual(t.states.slice(seen).map((x) => x.phase), []);
+
+  // Asked, it says what it is doing and what went wrong.
+  assert.equal((await t.u.check({ manual: true })).phase, "failed");
+  assert.deepEqual(t.states.slice(seen).map((x) => x.phase), ["checking", "failed"]);
+
+  // The next look that works puts the offer back, so the red dot does not stay.
+  down = false;
+  assert.equal((await t.u.check()).phase, "manual");
+});
+
+test("waking or coming to the front looks only when it last looked a while ago, and only with updates on", async () => {
+  let clock = 1_800_000_000_000;
+  const f = folder();
+  const t = updater({ version: "2.0.5", prefs: { lastVersion: "2.0.5" }, fetch: f.fetch, now: () => clock });
+  await t.u.check();
+  const asked = f.asked.length;
+  clock += AGAIN - 1000;
+  t.u.nudge();
+  await settle();
+  assert.equal(f.asked.length, asked, "looked a moment ago: no new look");
+  clock += 2000;
+  t.u.nudge();
+  await settle();
+  assert.ok(f.asked.length > asked, "a while since the last look: it looks");
+
+  const off = folder();
+  const u = updater({ version: "2.0.5", prefs: { auto: false, lastVersion: "2.0.5" }, fetch: off.fetch, now: () => clock });
+  u.u.nudge();
+  await settle();
+  assert.equal(off.asked.length, 0, "updates turned off: it never looks by itself");
+});
+
+test("it looks on its own every 30 minutes", () => {
+  assert.equal(EVERY, 30 * 60 * 1000);
 });

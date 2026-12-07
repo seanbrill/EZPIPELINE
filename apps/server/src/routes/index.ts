@@ -1981,7 +1981,7 @@ router.get("/pipelines/:targetName/pending-commits", authenticateToken, requireP
 
 // ── Per-user UI state ───────────────────────────────────────────────────────
 // A short allowlist of keys, each a small JSON value. Not a general store.
-const USER_STATE_KEYS = new Set(["notifications.seenAt", "sidebar.collapsed", "runs.filter", "checklist.hidden", "tour.done", "starred"]);
+const USER_STATE_KEYS = new Set(["notifications.seenAt", "notifications.clearedAt", "sidebar.collapsed", "runs.filter", "checklist.hidden", "tour.done", "starred"]);
 
 router.get("/me/state", authenticateToken, (req, res) => {
     const rows = DatabaseService.getInstance().getDb()
