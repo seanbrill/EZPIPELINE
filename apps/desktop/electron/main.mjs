@@ -28,6 +28,7 @@ import { createMover } from "./move.mjs";
 import { allowedBase, createLoop, thisComputer } from "./runner.mjs";
 import { createLocalServer, loginPath } from "./server.mjs";
 import { cameraSettingsUrl, createPermissions } from "./camera.mjs";
+import { nextZoom, zoomKey } from "./zoom.mjs";
 import { createTouchId } from "./touchid.mjs";
 import { createTray } from "./tray.mjs";
 import { createUpdater } from "./update.mjs";
@@ -140,6 +141,13 @@ function makeWindow({ width = 1360, height = 860, about = false } = {}) {
     if (url.startsWith(UI_URL) || (origin && (url === origin || url.startsWith(`${origin}/`)))) return;
     e.preventDefault();
     if (/^https?:/.test(url)) void shell.openExternal(url);
+  });
+  // Ctrl+= zooms in on Windows and Linux as in a browser; the menu's Zoom In wants Ctrl+Shift+= there (zoom.mjs).
+  if (!mac) w.webContents.on("before-input-event", (e, input) => {
+    const key = zoomKey(input);
+    if (key === null) return;
+    e.preventDefault();
+    w.webContents.setZoomLevel(nextZoom(w.webContents.getZoomLevel(), key));
   });
   w.once("ready-to-show", () => { if (!smoke) w.show(); });
   w.webContents.on("did-fail-load", (_e, code, desc, url) => log(`did-fail-load ${code} ${desc} ${url}`));
@@ -824,7 +832,7 @@ function appMenu() {
     ] },
     { role: "editMenu" },
     connections,
-    { label: "View", submenu: [{ role: "reload" }, ...(prod ? [] : [{ role: "toggleDevTools" }]), sep, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, sep, { role: "togglefullscreen" }] },
+    { label: "View", submenu: [{ role: "reload" }, ...(prod ? [] : [{ role: "toggleDevTools" }]), sep, { role: "resetZoom" }, mac ? { role: "zoomIn" } : { role: "zoomIn", accelerator: "Ctrl+=" }, { role: "zoomOut" }, sep, { role: "togglefullscreen" }] },
     { role: "windowMenu" },
     { role: "help", submenu: [
       { label: "Documentation", click: go("/docs") },
