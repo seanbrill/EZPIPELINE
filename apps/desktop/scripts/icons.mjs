@@ -6,6 +6,7 @@
 //
 // Idle and stopped are template images on a Mac (black, which macOS tints to the menu bar);
 // running, waiting and failed carry colour, so they stand out where they should.
+//   electron/icons/tray-color-*.png  Windows and Linux (f207): the green mark, 16px, @1.5x, @2x
 
 import { writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -44,8 +45,30 @@ for (const [name, svg] of Object.entries(states)) {
   writeFileSync(join(app, `electron/icons/tray-${name}.png`), png(svg, 22));
   writeFileSync(join(app, `electron/icons/tray-${name}@2x.png`), png(svg, 44));
 }
+// Windows and Linux (f207): the tray draws an icon as it is, so the Mac's black template image
+// was black on a dark taskbar. There, the tray is the green mark, with the state on it: a light
+// bar along its foot fills while a run goes; an amber dot waits for a person; a rose dot, a
+// failure; greyed, stopped. 16px, and @1.5x and @2x for scaled displays.
+const EZ = `<path d="M12.5 9.5H6.5V22.5H12.5M6.5 16H20.5M16 9.5H25L16 22.5H23" fill="none" stroke="INK" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;
+function colorTray({ stopped = false, dot = null, frac = null } = {}) {
+  const bar = frac == null ? "" : `<rect x="6" y="26" width="20" height="3" rx="1.5" fill="#022c22" fill-opacity="0.55"/><rect x="6" y="26" width="${(20 * frac).toFixed(2)}" height="3" rx="1.5" fill="#e0f2fe"/>`;
+  const dotEl = dot ? `<circle cx="25.5" cy="6.5" r="5.6" fill="${dot}" stroke="#09090b" stroke-width="2"/>` : "";
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="1" y="1" width="30" height="30" rx="8" fill="${stopped ? "#3f3f46" : "#10b981"}"/><g transform="translate(0 ${frac == null ? 0 : -1.5})">${EZ.replace("INK", stopped ? "#a1a1aa" : "#022c22")}</g>${bar}${dotEl}</svg>`;
+}
+const colorStates = {
+  idle: colorTray(),
+  stopped: colorTray({ stopped: true }),
+  wait: colorTray({ dot: "#fbbf24" }),
+  fail: colorTray({ dot: "#fb7185" }),
+};
+for (let i = 0; i <= 8; i++) colorStates[`run-${i}`] = colorTray({ frac: Math.max(i, 1) / 8 });
+for (const [name, svg] of Object.entries(colorStates)) {
+  writeFileSync(join(app, `electron/icons/tray-color-${name}.png`), png(svg, 16));
+  writeFileSync(join(app, `electron/icons/tray-color-${name}@1.5x.png`), png(svg, 24));
+  writeFileSync(join(app, `electron/icons/tray-color-${name}@2x.png`), png(svg, 32));
+}
 // The small dot Windows puts over the taskbar button.
 for (const [name, fill] of [["wait", "#fbbf24"], ["fail", "#fb7185"]]) {
   writeFileSync(join(app, `electron/icons/overlay-${name}.png`), png(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="${fill}" stroke="#09090b" stroke-width="1.5"/></svg>`, 32));
 }
-console.log(`icons: build/icon.png and ${Object.keys(states).length} tray states`);
+console.log(`icons: build/icon.png, ${Object.keys(states).length} tray states for the Mac and ${Object.keys(colorStates).length} for Windows and Linux`);

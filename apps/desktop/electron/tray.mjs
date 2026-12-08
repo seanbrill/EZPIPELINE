@@ -1,8 +1,9 @@
 // The menu bar (tray) icon and its menu (design sheet f152).
 //
-// The icon is the E-Z path inside a ring:
+// On a Mac the icon is the E-Z path inside a ring; on Windows and Linux (f207), the green
+// mark, with a light bar along its foot for a run:
 //   idle      nothing running (a template image on a Mac: it takes the menu bar's colour)
-//   running   the ring fills sky as the furthest-along run finishes its steps
+//   running   the ring (the bar) fills sky as the furthest-along run finishes its steps
 //   waiting   an amber dot: a run waits on a person (an approval gate)
 //   failed    rose: a run failed, until you open it or the window
 //   stopped   greyed: the server on this computer is not running
@@ -29,8 +30,10 @@ export function createTray({ app, Tray, Menu, nativeImage, Notification }, o) {
   const told = new Set();            // runs a notification was shown for
   let first = true;
 
+  // A Mac tints its black template images to the menu bar; Windows and Linux draw an image as
+  // it is, so there the black ring was lost on a dark taskbar. They get the green mark (f207).
   const img = (name) => {
-    const i = nativeImage.createFromPath(join(o.icons, `tray-${name}.png`));
+    const i = nativeImage.createFromPath(join(o.icons, mac ? `tray-${name}.png` : `tray-color-${name}.png`));
     if (mac && (name === "idle" || name === "stopped")) i.setTemplateImage(true);
     return i;
   };
