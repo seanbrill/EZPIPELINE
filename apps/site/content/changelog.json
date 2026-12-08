@@ -2,6 +2,16 @@
   "note": "What each version changed, newest first. The Download page shows it under each version. Add the new version here before releasing it (docs/RELEASING.md).",
   "entries": [
     {
+      "version": "2.4.5",
+      "date": "2026-12-07",
+      "notes": [
+        ["Action steps are back on the run,", "as their own tile with the button to press, saying why when it cannot be pressed yet."],
+        ["An action can run by itself:", "with auto: true the run does it when it gets there, so CI can start CD with no press."],
+        ["Drag what you starred", "into your own order, in the sidebar."],
+        ["Ctrl+= zooms in on Windows,", "as in a browser."]
+      ]
+    },
+    {
       "version": "2.4.4",
       "date": "2026-12-07",
       "notes": [
