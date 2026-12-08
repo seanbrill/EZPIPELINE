@@ -10,8 +10,8 @@
  * bar, a tab bar (Dashboard, Pipelines, Docs, More) and sheets instead of
  * popovers.
  */
-import { useCallback, useEffect, useState } from 'react';
-import type { ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Book, ChevronsLeft, ChevronsRight, FolderOpen, LayoutDashboard, LogOut, Menu as MenuIcon, MoreHorizontal, Search, Settings, Star, Workflow, WifiOff } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
@@ -36,6 +36,7 @@ import { NotificationBell } from './Notifications';
 import { ChromeProvider, useChrome } from './chrome';
 import { useRunsSummary } from './useRuns';
 import { useStarred } from '../../hooks/useStarred';
+import { moveBy, moveOver, starKey } from '../../helpers/starOrder';
 import { runDot, runState } from '../run/status';
 import type { RunState } from '../run/status';
 
@@ -63,31 +64,100 @@ function worst(states: (RunState | null)[]): RunState | null {
   return states.reduce<RunState | null>((a, b) => (rank(b) > rank(a) ? b : a), null);
 }
 
-/** What you starred (f168): groups and pipelines, where the groups used to be. */
+/** How the keyboard move is written in a tooltip: Option on a Mac, Alt elsewhere. */
+const ALT = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ? '⌥' : 'Alt+';
+
+/**
+ * What you starred (f168): groups and pipelines, where the groups used to be.
+ * In your own order (f205): a row drags up or down, the others making room as
+ * it goes, and the order is kept when it is let go inside the list (outside,
+ * or Esc, changes nothing); Option/Alt+↑ ↓ moves the focused one.
+ */
 function Starred({ rail }: { rail: boolean }) {
-  const { stars } = useStarred();
+  const { stars, reorder } = useStarred();
   const { pipelines } = useLive();
   const { lastByPipeline } = useRunsSummary();
   const { pathname, search } = useLocation();
   const here = pathname + search;
+  const [held, setHeld] = useState<string | null>(null);
+  const [order, setOrder] = useState<string[] | null>(null);
+  const links = useRef(new Map<string, HTMLAnchorElement>());
+  const refocus = useRef<string | null>(null);
+  // A row moved with the keyboard keeps the focus (moving it in the page can drop it).
+  useEffect(() => {
+    if (!refocus.current) return;
+    const el = links.current.get(refocus.current);
+    refocus.current = null;
+    if (el && document.activeElement !== el) el.focus();
+  }, [stars]);
+
   const stateOf = (id: string) => { const r = lastByPipeline.get(id); return r ? runState(r) : null; };
   const items = stars.flatMap((s) => {
     if (s.kind === 'pipeline') {
       const p = pipelines.find((x) => x.id === s.id);
       if (!p) return [];
-      return [{ key: `p:${s.id}`, to: `/pipelines/${encodeURIComponent(p.id)}`, label: p.appName, sub: p.group ?? '', icon: <Workflow />, state: stateOf(p.id) }];
+      return [{ key: starKey(s), to: `/pipelines/${encodeURIComponent(p.id)}`, label: p.appName, sub: p.group ?? '', icon: <Workflow />, state: stateOf(p.id) }];
     }
+    // A group with no pipeline yet still shows; a deleted one would 404 on Pipelines, which says so.
     const inside = pipelines.filter((p) => (p.group ?? '') === s.id || (p.group ?? '').startsWith(`${s.id}/`));
-    if (!inside.length && !pipelines.some((p) => (p.group ?? '').startsWith(s.id))) {
-      // A group with no pipeline yet still shows; a deleted one would 404 on Pipelines, which says so.
-    }
-    return [{ key: `g:${s.id}`, to: `/pipelines?group=${encodeURIComponent(s.id)}`, label: s.id.split('/').pop() ?? s.id, sub: s.id.includes('/') ? s.id.split('/').slice(0, -1).join(' / ') : '', icon: <FolderOpen />, state: worst(inside.map((p) => stateOf(p.id))) }];
+    return [{ key: starKey(s), to: `/pipelines?group=${encodeURIComponent(s.id)}`, label: s.id.split('/').pop() ?? s.id, sub: s.id.includes('/') ? s.id.split('/').slice(0, -1).join(' / ') : '', icon: <FolderOpen />, state: worst(inside.map((p) => stateOf(p.id))) }];
   });
+  const keys = items.map((i) => i.key);
+  const byKey = new Map(items.map((i) => [i.key, i]));
+  const shown = order ? order.flatMap((k) => byKey.get(k) ?? []) : items;
+  const movable = items.length > 1;
+
+  const drag = (key: string, label: string) => ({
+    draggable: movable,
+    onDragStart: (e: ReactDragEvent<HTMLAnchorElement>) => {
+      // The row is what is dragged, not its address: nothing to drop in another app.
+      const r = e.currentTarget.getBoundingClientRect();
+      e.dataTransfer.clearData();
+      e.dataTransfer.setData('text/plain', label);
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setDragImage(e.currentTarget, e.clientX - r.left, e.clientY - r.top);
+      setHeld(key);
+      setOrder(keys);
+    },
+    onDragOver: (e: ReactDragEvent) => {
+      if (!held || !order) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      const next = moveOver(order, held, key);
+      if (next !== order) setOrder(next);
+    },
+    onDragEnd: () => { setHeld(null); setOrder(null); },
+    onKeyDown: (e: ReactKeyboardEvent<HTMLAnchorElement>) => {
+      if (!e.altKey || e.metaKey || e.ctrlKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+      e.preventDefault();
+      const next = moveBy(keys, key, e.key === 'ArrowUp' ? -1 : 1);
+      if (next === keys) return;
+      refocus.current = key;
+      reorder(next);
+    },
+    'aria-keyshortcuts': movable ? 'Alt+ArrowUp Alt+ArrowDown' : undefined,
+    ref: (el: HTMLAnchorElement | null) => { if (el) links.current.set(key, el); else links.current.delete(key); },
+  });
+  // The whole list takes the drop, gaps between rows included.
+  const list = {
+    onDragOver: (e: ReactDragEvent) => { if (held) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; } },
+    onDrop: (e: ReactDragEvent) => {
+      if (!held || !order) return;
+      e.preventDefault();
+      reorder(order);
+      setHeld(null);
+      setOrder(null);
+    },
+  };
+  const hint = (name: string) => (movable ? `${name} · drag, or ${ALT}↑ ${ALT}↓, to reorder` : name);
+
   if (rail) {
     return items.length ? (
-      <div className="mt-3 flex flex-col gap-0.5 border-t border-chrome-line px-2 pt-3" aria-label="Starred">
-        {items.map((i) => (
-          <Link key={i.key} to={i.to} title={i.label} className={cx('relative flex h-9 items-center justify-center rounded-ctl text-fg-3 hover:bg-[color-mix(in_srgb,var(--fg)_6%,transparent)] hover:text-fg [&>svg]:size-4', here === i.to && 'bg-primary-soft text-fg')}>
+      <div className="mt-3 flex flex-col gap-0.5 border-t border-chrome-line px-2 pt-3" aria-label="Starred" {...list}>
+        {shown.map((i) => (
+          <Link key={i.key} to={i.to} title={hint(i.label)} {...drag(i.key, i.label)}
+            className={cx('relative flex h-9 items-center justify-center rounded-ctl text-fg-3 hover:bg-[color-mix(in_srgb,var(--fg)_6%,transparent)] hover:text-fg [&>svg]:size-4', here === i.to && 'bg-primary-soft text-fg',
+              held === i.key && 'bg-primary-soft opacity-50 shadow-[inset_0_0_0_1px_var(--primary-line)]')}>
             {i.icon}<span className={cx('absolute right-2.5 top-2 size-1.5 rounded-full', runDot(i.state))} />
           </Link>
         ))}
@@ -100,12 +170,13 @@ function Starred({ rail }: { rail: boolean }) {
       {items.length === 0 ? (
         <p className="px-2.5 py-1 text-[12px] leading-relaxed text-fg-3">Star a group or a pipeline (☆ or ⋯ › Star) to keep it here.</p>
       ) : (
-        <ul className="-mr-1 flex min-h-0 flex-col gap-0.5 overflow-y-auto pr-1">
-          {items.map((i) => (
+        <ul className="-mr-1 flex min-h-0 flex-col gap-0.5 overflow-y-auto pr-1" aria-label="Starred" {...list}>
+          {shown.map((i) => (
             <li key={i.key}>
-              <Link to={i.to} title={i.sub ? `${i.sub} / ${i.label}` : i.label}
+              <Link to={i.to} title={hint(i.sub ? `${i.sub} / ${i.label}` : i.label)} {...drag(i.key, i.label)}
                 className={cx('flex h-8 items-center gap-2.5 rounded-ctl px-2.5 text-[13px] transition-colors [&>svg]:size-[15px] [&>svg]:shrink-0',
-                  here === i.to ? 'bg-primary-soft text-fg [&>svg]:text-primary-hi' : 'text-fg-2 hover:bg-[color-mix(in_srgb,var(--fg)_6%,transparent)] hover:text-fg [&>svg]:text-fg-3')}>
+                  here === i.to ? 'bg-primary-soft text-fg [&>svg]:text-primary-hi' : 'text-fg-2 hover:bg-[color-mix(in_srgb,var(--fg)_6%,transparent)] hover:text-fg [&>svg]:text-fg-3',
+                  held === i.key && 'bg-primary-soft text-fg opacity-50 shadow-[inset_0_0_0_1px_var(--primary-line)]')}>
                 {i.icon}
                 <span className="min-w-0 flex-1 truncate">{i.label}</span>
                 <span className={cx('size-2 shrink-0 rounded-full', runDot(i.state))} aria-label={i.state ?? 'never run'} />

@@ -36,7 +36,8 @@ remembers both.
 
 Star a group (the ☆ on its header, or ⋯ › Star) or a pipeline (⋯ › Star on its
 block). Starred ones are listed in the sidebar, with a dot for how their last
-run went. Stars are yours, and follow you to any browser.
+run went. Drag one up or down to put them in your order (or press Option/Alt+↑ ↓
+on it). Stars and their order are yours, and follow you to any browser.
 
 ## Moving and renaming
 

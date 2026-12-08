@@ -4,11 +4,13 @@
  * so they follow you to another browser and the desktop app.
  *
  * One store for the whole app: starring in a group header shows in the
- * sidebar at once.
+ * sidebar at once. The list's order is the sidebar's: a new star goes to the
+ * bottom, and the sidebar can be dragged into another order (2.4.5, f205).
  */
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { api } from '../lib/api';
 import { useAuth } from '../contexts/AuthContext';
+import { reorderStars } from '../helpers/starOrder';
 
 export type StarKind = 'group' | 'pipeline';
 export interface Star { kind: StarKind; id: string }
@@ -58,5 +60,13 @@ export function useStarred() {
     emit();
     save();
   }, []);
-  return { stars: list, isStarred, toggle, rename };
+  /** The sidebar's new order (f205), by starKey; stars it does not show keep their places. */
+  const reorder = useCallback((shown: string[]) => {
+    const next = reorderStars(stars, shown);
+    if (next.every((s, i) => s === stars[i])) return;
+    stars = next;
+    emit();
+    save();
+  }, []);
+  return { stars: list, isStarred, toggle, rename, reorder };
 }
