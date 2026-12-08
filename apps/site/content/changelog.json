@@ -2,6 +2,13 @@
   "note": "What each version changed, newest first. The Download page shows it under each version. Add the new version here before releasing it (docs/RELEASING.md).",
   "entries": [
     {
+      "version": "2.4.6",
+      "date": "2026-12-07",
+      "notes": [
+        ["The tray icon shows on Windows,", "as the green mark, instead of a black ring lost on a dark taskbar."]
+      ]
+    },
+    {
       "version": "2.4.5",
       "date": "2026-12-07",
       "notes": [
