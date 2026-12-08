@@ -122,6 +122,13 @@ export interface Step {
    */
   requirePriorSteps?: boolean;
   /**
+   * For `type: action` (2.4.5, f206): run the chain by itself when the run gets
+   * to this step, as a step of the run, instead of waiting for a press. CI can
+   * start CD this way. A failure stops the run like any step's (continueOnError
+   * lets it carry on); the button stays, to do it again.
+   */
+  auto?: boolean;
+  /**
    * For `type: action`: refuse the button on any run but the newest for this
    * pipeline.
    *
@@ -196,6 +203,8 @@ export interface BuildStepHistory {
    * step's status, so it needs nothing else to work this out.
    */
   requirePriorSteps?: boolean;
+  /** For `type: action`: it ran by itself when the run got there (2.4.5, f206). */
+  auto?: boolean;
   /**
    * For `type: action`: whether the button is refused on any run but the
    * newest for this pipeline. The client holds the whole history and can see
@@ -289,6 +298,7 @@ import { stepEstimates } from "../services/stepEstimates.js";
 
 import dotenv from "dotenv";
 import Logger from "./Logger.js";
+import { chainDefaults, chainFailure, runActionChain } from "../services/ActionRunner.js";
 import { LineSplitter } from "../services/LineSplitter.js";
 import { DatabaseService } from "../services/Database.js";
 import { CommitService } from "../services/CommitService.js";
@@ -512,6 +522,7 @@ export default class EZPipelineController extends EventEmitter {
             actions: s.actions,
             confirm: s.confirm,
             requirePriorSteps: s.requirePriorSteps,
+            auto: s.auto === true || undefined,
             requireLatestBuild: s.requireLatestBuild,
             requireLatestBuildUntilStep: s.requireLatestBuildUntilStep,
             status: stepStatus,
@@ -1729,7 +1740,9 @@ export default class EZPipelineController extends EventEmitter {
 
         this.emit("progress", build);
 
-        buildLogger.info(
+        // A step that runs something says what. An action, a gate or a switch runs nothing here and
+        // says so in its own line just below (⏭️, 🔔, 🔀): it printed `cmd: "undefined"` before that.
+        if (currentStep.steps?.length || currentStep.run != null) buildLogger.info(
           currentStep.steps?.length
             ? `\n🔧 Step: ${currentStep.name} -> ${currentCwd}> ${currentStep.steps.length} substeps`
             : `\n🔧 Step: ${currentStep.name} -> ${currentCwd}> cmd: "${currentStep.run}"`
@@ -1796,8 +1809,47 @@ export default class EZPipelineController extends EventEmitter {
         // So it is stepped over, and the timing row is marked skipped rather
         // than left pending, because a step that shows "pending" on a finished
         // build reads as one that never got its turn.
+        //
+        // UNLESS IT SAYS `auto: true` (2.4.5, f206): then the run does it here,
+        // as a step, so CI can start CD with nobody pressing anything. Every
+        // outcome goes in this run's log; a failure is thrown, so the step and
+        // the run fail as any step's would (continueOnError lets it carry on).
+        if (currentStep.type === 'action' && currentStep.auto === true) {
+          const chain = Array.isArray(currentStep.actions) ? currentStep.actions : [];
+          // requirePriorSteps means the same as on the button: every step above it (not an action) succeeded.
+          const unmet = currentStep.requirePriorSteps
+            ? pipeline.steps.slice(0, i).find((s) => s.type !== 'action' && build.stepTimings?.[s.name]?.status !== 'success')
+            : undefined;
+          if (unmet || !chain.length) {
+            buildLogger.info(unmet
+              ? `\n⏭️ '${currentStep.name}' does not run by itself: '${unmet.name}' above it did not succeed (requirePriorSteps). Its button is on the run.`
+              : `\n⏭️ '${currentStep.name}' would run by itself, but has nothing to do: write what it does under actions:.`);
+            build.stepTimings[currentStep.name] = { ...build.stepTimings[currentStep.name], end: Date.now(), duration: 0, status: 'skipped' };
+            this.buildService.updateBuild(build.id, { stepTimings: build.stepTimings });
+            continue;
+          }
+          buildLogger.info(`\n⚡ '${currentStep.name}' runs by itself: ${chain.map((a) => String(a.do)).join(', then ')}`);
+          const result = await runActionChain(chain as any, {
+            buildId: build.id,
+            pipelineTarget: pipeline.id as string,
+            actor: `${pipeline.appName} (${currentStep.name}, by itself)`,
+            ...chainDefaults(pipeline.id as string),
+            pipelineExists: (t) => this.targets.some((x) => x.id === t),
+            startPipeline: (t, triggeredBy, autoApprove) => {
+              this.run(t, undefined, { triggeredBy, autoApprove }).catch((e) =>
+                this.logger.error(`Pipeline run failed for ${t}`, e));
+            },
+          });
+          for (const o of result.outcomes) buildLogger.info(o.ok ? `  ✓ ${o.action}: ${o.message}` : `  ✗ ${o.action || '(no do:)'} failed: ${o.message}`);
+          if (!result.ok) throw new Error(chainFailure(result.outcomes));
+          const end = Date.now();
+          build.stepTimings[currentStep.name] = { ...build.stepTimings[currentStep.name], end, duration: end - build.stepTimings[currentStep.name].start, status: 'success' };
+          this.buildService.updateBuild(build.id, { stepTimings: build.stepTimings });
+          // The last step? The run is finished after the loop, as it is when an action is stepped over.
+          continue;
+        }
         if (currentStep.type === 'action') {
-          buildLogger.info(`⏭️ '${currentStep.name}' is an anytime action; it runs when somebody presses it`);
+          buildLogger.info(`\n⏭️ '${currentStep.name}' is an anytime action: a button on this run, which does its work when somebody presses it`);
           if (build.stepTimings && build.stepTimings[currentStep.name]) {
             build.stepTimings[currentStep.name].status = 'skipped';
             this.buildService.updateBuild(build.id, { stepTimings: build.stepTimings });

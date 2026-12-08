@@ -18,7 +18,7 @@ import { Field, Input, Select } from '../../ui/Field';
 import { Menu } from '../../ui/Menu';
 import type { MenuEntry } from '../../ui/Menu';
 import { Segmented } from '../../ui/Tabs';
-import { Checkbox } from '../../ui/Toggle';
+import { Checkbox, Switch } from '../../ui/Toggle';
 import { cx } from '../../ui/cx';
 import type { NodePath, Parsed, Problem, StepView } from './model';
 import {
@@ -329,7 +329,7 @@ function subLine(s: StepView): ReactNode {
       const m = ANSWER.exec(s.value ?? '');
       return `${m ? `On the answer to ${m[1]}` : s.value ? `On ${s.value}` : 'Decides on nothing yet'} · ${n} path${n === 1 ? '' : 's'}`;
     }
-    case 'action': return 'An action, pressed on a finished run';
+    case 'action': return s.auto ? 'An action the run does by itself when it gets here' : 'An action: a button on the run';
     default: return s.children > 0 ? `${s.children} substep${s.children === 1 ? '' : 's'}` : null;
   }
 }
@@ -457,10 +457,16 @@ function Inspector({ text, parsed, step: s, problems, readOnly, pipelineId, onCh
       {s.type === 'passkey' && <Note>The run waits for the passkey of whoever answers: Touch ID, Face ID, Windows Hello or a security key. In the desktop app on a Mac, Touch ID.</Note>}
       {s.type === 'switch' && <SwitchForm text={text} s={s} parsed={parsed} readOnly={readOnly} set={set} onChange={onChange} onSelect={onSelect} />}
       {s.type === 'action' && (
-        <div className="flex items-center gap-3 rounded-box border border-line bg-surface-2/50 px-3.5 py-3 text-[13px] text-fg-2">
-          <span className="min-w-0 flex-1">A button on a finished run. What it does ({s.actions ?? 0} thing{s.actions === 1 ? '' : 's'}, in order) is edited in YAML.</span>
-          <Button size="sm" onClick={() => onOpenYaml(s.line)}>Open in YAML</Button>
-        </div>
+        <>
+          <div className="flex items-center gap-3 rounded-box border border-line bg-surface-2/50 px-3.5 py-3 text-[13px] text-fg-2">
+            <span className="min-w-0 flex-1">A button on the run, on its own tile. What it does ({s.actions ?? 0} thing{s.actions === 1 ? '' : 's'}, in order) is edited in YAML.</span>
+            <Button size="sm" onClick={() => onOpenYaml(s.line)}>Open in YAML</Button>
+          </div>
+          {/* auto: true (2.4.5, f206): CI starts CD with nobody pressing anything. */}
+          <Switch checked={!!s.auto} disabled={readOnly} onChange={(on) => set('auto', on || undefined)}
+            label="Runs by itself"
+            description="When the run gets here, it does what it says, as a step: its outcomes go in the log, and a failure stops the run unless it may fail. The button stays, to do it again." />
+        </>
       )}
       {!TOP_ONLY.has(s.type ?? '') && <StepFields text={text} s={s} readOnly={readOnly} pipelineId={pipelineId} set={set} onChange={onChange} onSelect={onSelect} />}
 

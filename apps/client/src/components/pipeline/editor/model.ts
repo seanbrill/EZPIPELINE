@@ -51,6 +51,8 @@ export interface StepView {
   otherwise?: 'stop' | 'continue' | StepView[];
   /** action: how many things it does. */
   actions?: number;
+  /** action: the run does it when it gets there, as well as on a press (2.4.5, f206). */
+  auto?: boolean;
   /** First and last line of the step in the file, from 1. */
   line: number | null;
   endLine: number | null;
@@ -125,7 +127,7 @@ export function parse(text: string): Parsed {
       };
       if (s.type === 'confirm') out.phrase = str(s.phrase);
       if (s.type === 'choice') { out.question = str(s.question); out.options = optionsOf(s.options); out.id = str(s.id); }
-      if (s.type === 'action') out.actions = Array.isArray(s.actions) ? s.actions.length : 0;
+      if (s.type === 'action') { out.actions = Array.isArray(s.actions) ? s.actions.length : 0; out.auto = s.auto === true; }
       if (s.type === 'switch') {
         out.value = str(s.value);
         const cases = isMap(node) ? node.get('cases', true) : null;

@@ -39,6 +39,8 @@ export interface GateInfo {
 export interface DeclaredStep {
     name: string;
     type?: string;
+    /** For type 'action': done by the run when it gets there (2.4.5, f206). */
+    auto?: boolean;
     description?: string;
     steps?: DeclaredStep[];
 }
@@ -138,6 +140,12 @@ export interface BuildHistoryEntry {
          * here: the step list is ordered and each entry carries a status.
          */
         requirePriorSteps?: boolean;
+        /**
+         * For type 'action' (2.4.5, f206): the run did it by itself when it got
+         * there, as a step, so it has a state and a time like one. Its button
+         * stays, to do it again.
+         */
+        auto?: boolean;
         /**
          * For `type: action`: whether the button is refused on any run but the
          * newest for this pipeline.

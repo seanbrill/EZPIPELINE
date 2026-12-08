@@ -95,7 +95,7 @@ sure?".
 | `env` | map | no | Step-only variables, but see [precedence](#environment-variable-precedence) |
 | `continueOnError` | boolean | no | Carry on if this step fails |
 | `description` | string | no | Shown in the UI |
-| `type` | string | no | `approval` (a gate) or `action` (a button on the run) |
+| `type` | string | no | `approval` (a gate) or `action` (a button on the run, or done by itself: see [`type: action`](#type-action)) |
 
 There is no `timeoutSeconds`, `retries`, `condition`, `command` or `image`.
 The editor flags each one and says what to do instead: `timeout 300 <command>`
@@ -129,6 +129,36 @@ released once: a second approve answers 409. The `build_paused` and
 `build_approved` events are on the SSE stream.
 
 A gate is only allowed at the top level, and cannot have substeps.
+
+### `type: action`
+
+A button on the run, drawn as the step's own tile with the button across its
+foot. By default the run steps over it (its log says so) and it waits for a
+press, during the run or long after it. `auto: true` makes the run do it when it
+gets there instead, so CI can start CD with nobody pressing anything.
+
+```yaml
+- name: Start CD
+  type: action
+  auto: true              # optional: done by the run when it gets here
+  actions:                # what it does, in order; stops at the first failure
+    - do: run-pipeline
+      pipeline: ff-deploy-dev
+      autoApprove: false  # its gates still ask, unless true
+```
+
+| Field | Type | What it does |
+|---|---|---|
+| `actions` | list | In order: `run-pipeline` (`pipeline`, `autoApprove`), `merge-branch` (fast-forward only), `shell` (on the EZPipeline host), `notify` (`message`) |
+| `auto` | boolean | The run does it when it gets here, as a step: running, then done or failed, with what each action did in the run's log. A failure stops the run unless `continueOnError`. The button stays, to do it again |
+| `confirm` | boolean | Asks before a press does it. An automatic one does not ask |
+| `requirePriorSteps` | boolean | Only once every step above it (not an action) has succeeded. With `auto`, a run where one did not steps over it |
+| `requireLatestBuild` | boolean | The button is refused on a run that a newer one has overtaken |
+| `requireLatestBuildUntilStep` | string | With `requireLatestBuild`: refused only once a newer run has reached this step |
+
+A button that cannot be pressed yet is drawn, disabled, and says why when you
+point at it. Pressing takes `run` permission on the pipeline, the same as
+starting it. An action is only allowed at the top level.
 
 ### Substeps
 

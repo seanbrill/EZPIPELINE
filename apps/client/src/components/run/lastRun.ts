@@ -4,6 +4,7 @@ import { runState, stepState } from './status';
 import { waitingText } from './gates';
 import type { RunState, StepState } from './status';
 import { stepStates } from './model';
+import { onDemand } from '../../helpers/anytime';
 
 /** The last run in a few words, in its colour. */
 export function lastRunLine(r: BuildHistoryEntry | undefined): { state: RunState | null; text: string; tone: string; progress?: string; title?: string } {
@@ -11,7 +12,7 @@ export function lastRunLine(r: BuildHistoryEntry | undefined): { state: RunState
   const state = runState(r);
   // Waiting for the computer it runs on (2.4.0, f201 ②).
   if (r.runner?.waitingSince && r.status === 'running') return { state, text: `Waiting for ${r.runner.name}`, tone: 'text-warn', title: r.runner.why };
-  const steps = r.steps.filter((s) => s.type !== 'action');
+  const steps = r.steps.filter((s) => !onDemand(s));
   const done = stepStates(r).filter((s) => s === 'done' || s === 'running' || s === 'approval').length;
   switch (state) {
     case 'running': {

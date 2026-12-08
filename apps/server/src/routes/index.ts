@@ -16,7 +16,7 @@ import { clearFolder, clearWorkspaces, compactDatabase, deleteBackup, deleteOrph
 import { storageContext } from "../services/storageContext.js";
 import { CommitService, pendingFrom } from "../services/CommitService.js";
 import Logger from "../controllers/Logger.js";
-import { runActionChain } from "../services/ActionRunner.js";
+import { chainDefaults, chainFailure, runActionChain } from "../services/ActionRunner.js";
 import { ProvenanceService } from "../services/ProvenanceService.js";
 import { DatabaseService } from "../services/Database.js";
 import { GitWatchService } from "../services/GitWatchService.js";
@@ -2608,30 +2608,13 @@ router.post("/builds/:id/action", authenticateToken, async (req, res) => {
             return;
         }
 
-        // The repository this pipeline watches AND the group it belongs to, so
-        // a merge does not have to name what a watch already knows, and a git
-        // write can find the credential configured for this group rather than
-        // falling back to whatever the server host happens to have.
-        let defaultRepoUrl: string | undefined;
-        let group: string | undefined;
-        try {
-            const row = DatabaseService.getInstance()
-                .getDb()
-                .prepare(`SELECT repo_url, group_path FROM git_watches WHERE pipeline_target = ? LIMIT 1`)
-                .get(build.target) as { repo_url?: string; group_path?: string } | undefined;
-            defaultRepoUrl = row?.repo_url;
-            group = row?.group_path ?? undefined;
-        } catch {
-            /* a watch is optional; the action can still name its own repo */
-        }
-
+        // What the chain knows without being told: the watch's repository and group (ActionRunner).
         const actor = (req as any).user?.username ?? "someone";
         const result = await runActionChain(actions as any, {
             buildId,
             pipelineTarget: build.target,
             actor,
-            defaultRepoUrl,
-            group,
+            ...chainDefaults(build.target),
             pipelineExists: (t) => controller.targets.some((x) => x.id === t),
             startPipeline: (t, triggeredBy, autoApprove) => {
                 controller.run(t, undefined, { triggeredBy, autoApprove }).catch((e) =>
@@ -2639,7 +2622,9 @@ router.post("/builds/:id/action", authenticateToken, async (req, res) => {
             },
         });
 
-        res.status(result.ok ? 200 : 500).json(result);
+        // A failed chain says what it did and what failed, in `error`, where a client reads it.
+        if (!result.ok) { res.status(500).json({ ...result, error: chainFailure(result.outcomes) }); return; }
+        res.json(result);
     } catch (e: any) {
         Logger.getInstance().error(`Action failed on build ${req.params.id}`, e);
         res.status(500).json({ error: e.message });

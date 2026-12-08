@@ -13,6 +13,7 @@ import type { BuildHistoryEntry, LogLine, RunStep } from '../../types/build';
 import { formatDurationCompact } from '../../helpers/formatDuration';
 import { Button } from '../ui/Button';
 import { isGate } from './gates';
+import { onDemand } from '../../helpers/anytime';
 
 const outcome = (s: RunStep) => {
   const f = s.failure;
@@ -45,7 +46,7 @@ export function FailureCard({ run, index, lines, canRun, onRerunFrom, onRerunAll
 }) {
   const step = run.steps[index];
   const f = step.failure;
-  const counted = run.steps.filter((s) => s.type !== 'action');
+  const counted = run.steps.filter((s) => !onDemand(s));
   const n = counted.indexOf(step) + 1;
   const before = counted.slice(0, n - 1);
   const passed = before.length > 0 && before.every((s) => s.status === 'success' || s.status === 'skipped');

@@ -19,7 +19,7 @@ export const KINDS: Kind[] = [
   { id: 'mfa', Icon: Smartphone, tone: 'key', label: 'Authenticator code', hint: 'A code from their authenticator app', group: 'Verify who it is' },
   { id: 'passkey', Icon: Fingerprint, tone: 'key', label: 'Passkey', hint: 'Touch ID, Face ID or a security key', group: 'Verify who it is' },
   { id: 'switch', Icon: Split, tone: 'run', label: 'Switch', hint: 'Run one of several paths, on an answer or a variable', group: 'Decide' },
-  { id: 'action', Icon: Zap, tone: 'ok', label: 'Action', hint: 'A button on a finished run, like Roll back', group: 'Later' },
+  { id: 'action', Icon: Zap, tone: 'ok', label: 'Action', hint: 'A button on the run, or done by itself: CI starting CD', group: 'Later' },
 ];
 
 /** A step's kind from its `type`. A type the editor does not know reads as a step. */

@@ -12,8 +12,10 @@
  */
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Layers } from 'lucide-react';
+import { Layers, Zap } from 'lucide-react';
+import type { BuildHistoryEntry } from '../../types/build';
 import { cx } from '../ui/cx';
+import { ActionPress } from './ActionPress';
 import { StepIcon, STEP_FILL } from './status';
 import type { StepState } from './status';
 
@@ -35,6 +37,15 @@ export interface TileModel {
   substeps?: StepState[];
   /** "Retry from here", "Promote", etc.: a control at the foot of the tile. */
   action?: ReactNode;
+  /**
+   * A `type: action` step (2.4.5, f206): ⚡ for its state while it waits for a
+   * press, and its button across the foot (`press`: the run and the step's
+   * index). `auto`: the run does it when it gets there, so it has a state, a
+   * time and a bar like any step, and the button does it again.
+   */
+  kind?: 'action';
+  auto?: boolean;
+  press?: { run: BuildHistoryEntry; index: number };
 }
 
 interface StepGridProps {
@@ -97,6 +108,7 @@ function subCount(states: StepState[]) {
 
 export function StepTile({ tile, selected, onSelect, onOpen }: { tile: TileModel; selected?: boolean; onSelect?: (k: string) => void; onOpen?: (k: string) => void }) {
   const { state, substeps } = tile;
+  const action = tile.kind === 'action';
   const hasSubs = !!substeps && substeps.length > 0;
   const open = () => (hasSubs && onOpen ? onOpen(tile.key) : onSelect?.(tile.key));
   return (
@@ -110,7 +122,7 @@ export function StepTile({ tile, selected, onSelect, onOpen }: { tile: TileModel
           open();
         }
       }}
-      aria-label={`${tile.number} ${tile.name}${hasSubs ? `, ${substeps!.length} substep${substeps!.length === 1 ? '' : 's'}` : ''}`}
+      aria-label={`${tile.number} ${tile.name}${action ? (tile.auto ? ', an action the run does by itself' : ', an action') : ''}${hasSubs ? `, ${substeps!.length} substep${substeps!.length === 1 ? '' : 's'}` : ''}`}
       aria-pressed={selected || undefined}
       className={cx(
         'group/tile relative flex h-full min-h-[104px] cursor-pointer flex-col overflow-hidden rounded-box border bg-surface-2 px-3 pt-3 text-left',
@@ -118,12 +130,15 @@ export function StepTile({ tile, selected, onSelect, onOpen }: { tile: TileModel
         state === 'running' && 'border-run-line shadow-[0_0_0_1px_var(--run-line),0_8px_24px_-10px_rgba(56,189,248,.45)]',
         state === 'failed' && 'border-fail-line bg-[color-mix(in_srgb,var(--fail)_6%,var(--surface-2))]',
         state === 'approval' && 'border-warn-line',
-        !['running', 'failed', 'approval'].includes(state) && 'border-line',
+        action && !tile.auto && 'border-auto-line',
+        !['running', 'failed', 'approval'].includes(state) && !(action && !tile.auto) && 'border-line',
         selected && 'ring-2 ring-primary ring-offset-2 ring-offset-bg',
       )}
     >
       <div className="flex items-center gap-2">
-        <StepIcon state={state} />
+        {/* An action waiting for a press has no state yet: ⚡. One the run does by itself has, and says it is automatic. */}
+        {action && !tile.auto ? <Zap className="size-4 shrink-0 text-auto" aria-label="An action" /> : <StepIcon state={state} />}
+        {action && tile.auto && <span className="inline-flex items-center gap-0.5 font-mono text-[11px] text-auto" title="Runs by itself when the run gets here (auto: true)"><Zap className="size-3" aria-hidden="true" />auto</span>}
         <span className="ml-auto whitespace-nowrap font-mono text-[11.5px] text-fg-3">{tile.number}</span>
         {hasSubs && <Layers className="size-[13px] text-fg-2 transition-colors group-hover/tile:text-fg" aria-hidden="true" />}
       </div>
@@ -144,7 +159,9 @@ export function StepTile({ tile, selected, onSelect, onOpen }: { tile: TileModel
         )}
         {tile.action && <span className="ml-auto">{tile.action}</span>}
       </div>
-      <TileBar state={state} progress={tile.progress} substeps={substeps} />
+      {tile.press && <ActionPress run={tile.press.run} index={tile.press.index} again={!!tile.auto} />}
+      {/* No bar on an action that has not run: a full one under it read as "this ran" (1.x). */}
+      {action && !tile.auto ? <span className={cx('block', tile.press ? 'h-0' : 'h-[3px]')} aria-hidden="true" /> : <TileBar state={state} progress={tile.progress} substeps={substeps} />}
     </div>
   );
 }

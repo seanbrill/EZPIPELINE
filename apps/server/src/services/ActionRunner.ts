@@ -19,6 +19,10 @@
 // STOPS AT THE FIRST FAILURE, always. A chain that merged a branch and then
 // failed to start the deploy must not report success, and must not carry on to
 // a third action written on the assumption the second one worked.
+//
+// OR BY ITSELF (2.4.5, f206). `auto: true` on the step runs the same chain when
+// the run gets to it, as a step of the run: so CI can start CD with nobody
+// pressing anything. The button stays, to do it again.
 
 import { execFile } from "child_process";
 import { promisify } from "util";
@@ -29,6 +33,7 @@ import Logger from "../controllers/Logger.js";
 
 const run = promisify(execFile);
 import { credentialForGroup, gitWith } from "./gitCredentials.js";
+import { DatabaseService } from "./Database.js";
 
 /** One link in the chain. `do` names the verb; the rest is that verb's own. */
 export interface PipelineAction {
@@ -300,4 +305,32 @@ export async function runActionChain(
     }
 
     return { ok: true, outcomes };
+}
+
+/**
+ * What a chain knows without being told, for a pipeline: the repository its
+ * watch follows AND the group of that watch, so a merge does not have to name
+ * what a watch already knows, and a git write can find the credential
+ * configured for this group rather than falling back to whatever the server
+ * host happens to have. The same for a press and for `auto: true`.
+ */
+export function chainDefaults(pipelineTarget: string): { defaultRepoUrl?: string; group?: string } {
+    try {
+        const row = DatabaseService.getInstance()
+            .getDb()
+            .prepare(`SELECT repo_url, group_path FROM git_watches WHERE pipeline_target = ? LIMIT 1`)
+            .get(pipelineTarget) as { repo_url?: string; group_path?: string } | undefined;
+        return { defaultRepoUrl: row?.repo_url, group: row?.group_path ?? undefined };
+    } catch {
+        // A watch is optional; the action can still name its own repo.
+        return {};
+    }
+}
+
+/** "notify, then merge-branch failed: not a fast-forward", for a toast or a run's error. */
+export function chainFailure(outcomes: ActionOutcome[]): string {
+    const done = outcomes.filter((o) => o.ok).map((o) => o.action).join(", ");
+    const failed = outcomes.find((o) => !o.ok);
+    if (!failed) return "";
+    return `${done ? `${done}, then ` : ""}${failed.action || "(no do:)"} failed: ${failed.message}`;
 }

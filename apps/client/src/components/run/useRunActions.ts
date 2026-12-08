@@ -98,12 +98,13 @@ export function useRunActions() {
 
   const press = useCallback(async (b: BuildHistoryEntry, step: string, ask: boolean) => {
     if (ask && !(await confirm({ title: `${step}?`, message: `On ${b.pipelineName} #${b.buildNumber}.`, confirmText: step }))) return;
+    // The server does the whole chain before it answers: what each part did, or what failed after what.
     try {
-      await api(`/builds/${b.id}/action`, { body: { step } });
-      toast.running(`${step} started`);
+      const r = await api<{ outcomes?: { action: string; message: string }[] }>(`/builds/${b.id}/action`, { body: { step } });
+      toast.success(`${step}: done`, { description: (r.outcomes ?? []).map((o) => `${o.action}: ${o.message}`).join('\n') || undefined });
       void refresh();
     } catch (e) {
-      toast.error(`${step} failed to start`, { description: (e as Error).message });
+      toast.error(`${step} failed`, { description: (e as Error).message });
     }
   }, [confirm, toast, refresh]);
 

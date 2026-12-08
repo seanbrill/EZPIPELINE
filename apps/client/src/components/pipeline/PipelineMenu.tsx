@@ -23,6 +23,7 @@ import type { MenuEntry } from '../ui/Menu';
 import { ExportModal } from '../data/ExportModal';
 import { useRunActions } from '../run/useRunActions';
 import { isGate } from '../run/gates';
+import { pressState } from '../../helpers/anytime';
 import { allGroups } from '../shell/useRuns';
 
 type Dialog = 'from-step' | 'duplicate' | 'move' | 'export' | null;
@@ -78,12 +79,16 @@ export function usePipelineMenu(p: PipelineInfo | undefined, run?: BuildHistoryE
       const anytime = run.steps.map((s, i) => ({ s, i })).filter(({ s }) => s.type === 'action');
       if (canRun && anytime.length) {
         out.push({ heading: 'Actions' });
-        for (const { s, i } of anytime) out.push({
-          label: s.name, text: s.name, hint: s.description, icon: <Zap className="size-4" />,
-          disabled: (s.requirePriorSteps && run.steps.slice(0, i).some((x) => x.type !== 'action' && x.status !== 'success'))
-            || (s.requireLatestBuild && history.some((h) => h.pipelineId === run.pipelineId && h.buildNumber > run.buildNumber)),
-          onSelect: () => void actions.press(run, s.name, !!s.confirm),
-        });
+        // The same rules and words as the button on its tile (helpers/anytime.ts).
+        const newer = history.filter((h) => h.pipelineId === run.pipelineId && h.buildNumber > run.buildNumber);
+        for (const { s, i } of anytime) {
+          const st = pressState(run, i, newer);
+          out.push({
+            label: s.name, text: s.name, hint: st.why ?? s.description, icon: <Zap className="size-4" />,
+            disabled: st.kind !== 'ready',
+            onSelect: () => void actions.press(run, s.name, !!s.confirm),
+          });
+        }
         out.push({ separator: true });
       }
       out.push({ label: 'Copy link to this run', icon: <Link2 className="size-4" />, onSelect: () => {

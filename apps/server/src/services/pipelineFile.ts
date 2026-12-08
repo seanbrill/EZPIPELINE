@@ -15,7 +15,7 @@ export const SAFETY_FIELDS = new Set(["startedBy", "verify", "typeToConfirm"]);
 export const REPOSITORY_FIELDS = new Set(["url", "branch"]);
 export const STEP_FIELDS = new Set([
   "name", "run", "steps", "cwd", "env", "shell", "continueOnError", "description", "type",
-  "actions", "confirm", "requirePriorSteps", "requireLatestBuild", "requireLatestBuildUntilStep",
+  "actions", "confirm", "requirePriorSteps", "requireLatestBuild", "requireLatestBuildUntilStep", "auto",
   // Gates and the switch (2.2.0, services/gates.ts).
   "id", "phrase", "question", "options", "value", "cases", "otherwise",
 ]);

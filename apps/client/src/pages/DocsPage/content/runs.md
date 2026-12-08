@@ -44,6 +44,7 @@ the exit code usually means; **Show the error** takes the log there.
 |---|---|
 | Retry from a step | Runs again from that step, in the workspace the last run left |
 | Approve / Reject | For a run waiting at a gate. Reject ends it |
+| An action (⚡ Run it) | A `type: action` step is a tile with its button. It does what the pipeline says: start another pipeline, merge a branch, run a command. Disabled while it waits, saying why. With `auto: true` the run does it by itself when it gets there; ⚡ Run again does it again |
 | Abort | Stops it at once; the step it was on fails |
 | Roll back | For a run that pushed an image: deploys that image again |
 

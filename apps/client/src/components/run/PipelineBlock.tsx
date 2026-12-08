@@ -45,6 +45,7 @@ import { waitingAt, waitingText } from './gates';
 import type { RunState, StepState } from './status';
 import { aboutTime, branchOf, declaredTiles, runElapsed, runEstimate, stepElapsed, stepStates, tilesFor, useNow, useStepTree } from './model';
 import { useRunActions } from './useRunActions';
+import { onDemand } from '../../helpers/anytime';
 
 const LIVE: RunState[] = ['running', 'starting', 'approval', 'queued'];
 /** A step a finished run never reached: solid and darker than the block, no stripes (2.1.0, f181). */
@@ -58,7 +59,7 @@ function statusLine(r: BuildHistoryEntry | undefined, state: RunState | null, pl
     const left = Math.max(1, 60 - Math.floor((Date.now() - new Date(r.runner.waitingSince).getTime()) / 60_000));
     return { text: `Waiting · ${r.runner.why ?? `for ${r.runner.name}`}`, tone: 'text-warn', title: `${r.runner.why ?? `Waiting for ${r.runner.name}`}. It starts there when it answers, or stops in ${left} min.` };
   }
-  const steps = r.steps.filter((s) => s.type !== 'action');
+  const steps = r.steps.filter((s) => !onDemand(s));
   switch (state) {
     case 'running': {
       const i = steps.findIndex((s) => s.status === 'running');
@@ -122,7 +123,7 @@ function SegmentBar({ r, now, planned }: { r?: BuildHistoryEntry; now: number; p
       </span>
     );
   }
-  const steps = r.steps.filter((s) => s.type !== 'action');
+  const steps = r.steps.filter((s) => !onDemand(s));
   const states = stepStates(r);
   return (
     <span className="relative z-[1] flex h-1.5 flex-1 gap-[3px]">
@@ -256,8 +257,8 @@ export function PipelineBlock({ pipeline: p, run: r, open, onToggle, pinned, bod
   const name = p?.appName ?? r?.pipelineName ?? 'Pipeline';
   const env = p?.environment ?? r?.environment;
   const group = showGroup ? p?.group ?? r?.group : undefined;
-  const steps = r ? r.steps.filter((s) => s.type !== 'action') : [];
-  const planned = (p?.steps ?? []).filter((s) => s.type !== 'action').length;
+  const steps = r ? r.steps.filter((s) => !onDemand(s)) : [];
+  const planned = (p?.steps ?? []).filter((s) => !onDemand(s)).length;
   const line = statusLine(r, state, planned);
   // "5/6": the step it is on counts, running or waiting at a gate, like "step 11 of 20".
   const done = r ? stepStates(r).filter((s) => s === 'done' || s === 'running' || s === 'approval').length : 0;

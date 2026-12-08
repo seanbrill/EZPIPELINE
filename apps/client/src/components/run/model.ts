@@ -7,6 +7,7 @@ import { formatDurationCompact } from '../../helpers/formatDuration';
 import { api } from '../../lib/api';
 import { stepState } from './status';
 import { isGate } from './gates';
+import { onDemand } from '../../helpers/anytime';
 import type { StepState } from './status';
 import type { TileModel } from './StepGrid';
 
@@ -71,15 +72,23 @@ export function runEstimate(r: BuildHistoryEntry): number | null {
   return sum > 0 ? sum : null;
 }
 
+/** The run's progress, step by step: an action waiting for a press is not part of it (f206). */
 export function stepStates(r: BuildHistoryEntry): StepState[] {
-  return r.steps.filter((s) => s.type !== 'action').map((s) => stepState(s, r));
+  return r.steps.filter((s) => !onDemand(s)).map((s) => stepState(s, r));
 }
 
+/**
+ * Every step of a run as a tile. An action step is one too (2.4.5, f206), as it was in 1.x,
+ * with its button at the foot: "on demand" and no bar while it waits for a press; with
+ * `auto: true`, the state and time of what the run did there.
+ */
 export function tilesFor(r: BuildHistoryEntry, now: number): TileModel[] {
   return r.steps
     .map((s, i) => ({ s, i }))
-    .filter(({ s }) => s.type !== 'action')
     .map(({ s, i }, n) => {
+      if (onDemand(s)) {
+        return { key: String(i), number: String(n + 1).padStart(2, '0'), name: s.name, state: 'waiting' as StepState, time: 'on demand', kind: 'action' as const, press: { run: r, index: i } };
+      }
       const state = stepState(s, r);
       const el = stepElapsed(s, now);
       const sum = r.substeps?.[String(i + 1)];
@@ -100,6 +109,7 @@ export function tilesFor(r: BuildHistoryEntry, now: number): TileModel[] {
         progress,
         detail: sum && sum.unit != null && state === 'running' ? `${sum.done}/${sum.total} ${sum.unit}` : undefined,
         substeps: counter ? summaryStates(counter) : undefined,
+        ...(s.type === 'action' ? { kind: 'action' as const, auto: true, press: { run: r, index: i } } : {}),
       };
     });
 }
@@ -223,18 +233,18 @@ export function declaredSubsteps(steps: DeclaredStep[] | undefined, only?: (inde
   return out;
 }
 
-/** A never-run pipeline's tiles, from its YAML: all waiting, keyed like a run's. */
+/** A never-run pipeline's tiles, from its YAML: all waiting, keyed like a run's. An action has no button yet: no run to press it on. */
 export function declaredTiles(steps: DeclaredStep[] | undefined): TileModel[] {
   return (steps ?? [])
     .map((s, i) => ({ s, i }))
-    .filter(({ s }) => s.type !== 'action')
     .map(({ s, i }, n) => ({
       key: String(i),
       number: String(n + 1).padStart(2, '0'),
       name: s.name,
       state: 'waiting' as StepState,
-      time: '—',
+      time: s.type !== 'action' ? '—' : s.auto ? 'by itself' : 'on demand',
       substeps: Array.isArray(s.steps) && s.steps.length ? s.steps.map((): StepState => 'waiting') : undefined,
+      ...(s.type === 'action' ? { kind: 'action' as const, auto: s.auto === true } : {}),
     }));
 }
 
