@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { defineConfig } from 'vite'
+import { defineConfig, type ViteDevServer } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import fs from 'fs'
@@ -104,7 +104,7 @@ function appVersionPlugin() {
       const stamp = readGitStamp(__dirname);
       return `export default ${JSON.stringify(stamp)};`;
     },
-    configureServer(server: any) {
+    configureServer(server: ViteDevServer) {
       // ── POLLED, BECAUSE THE WATCHER CANNOT SEE THIS ────────────────────
       //
       // The first version added .git to vite's own watcher and invalidated on

@@ -44,7 +44,7 @@ interface Props {
   handle: MutableRefObject<YamlHandle | null>;
 }
 
-export function YamlPane({ text, onChange, readOnly, problems, steps, checking, handle }: Props) {
+export function YamlPane({ text, onChange, readOnly, problems, steps, checking, handle: handleRef }: Props) {
   const area = useRef<HTMLTextAreaElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const caret = useRef(0);
@@ -81,7 +81,7 @@ export function YamlPane({ text, onChange, readOnly, problems, steps, checking, 
   }, [text]);
 
   useEffect(() => {
-    handle.current = {
+    handleRef.current = {
       goTo,
       insert: (s) => {
         const el = area.current;
@@ -92,7 +92,7 @@ export function YamlPane({ text, onChange, readOnly, problems, steps, checking, 
         track();
       },
     };
-  }, [goTo, handle, readOnly]);
+  }, [goTo, handleRef, readOnly]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     const el = e.currentTarget;

@@ -62,7 +62,8 @@ export default function SettingsPage() {
   const installs = useSyncExternalStore(subscribeInstalls, installsSnapshot);
   const installing = installs.filter((i) => i.state === 'installing' || i.state === 'queued').length;
   const [tokens, setTokens] = useState<number | null>(null);
-  const [me, setMe] = useState<{ canManageUsers: boolean; terminal: boolean } | null>(isAdmin ? { canManageUsers: true, terminal: true } : null);
+  const [asked, setMe] = useState<{ canManageUsers: boolean; terminal: boolean } | null>(null);
+  const me = isAdmin ? { canManageUsers: true, terminal: true } : asked;
   const [people, setPeople] = useState<number | undefined>();
 
   useEffect(() => {
@@ -72,8 +73,7 @@ export default function SettingsPage() {
   }, [section]);
   useEffect(() => {
     let live = true;
-    if (isAdmin) setMe({ canManageUsers: true, terminal: true });
-    else {
+    if (!isAdmin) {
       Promise.all([
         api<{ canManageUsers: boolean }>('/users/me').then((m) => m.canManageUsers).catch(() => false),
         api<{ hasAccess: boolean }>('/terminal/check-access').then((r) => r.hasAccess).catch(() => false),

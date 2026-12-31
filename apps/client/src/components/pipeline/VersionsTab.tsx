@@ -81,7 +81,7 @@ const VersionsTab: React.FC<VersionsTabProps> = ({ pipelineTarget }) => {
             } else {
                 setRollbackPlan("Error fetching plan.");
             }
-        } catch (e) {
+        } catch {
             setRollbackPlan("Error fetching plan.");
         } finally {
             setLoadingPlan(false);
@@ -106,7 +106,7 @@ const VersionsTab: React.FC<VersionsTabProps> = ({ pipelineTarget }) => {
             } else {
                 throw new Error("Failed to delete");
             }
-        } catch (e) {
+        } catch {
             setMessage({ type: 'error', text: 'Failed to delete version' });
         }
     };
@@ -163,7 +163,7 @@ const VersionsTab: React.FC<VersionsTabProps> = ({ pipelineTarget }) => {
             } else {
                 throw new Error("Failed to initiate");
             }
-        } catch (e) {
+        } catch {
             setMessage({ type: 'error', text: 'Failed to initiate rollback' });
         } finally {
             setProcessingRollback(false);

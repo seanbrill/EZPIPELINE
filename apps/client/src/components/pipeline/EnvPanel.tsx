@@ -101,8 +101,8 @@ export function EnvPanel({ scope, note = true, onChange }: { scope: EnvScope; /*
   const own = data?.layers[data.layers.length - 1];
   const above = useMemo(() => (data ? data.layers.slice(0, -1).reverse() : []), [data]);
   const f = q.trim().toLowerCase();
-  const match = (v: Var) => !f || v.key.toLowerCase().includes(f) || (v.description ?? '').toLowerCase().includes(f);
-  const mine = useMemo(() => (own?.vars ?? []).filter(match).sort((a, b) => a.key.localeCompare(b.key)), [own, f]); // eslint-disable-line react-hooks/exhaustive-deps
+  const match = useCallback((v: Var) => !f || v.key.toLowerCase().includes(f) || (v.description ?? '').toLowerCase().includes(f), [f]);
+  const mine = useMemo(() => (own?.vars ?? []).filter(match).sort((a, b) => a.key.localeCompare(b.key)), [own, match]);
 
   const reveal = async (layer: Layer, key: string) => {
     const k = `${layer.id}|${key}`;

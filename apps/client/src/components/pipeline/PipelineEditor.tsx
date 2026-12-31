@@ -40,7 +40,7 @@ interface Props {
   controls: MutableRefObject<EditorControls | null>;
 }
 
-export function PipelineEditor({ pipelineId, filePath, canEdit, onSaved, onState, controls }: Props) {
+export function PipelineEditor({ pipelineId, filePath, canEdit, onSaved, onState, controls: controlsRef }: Props) {
   const toast = useToast();
   const [saved, setSaved] = useState<string | null>(null);
   const [text, setText] = useState('');
@@ -93,7 +93,7 @@ export function PipelineEditor({ pipelineId, filePath, canEdit, onSaved, onState
   }, [canSave, filePath, text, toast, onSaved]);
   const discard = useCallback(() => { if (saved !== null) setText(saved); }, [saved]);
 
-  useEffect(() => { controls.current = { save: () => void save(), discard }; }, [controls, save, discard]);
+  useEffect(() => { controlsRef.current = { save: () => void save(), discard }; }, [controlsRef, save, discard]);
   useEffect(() => { onState({ dirty, changes, canSave, saving: busy, errors: errors.length }); }, [dirty, changes, canSave, busy, errors.length, onState]);
   useEffect(() => () => onState({ dirty: false, changes: 0, canSave: false, saving: false, errors: 0 }), [onState]);
 

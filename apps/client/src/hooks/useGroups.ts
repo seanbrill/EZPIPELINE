@@ -43,7 +43,7 @@ export function useGroups() {
             }
             setGroups([...found].sort());
             setError(null);
-        } catch (e) {
+        } catch {
             setError('Could not load the group list');
         } finally {
             setLoading(false);

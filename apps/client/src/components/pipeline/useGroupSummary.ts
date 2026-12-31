@@ -27,7 +27,6 @@ export function useGroupSummary() {
   const reload = useCallback(() => {
     api<{ groups: GroupSummary[] }>('/groups/summary').then((r) => setGroups(r.groups)).catch(() => setGroups((g) => g ?? []));
   }, []);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(reload, [reload, pipelines.length, pipelines.map((p) => p.group).join('|')]);
   return { groups, reload };
 }

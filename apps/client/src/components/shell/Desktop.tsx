@@ -277,10 +277,13 @@ export function useNewVersion(): { s: UpdateState; version: string; failed: bool
   const info = useDesktopInfo();
   const here = !!desktop && info?.mode === 'local';
   const known = !desktop || !!info;
-  const [s, setS] = useState<UpdateState | null>(null);
+  // The state is kept with the situation it was read in, so a change of situation shows nothing until the new read.
+  const key = `${here}|${known}|${isAdmin}`;
+  const [read, setRead] = useState<{ key: string; s: UpdateState | null }>({ key, s: null });
+  const s = read.key === key ? read.s : null;
   useEffect(() => {
     let live = true;
-    setS(null);
+    const setS = (v: UpdateState | null) => setRead({ key, s: v });
     if (!known) return;
     if (here) {
       desktop!.update.state().then((v) => { if (live) setS(v); }).catch(() => {});
@@ -296,7 +299,7 @@ export function useNewVersion(): { s: UpdateState; version: string; failed: bool
     const t = window.setInterval(get, 10 * 60_000);
     document.addEventListener('visibilitychange', get);
     return () => { live = false; window.clearInterval(t); document.removeEventListener('visibilitychange', get); };
-  }, [here, known, isAdmin]);
+  }, [here, known, isAdmin, key]);
   return s?.version && NEWER.includes(s.phase) ? { s, version: s.version, failed: s.phase === 'failed', here } : null;
 }
 

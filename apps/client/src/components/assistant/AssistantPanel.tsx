@@ -274,7 +274,7 @@ export function AssistantPanel({ open, layout, onClose }: { open: boolean; layou
   const { setEnableAI } = usePreferences();
   // Connects the first time it is opened, then stays: closing the panel keeps the conversation.
   const [woke, setWoke] = useState(open);
-  useEffect(() => { if (open) setWoke(true); }, [open]);
+  if (open && !woke) setWoke(true);
   const a = useAssistant(woke);
   const seen = useOnScreen();
   const [dropped, setDropped] = useState<string | null>(null);

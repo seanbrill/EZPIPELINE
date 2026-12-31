@@ -74,13 +74,13 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
                         try {
                             mergedColors = { ...mergedColors, ...JSON.parse(localColors) };
                             needsMigration = true;
-                        } catch (e) { }
+                        } catch { /* a bad saved value is ignored, the defaults stay */ }
                     }
                     if (!data.envTagLabels && localLabels) {
                         try {
                             mergedLabels = { ...mergedLabels, ...JSON.parse(localLabels) };
                             needsMigration = true;
-                        } catch (e) { }
+                        } catch { /* a bad saved value is ignored, the defaults stay */ }
                     }
 
                     if (needsMigration) {

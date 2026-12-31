@@ -210,7 +210,7 @@ function Others() {
     // Yours are listed above, once.
     setTheirs(t.tokens.filter((x) => (x.ownerUsername ?? x.owner) !== user)); setAreas(t.areas.length); setLegacy(l.tokens);
   }, [user]);
-  useEffect(() => { load().catch(() => setTheirs([])); }, [load]);
+  useEffect(() => { void (async () => { try { await load(); } catch (e) { toast.error('Could not load the tokens', { description: (e as Error).message }); } })(); }, [load, toast]);
 
   const revoke = async (what: string, path: string) => {
     if (!(await confirm({ title: `Revoke “${what}”?`, message: 'Anything using it stops working at once. This can’t be undone.', confirmText: 'Revoke', isDangerous: true }))) return;
