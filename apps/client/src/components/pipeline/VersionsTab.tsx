@@ -16,6 +16,13 @@ interface Version {
     modified: string;
 }
 
+// Matches the rollback route's body contract (Body {version, smartRollbackYaml?, confirmed?}).
+interface RollbackRequest {
+    version: string;
+    confirmed: boolean;
+    smartRollbackYaml?: string;
+}
+
 const VersionsTab: React.FC<VersionsTabProps> = ({ pipelineTarget }) => {
     const { token } = useAuth();
     const { confirm } = useConfirm();
@@ -128,13 +135,18 @@ const VersionsTab: React.FC<VersionsTabProps> = ({ pipelineTarget }) => {
     };
 
     const confirmRollback = async () => {
+        if (selectedVersion === null) {
+            setMessage({ type: 'error', text: 'Select a version before starting a rollback.' });
+            return;
+        }
         setProcessingRollback(true);
         try {
             // The modal this is called from is the confirmation.
-            const body: any = { version: selectedVersion, confirmed: true };
-            if (rollbackMode === 'smart') {
-                body.smartRollbackYaml = rollbackPlan;
-            }
+            const body: RollbackRequest = {
+                version: selectedVersion,
+                confirmed: true,
+                ...(rollbackMode === 'smart' ? { smartRollbackYaml: rollbackPlan } : {}),
+            };
 
             const res = await fetch(`${API_URL}/api/pipelines/${pipelineTarget}/rollback`, {
                 method: 'POST',
