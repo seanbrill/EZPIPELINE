@@ -8,6 +8,7 @@ import { api } from '../../lib/api';
 import { stepState } from './status';
 import { isGate } from './gates';
 import { onDemand } from '../../helpers/anytime';
+import { EMPTY } from '../../lib/format';
 import type { StepState } from './status';
 import type { TileModel } from './StepGrid';
 
@@ -96,8 +97,9 @@ export function tilesFor(r: BuildHistoryEntry, now: number): TileModel[] {
       let progress = state === 'running' && s.estimatedDuration && el != null ? Math.min(0.97, el / s.estimatedDuration) : null;
       // A step that counts its own work ("::ezp progress 3/10 files") says so under its name.
       if (sum && sum.unit != null && sum.total) progress = sum.done / sum.total;
-      // What it usually takes (f195): beside the running step's time, and in place of "—" on
-      // steps the run has not reached yet. Only while the run goes on: after it, "—" is the truth.
+      // What it usually takes (f195): beside the running step's time, and in place of the empty
+      // mark on steps the run has not reached yet. Only while the run goes on: after it, the empty
+      // mark is the truth.
       const usual = liveRun(r) && s.estimatedDuration && (state === 'running' || state === 'waiting') ? aboutTime(s.estimatedDuration) : undefined;
       return {
         key: String(i),
@@ -105,7 +107,7 @@ export function tilesFor(r: BuildHistoryEntry, now: number): TileModel[] {
         name: s.name,
         state,
         usual,
-        time: state === 'approval' ? 'needs you' : s.type === 'switch' && s.path ? `→ ${s.path}` : el != null ? formatDurationCompact(el) : state === 'waiting' && !usual ? '—' : undefined,
+        time: state === 'approval' ? 'needs you' : s.type === 'switch' && s.path ? `→ ${s.path}` : el != null ? formatDurationCompact(el) : state === 'waiting' && !usual ? EMPTY : undefined,
         progress,
         detail: sum && sum.unit != null && state === 'running' ? `${sum.done}/${sum.total} ${sum.unit}` : undefined,
         substeps: counter ? summaryStates(counter) : undefined,
@@ -242,7 +244,7 @@ export function declaredTiles(steps: DeclaredStep[] | undefined): TileModel[] {
       number: String(n + 1).padStart(2, '0'),
       name: s.name,
       state: 'waiting' as StepState,
-      time: s.type !== 'action' ? '—' : s.auto ? 'by itself' : 'on demand',
+      time: s.type !== 'action' ? EMPTY : s.auto ? 'by itself' : 'on demand',
       substeps: Array.isArray(s.steps) && s.steps.length ? s.steps.map((): StepState => 'waiting') : undefined,
       ...(s.type === 'action' ? { kind: 'action' as const, auto: s.auto === true } : {}),
     }));
