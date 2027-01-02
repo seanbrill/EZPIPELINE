@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Trash2, Download, RotateCcw, AlertTriangle, FileCode, RefreshCw } from 'lucide-react';
+import { Trash2, Download, RotateCcw, AlertTriangle, FileCode, RefreshCw, X } from 'lucide-react';
+import { IconButton } from '../ui/Button';
 import { format } from "date-fns";
 import { useAuth } from '../../contexts/AuthContext';
 import { useConfirm } from '../../contexts/ConfirmationContext';
@@ -252,9 +253,9 @@ const VersionsTab: React.FC<VersionsTabProps> = ({ pipelineTarget }) => {
                                 <RotateCcw className="w-5 h-5 text-blue-500" />
                                 Rollback to {selectedVersion}
                             </h3>
-                            <button onClick={() => setRollbackModalOpen(false)} className="text-slate-400 hover:text-white">
-                                <Trash2 className="w-5 h-5 rotate-45" /> {/* Close icon hack or import X */}
-                            </button>
+                            <IconButton label="Close" size="sm" tooltip={false} onClick={() => setRollbackModalOpen(false)}>
+                                <X className="size-4" />
+                            </IconButton>
                         </div>
 
                         <div className="p-6 flex-1 overflow-auto">
