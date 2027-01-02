@@ -1,14 +1,14 @@
 /**
  * When a build ran, said so a person can act on it.
  *
- * ── THE PROBLEM WITH A BARE TIME ───────────────────────────────────────────
+ * A bare time is the problem.
  *
  * The build row printed `toLocaleTimeString()`, which is fine for a run from
  * this morning and actively misleading for one from last week: "7:34:23 PM"
  * reads as today to everybody, every time. The dashboard keeps build history,
  * so most of what it shows is NOT from today.
  *
- * ── AND WHY NOT "2 DAYS AGO" ───────────────────────────────────────────────
+ * We do not write "2 days ago" either.
  *
  * Because these timestamps get correlated with Azure logs, container app
  * revisions and Postgres activity, and none of those take a relative phrase.

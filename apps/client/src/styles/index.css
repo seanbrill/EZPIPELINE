@@ -156,7 +156,7 @@ body {
 /* Anything that opts into its own ring keeps it: :where() has zero
  * specificity, so a component rule beats this without !important. */
 
-/* ── AN ACTION THAT IS READY TO PRESS SHOULD SAY SO ─────────────────────────
+/* An action that is ready to press should say so.
  *
  * "Promote to production" sits on every build card and spends almost all of
  * its life blocked, in amber. The moment the run finishes it turns green and
@@ -203,7 +203,7 @@ body {
   }
 }
 
-/* ── A COLLAPSED RUN THAT NEEDS SOMETHING FROM YOU ──────────────────────────
+/* A collapsed run that needs something from you has to show it on its bar.
  *
  * When a card is collapsed, its one bar is the only thing left saying what the
  * run is doing - the step that is parked on an approval gate is not on screen
@@ -246,7 +246,6 @@ body {
   }
 }
 
-/* ── TOASTS (f113) ─────────────────────────────────────────────────────────── */
 @keyframes toast-in {
   from { opacity: 0; transform: translateY(8px) scale(0.98); }
   to { opacity: 1; transform: none; }
@@ -267,7 +266,6 @@ body {
 /* Reduced motion zeroes the duration tokens, but the countdown is not
  * decoration: it must still run, so it keeps its own duration. */
 
-/* ── LOADING (f92, f93) ────────────────────────────────────────────────────── */
 @keyframes skel-shimmer {
   from { background-position: 100% 0; }
   to { background-position: -100% 0; }
@@ -293,7 +291,6 @@ body {
   .skel, .tile-sheen { animation: none; }
 }
 
-/* ── MENUS (f85) ───────────────────────────────────────────────────────────── */
 @keyframes menu-in {
   from { opacity: 0; transform: translateY(-4px) scale(0.98); }
   to { opacity: 1; transform: none; }

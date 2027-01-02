@@ -33,14 +33,14 @@ try {
 if (process.env.VITE_SERVER_PORT) serverPort = Number(process.env.VITE_SERVER_PORT);
 
 
-// ── THE BUILD STAMP THE HEADER SHOWS ───────────────────────────────────────
+// This is the build stamp the header shows.
 //
 // Asked for after an evening spent unable to answer one question: is the page
 // in front of me running the change that was just made? Three fixes went in
 // before the real fault was found, and a good part of that time went on
 // wondering whether the browser had the new code at all.
 //
-// ── READ FROM .git, NOT FROM `git` ─────────────────────────────────────────
+// The stamp reads from .git, not from `git`.
 //
 // This runs inside the client container, which has the repository mounted and
 // no git binary in it. So the two files that matter are read directly:
@@ -48,7 +48,7 @@ if (process.env.VITE_SERVER_PORT) serverPort = Number(process.env.VITE_SERVER_PO
 // packed-refs is the fallback for a ref that has been packed away, which is
 // the state a freshly cloned repository is in.
 //
-// ── A BUILD NUMBER, NOT A COMMIT COUNT, AND THE NAME IS THE HONEST ONE ─────
+// The build number is not a commit count, and the name is the honest one.
 //
 // Counting commits means walking the graph through zlib-compressed objects and
 // packfiles, which is a git implementation and not a version stamp. The reflog
@@ -60,7 +60,7 @@ if (process.env.VITE_SERVER_PORT) serverPort = Number(process.env.VITE_SERVER_PO
 // whenever the code moves - which is the entire question it exists to answer.
 // The commit beside it is the authoritative half.
 //
-// ── A VIRTUAL MODULE, NOT `define` ─────────────────────────────────────────
+// The stamp is a virtual module, not `define`.
 //
 // `define` is substituted at transform time and frozen for the life of the dev
 // server, so the stamp would have been whatever it was when vite started and
@@ -105,7 +105,7 @@ function appVersionPlugin() {
       return `export default ${JSON.stringify(stamp)};`;
     },
     configureServer(server: ViteDevServer) {
-      // ── POLLED, BECAUSE THE WATCHER CANNOT SEE THIS ────────────────────
+      // The stamp is polled, because the watcher cannot see this.
       //
       // The first version added .git to vite's own watcher and invalidated on
       // change. It did nothing, and the test that caught it was simply making

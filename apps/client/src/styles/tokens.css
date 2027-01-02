@@ -1,4 +1,4 @@
-/* ── EZPIPELINE v2 DESIGN TOKENS ──────────────────────────────────────────────
+/* These are the EZPipeline v2 design tokens.
  *
  * One palette, three themes, and every colour in the app comes from here.
  * The design sheet is the source: knitted project "EZPipeline", sheet
@@ -158,7 +158,7 @@
   --glow: 0 0 0 1px var(--primary-line), 0 8px 24px -8px rgba(5, 150, 105, 0.35);
 }
 
-/* ── MOTION (f110) ────────────────────────────────────────────────────────────
+/* These are the motion durations (f110).
  * Durations are named by what moves, so a modal and a toast cannot drift
  * apart by somebody picking 180ms in one place and 200ms in another. */
 :root {
@@ -182,7 +182,7 @@
   }
 }
 
-/* ── v1 ALIASES ──────────────────────────────────────────────────────────────
+/* These are the v1 aliases.
  * Read by the screens that have not been rebuilt yet. Delete with them. */
 :root,
 [data-theme] {
