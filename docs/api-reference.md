@@ -607,6 +607,8 @@ for everything else `api_reference` (the endpoints this token may call) and
 only a description, on a pipeline, a group or app-wide, without reading one. File uploads (multipart) are not
 available through `api_request`.
 
+`run_pipeline` also takes an optional `branch`, to build a branch other than the pipeline's own; a pipeline can refuse it ([agents.md](agents.md)).
+
 To follow a run, `get_run` takes `wait_seconds` (up to 50): it answers as soon
 as the run waits at a gate or finishes, or when the wait ends, with `changed`
 saying which. A program with an address of its own can be told instead, with a

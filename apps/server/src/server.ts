@@ -43,6 +43,7 @@ import { migratePhones } from "./migrations/021_phones.js";
 import { migrateSignIn } from "./migrations/022_sign_in.js";
 import { migrateWebhooks } from "./migrations/023_webhooks.js";
 import { migrateRunners } from "./migrations/024_runners.js";
+import { migrateRunBranch } from "./migrations/025_run_branch.js";
 import { startRunners } from "./services/runners.js";
 import { SchedulerService } from "./services/SchedulerService.js";
 import { BuildService } from "./services/BuildService.js";
@@ -124,6 +125,7 @@ try {
     migrateSignIn();
     migrateWebhooks();
     migrateRunners();
+    migrateRunBranch();
 } catch (e) {
     Logger.getInstance().warn(`Build triggered_by migration skipped or already applied: ${e}`);
 }

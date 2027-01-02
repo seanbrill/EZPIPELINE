@@ -12,6 +12,7 @@
  */
 import type { Request } from "express";
 import type { EZPIPELINEYAML } from "../controllers/EZPipelineController.js";
+import { layersFor, readEnv } from "./EnvLayers.js";
 import { useProofs, type Method } from "./signin.js";
 
 type WithSafety = Pick<EZPIPELINEYAML, "safety" | "appName">;
@@ -19,6 +20,27 @@ type WithSafety = Pick<EZPIPELINEYAML, "safety" | "appName">;
 /** Only a person may start it: any safety rule says so. */
 export const needsPerson = (p: WithSafety | undefined | null): boolean =>
   !!p?.safety && (p.safety.startedBy === "person" || !!p.safety.verify?.length || !!p.safety.typeToConfirm);
+
+/** A release pipeline: its name or id says release, or it is tagged prod. */
+const isRelease = (p: Pick<EZPIPELINEYAML, "appName" | "id" | "environment">): boolean =>
+  /release/i.test(`${p.appName ?? ""} ${p.id ?? ""}`) || /^prod(uction)?$/i.test(p.environment ?? "");
+
+/** Does any layer a run reads (app-wide, each group, the pipeline) hold a secret variable? Only the marks are looked at, never a value. */
+export const hasSecretVariables = (p: Pick<EZPIPELINEYAML, "id" | "appName" | "group" | "filePath">): boolean =>
+  layersFor(p).some((l) => readEnv(l.envFile).some((v) => v.secret));
+
+/**
+ * Why a caller may not ask this pipeline to build another branch, or null when it may. Its
+ * `safety.branch` decides when set. Unset, it is refused for a release pipeline and for one whose
+ * runs can see a secret variable: a branch's code would run with every secret its steps receive.
+ */
+export function whyBranchRefused(p: Pick<EZPIPELINEYAML, "safety" | "appName" | "id" | "environment" | "group" | "filePath">): string | null {
+  if (p.safety?.branch === "allow") return null;
+  if (p.safety?.branch === "refuse") return "its safety settings refuse one";
+  if (isRelease(p)) return "it is a release pipeline";
+  if (hasSecretVariables(p)) return "it has secret variables";
+  return null;
+}
 
 /** The checks a run of it needs, in the order the Run dialog asks them. */
 export function checksFor(p: WithSafety): Method[] {
@@ -29,6 +51,9 @@ export function checksFor(p: WithSafety): Method[] {
 
 /** Why automation may not start it, for a watch's or a schedule's own line. */
 export const heldBecause = (p: WithSafety) => `Held: ${p.appName} only starts from its Run button, by a person (its safety settings).`;
+
+/** A branch name a checkout takes: no leading dash, no "..", no spaces or shell characters. */
+export const validBranch = (b: string): boolean => /^[A-Za-z0-9_][A-Za-z0-9._\/+@-]{0,199}$/.test(b) && !b.includes("..") && !b.endsWith("/") && !b.endsWith(".lock");
 
 /** Who sent this request: a person in the app, a token, an agent, or the assistant's Run it. */
 export function viaOf(req: Request): "app" | "api" | "mcp" | "assistant" {

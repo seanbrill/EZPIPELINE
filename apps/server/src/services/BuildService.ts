@@ -282,6 +282,11 @@ export class BuildService {
         `).all(perPipeline);
     }
 
+    /** The branch a caller asked this run to build, so the run can say which one it built. */
+    public setBranch(id: string, branch: string) {
+        this.db.getDb().prepare("UPDATE builds SET branch = ? WHERE id = ?").run(branch, id);
+    }
+
     /** The computer a run runs on (2.4.0, f201), named as it was then: the run says where it ran after a rename or removal. */
     public setRunner(id: string, runnerId: string, name: string) {
         this.db.getDb().prepare("UPDATE builds SET runner_id = ?, runner_name = ? WHERE id = ?").run(runnerId, name, id);

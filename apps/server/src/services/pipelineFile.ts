@@ -10,7 +10,7 @@ import type { EZPIPELINEYAML, KubernetesConfig, Safety, Step } from "../controll
 
 export const ROOT_FIELDS = new Set(["id", "appName", "version", "description", "steps", "environment", "requireConfirmation", "confirmMessage", "kubernetes", "repository", "safety"]);
 /** `safety:` (2.2.0, f190 E3): what it takes to start a run. */
-export const SAFETY_FIELDS = new Set(["startedBy", "verify", "typeToConfirm"]);
+export const SAFETY_FIELDS = new Set(["startedBy", "verify", "typeToConfirm", "branch"]);
 /** `repository:` (2.2.0, f192 ③): the pipeline's repository, for its watches and its steps. */
 export const REPOSITORY_FIELDS = new Set(["url", "branch"]);
 export const STEP_FIELDS = new Set([
@@ -113,6 +113,7 @@ export function repositoryOf(v: unknown): { url: string; branch?: string } | nul
  *     startedBy: person                 only someone pressing Run, in the app
  *     verify: [authenticator, passkey]  checked just before it starts
  *     typeToConfirm: reset staging      a phrase to type
+ *     branch: refuse                    a caller may not ask it to build another branch
  *
  * Anything it does not know is dropped, so a typo never reads as a rule that holds.
  */
@@ -121,6 +122,7 @@ export function safetyOf(v: unknown): Safety | null {
   const o = v as Record<string, unknown>;
   const out: Safety = {};
   if (o.startedBy === "person") out.startedBy = "person";
+  if (o.branch === "allow" || o.branch === "refuse") out.branch = o.branch;
   const verify = (Array.isArray(o.verify) ? o.verify : typeof o.verify === "string" ? [o.verify] : [])
     .map((x) => (x === "mfa" ? "authenticator" : x))
     .filter((x): x is "authenticator" | "passkey" => x === "authenticator" || x === "passkey");
@@ -147,9 +149,10 @@ export function fieldWarnings(js: Record<string, unknown>): FieldWarning[] {
   if (safety && typeof safety === "object" && !Array.isArray(safety)) {
     const o = safety as Record<string, unknown>;
     for (const k of Object.keys(o)) {
-      if (!SAFETY_FIELDS.has(k)) out.push({ path: ["safety", k], message: `safety.${k} is not a safety rule, so it holds nothing back. They are startedBy, verify and typeToConfirm.` });
+      if (!SAFETY_FIELDS.has(k)) out.push({ path: ["safety", k], message: `safety.${k} is not a safety rule, so it holds nothing back. They are startedBy, verify, typeToConfirm and branch.` });
     }
     if (o.startedBy !== undefined && o.startedBy !== "person" && o.startedBy !== "anyone") out.push({ path: ["safety", "startedBy"], message: "safety.startedBy is person or anyone; anything else is anyone." });
+    if (o.branch !== undefined && o.branch !== "allow" && o.branch !== "refuse") out.push({ path: ["safety", "branch"], message: "safety.branch is allow or refuse; anything else is the default (refused for a release pipeline)." });
     const vs = Array.isArray(o.verify) ? o.verify : o.verify !== undefined ? [o.verify] : [];
     for (const x of vs) if (x !== "authenticator" && x !== "passkey" && x !== "mfa") out.push({ path: ["safety", "verify"], message: `safety.verify: ${JSON.stringify(x)} is not a check; they are authenticator and passkey.` });
   }

@@ -184,6 +184,8 @@ export interface BuildHistoryEntry {
     triggerVia?: 'app' | 'api' | 'mcp' | 'assistant';
     /** The token's or agent's name. */
     triggerLabel?: string;
+    /** The branch a caller asked it to build; absent when it built the pipeline's own. */
+    branch?: string;
     activeStep?: string;
     /** What the run contained. Empty when its workspace held no repository. */
     commits?: Commit[];

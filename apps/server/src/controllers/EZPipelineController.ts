@@ -27,6 +27,8 @@ export interface RunOptions {
   /** The repository and branch a watch saw move, over the pipeline's own `repository:`. */
   repoUrl?: string,
   branch?: string,
+  /** A branch the caller asked for (run_pipeline's `branch`): wins over the pipeline's own and a watch's, and the run records it. */
+  requestedBranch?: string,
   /**
    * Variables for THIS RUN ONLY, above every file-based layer.
    *
@@ -73,6 +75,8 @@ export interface EZPIPELINEYAML {
 }
 
 export interface Safety {
+  /** refuse: a caller cannot ask for another branch. Unset: allowed, except for a release pipeline (services/safety.ts allowsBranch). */
+  branch?: "allow" | "refuse";
   /** person: only someone pressing Run in the app; never a token, an agent, the assistant, a watch or a schedule. */
   startedBy?: "anyone" | "person";
   /** Checked just before it starts, in this order. */
@@ -269,6 +273,8 @@ export interface BuildHistoryEntry {
   triggerVia?: string;
   /** The API token's or agent's name. */
   triggerLabel?: string;
+  /** The branch a caller asked it to build; absent when it built the pipeline's own. */
+  branch?: string;
   id?: string;
   activeStep?: string;
   /** What this run contained. Empty when the workspace held no repository. */
@@ -322,11 +328,11 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 /** EZP_REPO_URL and EZP_REPO_BRANCH (2.2.0): what a watch saw move, else the pipeline's `repository:`. */
-export function repoEnv(pipeline: Pick<EZPIPELINEYAML, "repository">, options: Pick<RunOptions, "repoUrl" | "branch">): Record<string, string> {
+export function repoEnv(pipeline: Pick<EZPIPELINEYAML, "repository">, options: Pick<RunOptions, "repoUrl" | "branch" | "requestedBranch">): Record<string, string> {
   const url = options.repoUrl || pipeline.repository?.url;
   if (!url) return {};
   const fromWatch = !!options.repoUrl && options.repoUrl !== pipeline.repository?.url;
-  const branch = options.branch || (fromWatch ? undefined : pipeline.repository?.branch);
+  const branch = options.requestedBranch || options.branch || (fromWatch ? undefined : pipeline.repository?.branch);
   return branch ? { EZP_REPO_URL: url, EZP_REPO_BRANCH: branch } : { EZP_REPO_URL: url };
 }
 const PROJECT_ROOT = path.resolve(__dirname, "../../"); // apps/server root
@@ -430,6 +436,7 @@ export default class EZPipelineController extends EventEmitter {
         triggeredBy: (b as any).triggered_by || 'manual',
         triggerVia: (b as any).trigger_via ?? undefined,
         triggerLabel: (b as any).trigger_label ?? undefined,
+        branch: (b as { branch?: string | null }).branch ?? undefined,
         activeStep: activeStepName,
         // Why it failed, in one line (services/stepFailure.ts), redacted when it was written.
         error: b.status === 'failed' || b.status === 'error' ? ((b as any).error ?? undefined) : undefined,
@@ -1347,6 +1354,8 @@ export default class EZPipelineController extends EventEmitter {
       // badge said 'manual' for a run the poller had started.
       this.buildService.updateBuild(build.id, { triggeredBy: options.triggeredBy } as any);
     }
+    // Written to the row, which the runs list reads; the in-memory build does not carry it.
+    if (options.requestedBranch) this.buildService.setBranch(build.id, options.requestedBranch);
     if (options.triggerVia) this.buildService.setTrigger(build.id, options.triggerVia, options.triggerLabel);
 
     // Build specific directory: .../builds/<buildId>

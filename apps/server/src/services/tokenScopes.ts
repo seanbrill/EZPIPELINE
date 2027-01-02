@@ -144,7 +144,7 @@ export const ENDPOINTS: Endpoint[] = [
   E("GET", "/history/:pipeline", "runs", 1, "One pipeline's runs"),
   E("GET", "/pipelines/:id/rollback-plan", "runs", 1, "What rolling back to an earlier run would deploy"),
   E("POST", "/logs-stream/ticket", "runs", 1, "A one-use ticket for the live log stream"),
-  E("POST", "/run-pipeline", "runs", 2, "Start a run. Body {target: <pipeline id>, fromStep?, confirmed?} → {buildId}"),
+  E("POST", "/run-pipeline", "runs", 2, "Start a run. Body {target: <pipeline id>, fromStep?, confirmed?, branch?} → {buildId}"),
   E("POST", "/builds/:id/abort", "runs", 2, "Stop a run, or reject one waiting at a gate"),
   E("POST", "/builds/:id/action", "runs", 2, "Run a step's action button. Body {step}"),
   E("POST", "/builds/:id/rollback", "runs", 2, "Roll back to what this run deployed. Body {confirmed?}"),

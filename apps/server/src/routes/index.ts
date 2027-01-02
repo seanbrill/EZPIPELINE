@@ -51,7 +51,7 @@ import desktopRouter from "./desktop.js";
 import phoneRouter from "./phone.js";
 import signinRouter, { secondStepTicket } from "./signin.js";
 import { hasTotp, passkeysOf, removeTotp } from "../services/signin.js";
-import { heldBecause, needsPerson, refuseAutomated, refuseRun } from "../services/safety.js";
+import { whyBranchRefused, validBranch, heldBecause, needsPerson, refuseAutomated, refuseRun } from "../services/safety.js";
 import { clientIp } from "../services/phone/desktopLink.js";
 import selfhostRouter from "./selfhost.js";
 import environmentsRouter from "./environments.js";
@@ -1168,6 +1168,7 @@ router.post("/run-pipeline", authenticateToken, (req, res) => {
     const { target } = req.body;
     // "Rerun step": start at this step, in the workspace the last run left.
     const fromStep = typeof req.body?.fromStep === "string" && req.body.fromStep.trim() ? req.body.fromStep : undefined;
+    const branch = typeof req.body?.branch === "string" && req.body.branch.trim() ? req.body.branch.trim() : undefined;
     const user = (req as any).user;
     Logger.getInstance().info(`Received run-pipeline request for target: ${target} by user ${user.username}`);
 
@@ -1222,6 +1223,22 @@ router.post("/run-pipeline", authenticateToken, (req, res) => {
         return;
     }
 
+    if (branch !== undefined) {
+        if (!validBranch(branch)) {
+            res.status(400).json({ error: "invalid_branch", message: `"${branch}" is not a branch name a checkout takes.` });
+            return;
+        }
+        const why = whyBranchRefused(pipeline);
+        if (why) {
+            res.status(403).json({ error: "branch_refused", message: `${pipeline.appName} does not build another branch: ${why}. Run it without a branch, or set safety.branch: allow in its file.` });
+            return;
+        }
+        if (!pipeline.repository?.url) {
+            res.status(400).json({ error: "no_repository", message: `${pipeline.appName} has no repository: its steps get no EZP_REPO_BRANCH to build "${branch}" from.` });
+            return;
+        }
+    }
+
     // requireConfirmation is a rule about the pipeline, not about one screen: a
     // run started any way at all (the API, the palette, a script) has to say it
     // was confirmed. Schedules and git watches were set up by someone who could
@@ -1264,6 +1281,7 @@ router.post("/run-pipeline", authenticateToken, (req, res) => {
       triggeredBy: user?.username ? String(user.username) : 'manual',
       ...triggerOfRequest(req),
       fromStep,
+      requestedBranch: branch,
     }).catch(e => {
         Logger.getInstance().error(`Pipeline run failed for ${pipelineTarget}`, e);
     });

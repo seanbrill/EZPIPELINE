@@ -147,6 +147,7 @@ export default function RunPage() {
               <dt className="text-fg-3">Started by</dt><dd>{t.kind === 'auto' ? <>a watch on <span className="font-mono">{branchOf(run.triggeredBy) ?? 'a branch'}</span></> : t.kind === 'schedule' ? 'its schedule'
                 : t.kind === 'person' ? (t.who ?? 'a person')
                   : <>{t.who ?? 'a person'} <span className="text-fg-3">{t.kind === 'assistant' ? 'from the assistant' : t.kind === 'api' ? `with the API token ${run.triggerLabel ?? ''}` : `through the agent ${run.triggerLabel ?? ''}`.trim()}</span></>}</dd>
+              {run.branch && <><dt className="text-fg-3">Branch</dt><dd className="truncate font-mono" title={run.branch}>{run.branch}</dd></>}
               {run.group && <><dt className="text-fg-3">Group</dt><dd className="truncate">{run.group}</dd></>}
               {run.environment && <><dt className="text-fg-3">Environment</dt><dd>{run.environment}</dd></>}
               <dt className="text-fg-3">Run id</dt><dd className="truncate font-mono text-[12px] text-fg-2" title={run.id}>{run.id}</dd>

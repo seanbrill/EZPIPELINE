@@ -66,7 +66,7 @@ const text = (v: unknown) => ({ content: [{ type: "text" as const, text: typeof 
 const fail = (e: unknown) => ({ content: [{ type: "text" as const, text: `Error: ${(e as Error).message}` }], isError: true });
 
 interface Target { id: string; appName: string; group?: string; environment?: string; description?: string; filePath?: string; steps?: { name: string; type?: string }[]; permissions?: Record<string, boolean>; requireConfirmation?: boolean; confirmMessage?: string; safety?: Safety }
-interface Run { id: string; pipelineId: string; pipelineName: string; buildNumber: number; status: string; startTime: string; endTime?: string; duration?: number; triggeredBy?: string; error?: string; activeStep?: string; commitSha?: string; commits?: { shortSha: string; subject: string; author: string }[]; steps: { name: string; status: string; type?: string; duration?: number; failure?: { exitCode?: number | null; meaning?: string; lastLines?: string[] } }[] }
+interface Run { id: string; pipelineId: string; pipelineName: string; buildNumber: number; status: string; startTime: string; endTime?: string; duration?: number; triggeredBy?: string; error?: string; activeStep?: string; commitSha?: string; branch?: string; commits?: { shortSha: string; subject: string; author: string }[]; steps: { name: string; status: string; type?: string; duration?: number; failure?: { exitCode?: number | null; meaning?: string; lastLines?: string[] } }[] }
 
 /** A pipeline by id, or by name when that names exactly one. */
 async function findPipeline(call: Call, ref: string): Promise<Target> {
@@ -100,10 +100,11 @@ function waitForRun(id: string, was: string, ms: number): Promise<boolean> {
   });
 }
 
-const runSummary = (r: Run) => ({
+export const runSummary = (r: Run) => ({
   run_id: r.id, pipeline: r.pipelineName, pipeline_id: r.pipelineId, number: r.buildNumber, status: r.status,
   started: r.startTime, ended: r.endTime ?? null, duration_ms: r.duration ?? null, triggered_by: r.triggeredBy ?? null,
   waiting_at: r.status === "paused" ? r.activeStep ?? null : undefined,
+  ...(r.branch ? { branch: r.branch } : {}),
   commit: r.commits?.[0] ? `${r.commits[0].shortSha} ${r.commits[0].subject}` : r.commitSha ?? null,
 });
 
@@ -239,14 +240,14 @@ function buildServer(call: Call, grant: Grant): McpServer {
   }));
 
   gate("runs", 2, server.registerTool("run_pipeline", {
-    title: "Run a pipeline", description: "Start a run. from_step reruns from that step in the workspace the last run left. A pipeline that asks for confirmation (get_pipeline's asks_first says what it asks) needs confirmed: true, after the person said yes. One that only a person may start (only_a_person) is refused here: the person presses Run in EZPipeline.",
-    inputSchema: { pipeline: z.string(), from_step: z.string().optional(), confirmed: z.boolean().optional() },
+    title: "Run a pipeline", description: "Start a run. from_step reruns from that step in the workspace the last run left. branch builds that branch instead of the pipeline's own (its steps get it as EZP_REPO_BRANCH, and the run shows it); a pipeline can refuse one, and release pipelines do unless their safety settings allow it. A pipeline that asks for confirmation (get_pipeline's asks_first says what it asks) needs confirmed: true, after the person said yes. One that only a person may start (only_a_person) is refused here: the person presses Run in EZPipeline.",
+    inputSchema: { pipeline: z.string(), from_step: z.string().optional(), confirmed: z.boolean().optional(), branch: z.string().optional() },
     annotations: { destructiveHint: false, openWorldHint: true },
-  }, async ({ pipeline, from_step, confirmed }) => {
+  }, async ({ pipeline, from_step, confirmed, branch }) => {
     try {
       const t = await findPipeline(call, pipeline);
-      const r = await call<{ buildId: string }>("/run-pipeline", { body: { target: t.id, fromStep: from_step, confirmed } });
-      return text({ started: true, run_id: r.buildId, pipeline: t.appName, hint: "Follow it with get_run and wait_seconds (it answers when the run waits at a gate or finishes); read its log with get_run_log." });
+      const r = await call<{ buildId: string }>("/run-pipeline", { body: { target: t.id, fromStep: from_step, confirmed, branch } });
+      return text({ started: true, run_id: r.buildId, pipeline: t.appName, ...(branch ? { branch } : {}), hint: "Follow it with get_run and wait_seconds (it answers when the run waits at a gate or finishes); read its log with get_run_log." });
     } catch (e) { return fail(e); }
   }));
 
