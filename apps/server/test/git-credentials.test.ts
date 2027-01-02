@@ -94,8 +94,6 @@ describe("credential encryption", () => {
   });
 });
 
-// ── Which credential a write uses ──────────────────────────────────────────
-//
 // THE ORDER IS A BUG I WROTE AND CAUGHT BY MEASURING IT. The obvious
 // `ORDER BY (test_can_write = 1) DESC` gives 1, 0 and NULL, and SQLite sorts
 // NULL below 0 - so a credential PROVEN read-only outranked every credential
@@ -147,8 +145,6 @@ describe("credentialForGroup ordering", () => {
   });
 });
 
-// ── Making a key here, and reading with one ────────────────────────────────
-//
 // THE REQUEST. Setting up a second repository meant `docker exec ... ssh-keygen`
 // into the data volume, a second command to print the public half, an edit to
 // this project's own Dockerfile so ssh knew which key went with which

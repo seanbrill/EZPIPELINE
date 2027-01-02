@@ -59,15 +59,12 @@ const UI_URL = pathToFileURL(UI).href;
 const PRELOAD = join(here, "preload.cjs");
 const ICONS = join(here, "icons");
 
-// ---------------------------------------------------------------------------
-// What the person chose, kept in userData/desktop.json.
 const configFile = join(userData, "desktop.json");
 const readConfig = () => { try { return JSON.parse(readFileSync(configFile, "utf8")); } catch { return {}; } };
 let config = readConfig();
 const saveConfig = (patch) => { config = { ...config, ...patch }; mkdirSync(userData, { recursive: true }); writeFileSync(configFile, JSON.stringify(config, null, 2)); };
 
-// ---------------------------------------------------------------------------
-// A log per launch, kept in userData/logs: a desktop app has no console anyone reads.
+// A desktop app has no console anyone reads, so each launch keeps a log in userData/logs.
 let logFile = "", logStream, logged = 0;
 function startLog() {
   try {
@@ -87,7 +84,6 @@ function log(text) {
   logStream.write(s.endsWith("\n") ? s : `${s}\n`);
 }
 
-// ---------------------------------------------------------------------------
 let server = null;       // the local server, when running on this computer
 let origin = "";         // what the window shows: http://127.0.0.1:<port>, or the server's
 let win = null;
@@ -175,8 +171,6 @@ async function openWindow(path) {
   return win;
 }
 
-// ---------------------------------------------------------------------------
-// Running on this computer.
 function starting(step) { win?.webContents.send("ezp:starting", step); }
 
 /** The engine named, ready to run the image; or why not, in words. */
@@ -259,9 +253,8 @@ async function launch({ runtime: how, engine }) {
   startRunner("local");
 }
 
-// ---------------------------------------------------------------------------
-// Phones (2.1.0, f186): what a page asked for, done here; and what only the app knows, told
-// to the server (POST /desktop/report), which shows it in Settings › Your phone and on a phone.
+// Pages ask for some things here, and only the app knows others; those go to the server
+// (POST /desktop/report), which shows them in Settings and on a phone.
 const TRUST = (() => { try { return readFileSync(join(UI, "trust.html"), "utf8"); } catch { return "<!doctype html><p>EZPipeline</p><script>var EZP=/*EZP*/null</script>"; } })();
 
 function lanFor(s) {
@@ -312,9 +305,7 @@ async function report() {
   } catch { reported = ""; }
 }
 
-// ---------------------------------------------------------------------------
-// Running pipelines here for a server (2.4.0, f201; runner.mjs): Settings › Where it runs › Run
-// pipelines on this Mac. One loop per server that turned it on: this computer's own ("local"),
+// One loop per server that turned on running pipelines here: this computer's own ("local"),
 // or one elsewhere (its address, https). Each server's runner secret is sealed with the
 // system's keychain (safeStorage) in desktop.json's runners.
 const RUNS = join(userData, "runs");
@@ -408,8 +399,6 @@ async function probe(raw) {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Connections (f185): switching what the window shows.
 let pageConnections = false;   // the page shown draws the tag and Manage connections (2.1 and later)
 
 async function loadIn(url) {
@@ -564,8 +553,7 @@ async function changeServer(skipAsk = false) {
   await reallyQuit(0);
 }
 
-// ---------------------------------------------------------------------------
-// Quitting. A run going on this computer stops with the server, so it asks first.
+// A run going on this computer stops with the server, so quitting asks first.
 async function reallyQuit(code = 0) {
   if (quitting && code === 0) return;
   quitting = true;
@@ -626,8 +614,6 @@ app.on("window-all-closed", () => {
 });
 app.on("activate", () => void openWindow());
 
-// ---------------------------------------------------------------------------
-// What the pages may ask (preload.cjs).
 ipcMain.handle("ezp:info", (e) => {
   if (!trusted(e)) return null;
   const c = server?.container;
@@ -798,7 +784,6 @@ ipcMain.handle("ezp:runner", async (e, what, arg) => {
 ipcMain.handle("ezp:can-touchid", (e) => touchId.can(e.senderFrame?.url));
 ipcMain.handle("ezp:touchid", (e, reason, challengeId) => touchId.ask(e.senderFrame?.url, reason, challengeId));
 
-// ---------------------------------------------------------------------------
 let about = null;
 function openAbout() {
   if (about && !about.isDestroyed()) { about.focus(); return; }
@@ -855,7 +840,6 @@ async function checkNow() {
   if (msg.page && response === 0) void shell.openExternal(msg.page);
 }
 
-// ---------------------------------------------------------------------------
 app.whenReady().then(async () => {
   startLog();
   log(`EZPipeline ${VERSION} on ${process.platform}-${process.arch}, Electron ${process.versions.electron}, ${prod ? "prod" : "dev"}, started ${new Date().toString()}`);

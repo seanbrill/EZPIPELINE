@@ -37,8 +37,6 @@ test("TOTP: a step either side of now, never twice, never an old one", () => {
   assert.match(otpauthUrl("EZPipeline", "admin", b32), /^otpauth:\/\/totp\/EZPipeline%3Aadmin\?secret=GEZ.*&issuer=EZPipeline/);
 });
 
-// ── A software authenticator ────────────────────────────────────────────────
-
 function cbor(v: unknown): Buffer {
   const head = (major: number, n: number) => n < 24 ? Buffer.from([(major << 5) | n]) : n < 256 ? Buffer.from([(major << 5) | 24, n]) : Buffer.from([(major << 5) | 25, n >> 8, n & 255]);
   if (typeof v === "number") return v >= 0 ? head(0, v) : head(1, -1 - v);

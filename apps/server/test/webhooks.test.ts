@@ -105,8 +105,6 @@ test("the run, as each event tells it", () => {
   assert.equal("error" in started, false);
 });
 
-/* ── Sending ────────────────────────────────────────────────────────────── */
-
 interface Got { url: string; headers: http.IncomingHttpHeaders; body: string }
 let receiver: http.Server;
 let base = "";
@@ -152,8 +150,6 @@ test("post: the body as given, a 2xx is delivered, a redirect is not followed, n
   const meta = await w.post("http://169.254.169.254/latest/meta-data", "{}", {});
   assert.equal(meta.status, null); assert.match(String(meta.error), /refused: a link-local/);
 });
-
-/* ── End to end, on a database of its own ───────────────────────────────── */
 
 test("a run that waits at a gate and finishes: waiting first, finished once, signed, only for those who may see it", async () => {
   const { DatabaseService } = await import("../src/services/Database.js");
