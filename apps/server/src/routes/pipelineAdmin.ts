@@ -16,6 +16,7 @@ import { DatabaseService } from "../services/Database.js";
 import { canOnPipeline } from "../services/access.js";
 import { authenticateToken } from "../middleware/auth.js";
 import { PIPELINES_DIR } from "../config/index.js";
+import { errorCode } from "./errorCode.js";
 
 const router = Router();
 
@@ -46,15 +47,15 @@ router.get("/pipelines/:id/footprint", authenticateToken, (req, res) => {
   try {
     const { p, names, bundle } = find(req);
     res.json({ id: p.id, appName: p.appName, folder: bundle, ...footprint(names) });
-  } catch (e: any) { res.status(e.status ?? 500).json({ error: e.message }); }
+  } catch (e: any) { res.status(e.status ?? 500).json({ error: errorCode(e.status ?? 500), message: e.message }); }
 });
 
 router.delete("/pipelines/:id", authenticateToken, (req, res) => {
   try {
     const { p, yamlDir, bundle, names } = find(req);
-    if (String(req.body?.confirm ?? "") !== p.appName) { res.status(400).json({ error: `Type "${p.appName}" to confirm.` }); return; }
+    if (String(req.body?.confirm ?? "") !== p.appName) { res.status(400).json({ error: errorCode(400), message: `Type "${p.appName}" to confirm.` }); return; }
     const fp = footprint(names);
-    if (fp.live > 0) { res.status(409).json({ error: "A run of this pipeline is going. Cancel it first." }); return; }
+    if (fp.live > 0) { res.status(409).json({ error: "run_in_progress", message: "A run of this pipeline is going. Cancel it first." }); return; }
 
     const db = DatabaseService.getInstance().getDb();
     const marks = names.map(() => "?").join(",");
@@ -69,7 +70,7 @@ router.delete("/pipelines/:id", authenticateToken, (req, res) => {
 
     EZPipelineController.instance.refreshTargets();
     res.json({ ok: true, removed: fp });
-  } catch (e: any) { res.status(e.status ?? 500).json({ error: e.message }); }
+  } catch (e: any) { res.status(e.status ?? 500).json({ error: errorCode(e.status ?? 500), message: e.message }); }
 });
 
 export default router;

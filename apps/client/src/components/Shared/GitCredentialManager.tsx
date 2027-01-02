@@ -9,6 +9,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useConfirm } from '../../contexts/ConfirmationContext';
 import { useToast } from '../../contexts/ToastContext';
 import API_URL from '../../config/api';
+import { errorText } from '../../lib/api';
 
 /**
  * The git credentials a group's pipelines run with.
@@ -85,8 +86,7 @@ const GitCredentialManager: React.FC<{ group: string }> = ({ group }) => {
                 headers: { Authorization: `Bearer ${token}` },
             });
             if (!res.ok) {
-                const body: { message?: string; error?: string } = await res.json().catch(() => ({}));
-                throw new Error(body.message ?? body.error ?? String(res.status));
+                throw new Error(errorText(await res.json().catch(() => null)) || String(res.status));
             }
             const data: { credentials?: Cred[] } = await res.json();
             setCreds(data.credentials || []);
@@ -106,7 +106,7 @@ const GitCredentialManager: React.FC<{ group: string }> = ({ group }) => {
                 body: JSON.stringify(form),
             });
             const data = await res.json().catch(() => ({}));
-            if (!res.ok) throw new Error(data.error || String(res.status));
+            if (!res.ok) throw new Error(errorText(data) || String(res.status));
             toast.success(`Saved ${form.name}. Test it before something depends on it.`);
             setForm({ name: '', kind: 'ssh_key', secret: '', username: '' });
             setAdding(false);
@@ -125,7 +125,7 @@ const GitCredentialManager: React.FC<{ group: string }> = ({ group }) => {
                 body: JSON.stringify({ name: generateName }),
             });
             const data = await res.json().catch(() => ({}));
-            if (!res.ok) throw new Error(data.error || String(res.status));
+            if (!res.ok) throw new Error(errorText(data) || String(res.status));
             toast.success(`Made ${generateName}. Add its public key to the repository, then test it.`);
             setGenerateName('');
             setGenerating(false);
@@ -145,7 +145,7 @@ const GitCredentialManager: React.FC<{ group: string }> = ({ group }) => {
                 body: JSON.stringify({ useForReads: on }),
             });
             const data = await res.json().catch(() => ({}));
-            if (!res.ok) throw new Error(data.error || String(res.status));
+            if (!res.ok) throw new Error(errorText(data) || String(res.status));
             toast.success(on
                 ? `Pipelines and watches in ${group} now read with ${c.name}`
                 : `${c.name} is no longer read with. Pipelines here are back on the host's own key.`);
@@ -176,7 +176,7 @@ const GitCredentialManager: React.FC<{ group: string }> = ({ group }) => {
                 body: JSON.stringify(testRepo.trim() ? { repoUrl: testRepo.trim() } : {}),
             });
             const data = await res.json().catch(() => ({}));
-            if (!res.ok) throw new Error(data.error || String(res.status));
+            if (!res.ok) throw new Error(errorText(data) || String(res.status));
             // The WRITE result is the one worth announcing, because it is the
             // one that was silently wrong for months. Unless the key is only
             // there to be read with: then reading is the whole job, and

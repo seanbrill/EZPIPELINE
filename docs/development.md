@@ -112,10 +112,10 @@ res.status(503).json({
 A bare code the interface cannot explain is a bug. So is a bare sentence, for
 the opposite reason: nothing can branch on it.
 
-The client shows `message` when there is one and `error` otherwise
-(`apps/client/src/lib/api.ts`), so older routes that put a sentence in `error`
-still read well. When you touch one, give it a code and move the sentence to
-`message`.
+Every route answers this way. The client shows `message` when there is one and
+`error` otherwise (`errorText` in `apps/client/src/lib/api.ts`), so a sentence in
+`error` from an older caller still reads well. Where a route only has a thrown
+message, `errorCode(status)` in `routes/errorCode.ts` gives the code.
 
 ### Never return an empty array to signal failure
 

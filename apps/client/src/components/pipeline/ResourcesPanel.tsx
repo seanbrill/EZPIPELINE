@@ -10,7 +10,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, File, KeyRound, MoreHorizontal, Upload } from 'lucide-react';
-import { api } from '../../lib/api';
+import { api, errorText } from '../../lib/api';
 import API_URL from '../../config/api';
 import { useToast } from '../../contexts/ToastContext';
 import { useConfirm } from '../../contexts/ConfirmationContext';
@@ -54,7 +54,7 @@ export function ResourcesPanel({ scope }: { scope: EnvScope }) {
       body.append('file', f);
       try {
         const res = await fetch(`${API_URL}/api/resources`, { method: 'POST', body, headers: { Authorization: `Bearer ${localStorage.getItem('token') ?? ''}` } });
-        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? res.statusText);
+        if (!res.ok) throw new Error(errorText(await res.json().catch(() => null)) ?? res.statusText);
       } catch (e) { toast.error(`Could not upload ${f.name}`, { description: (e as Error).message }); }
     }
     setBusy(false);

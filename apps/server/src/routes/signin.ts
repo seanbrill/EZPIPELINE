@@ -56,6 +56,7 @@ import {
 import { BuildService } from "../services/BuildService.js";
 import { otpauthUrl } from "../services/totp.js";
 import { ALGS, rpFor, verifyAssertion, verifyRegistration, WebAuthnError, type Alg } from "../services/webauthn.js";
+import { errorCode } from "./errorCode.js";
 
 const router = Router();
 const db = () => DatabaseService.getInstance().getDb();
@@ -76,7 +77,7 @@ export function notAPerson(req: Request): string | null {
 
 function person(req: Request, res: Response): Person | null {
   const why = notAPerson(req);
-  if (why) { res.status(403).json({ error: why }); return null; }
+  if (why) { res.status(403).json({ error: errorCode(403), message: why }); return null; }
   return personOf(req)!;
 }
 
@@ -147,7 +148,7 @@ router.post("/me/totp/start", authenticateToken, (req, res) => {
 router.post("/me/totp/confirm", authenticateToken, (req, res) => {
   const u = person(req, res); if (!u) return;
   const codes = confirmTotp(u.id, req.body?.code);
-  if (!codes) { res.status(400).json({ error: "That code is not right. Type the 6 digits the app shows now." }); return; }
+  if (!codes) { res.status(400).json({ error: "wrong_code", message: "That code is not right. Type the 6 digits the app shows now." }); return; }
   Logger.getInstance().info(`${u.username} added an authenticator app`);
   res.json({ recoveryCodes: codes });
 });
@@ -155,10 +156,10 @@ router.post("/me/totp/confirm", authenticateToken, (req, res) => {
 router.post("/me/totp/recovery", authenticateToken, (req, res) => {
   const u = person(req, res); if (!u) return;
   const r = checkTotp(u.id, req.body?.code);
-  if (r === "wait") { res.status(429).json({ error: `Too many wrong codes. Try again in ${Math.ceil(waitFor(`totp:${u.id}`) / 60)} minutes.` }); return; }
-  if (!r) { res.status(400).json({ error: "That code is not right. Type a code from the app, or a recovery code." }); return; }
+  if (r === "wait") { res.status(429).json({ error: errorCode(429), message: `Too many wrong codes. Try again in ${Math.ceil(waitFor(`totp:${u.id}`) / 60)} minutes.` }); return; }
+  if (!r) { res.status(400).json({ error: "wrong_code", message: "That code is not right. Type a code from the app, or a recovery code." }); return; }
   const codes = renewRecoveryCodes(u.id);
-  if (!codes) { res.status(409).json({ error: "You have no authenticator app." }); return; }
+  if (!codes) { res.status(409).json({ error: "no_authenticator", message: "You have no authenticator app." }); return; }
   Logger.getInstance().info(`${u.username} made new recovery codes`);
   res.json({ recoveryCodes: codes });
 });
@@ -166,8 +167,8 @@ router.post("/me/totp/recovery", authenticateToken, (req, res) => {
 router.delete("/me/totp", authenticateToken, (req, res) => {
   const u = person(req, res); if (!u) return;
   const r = checkTotp(u.id, req.body?.code);
-  if (r === "wait") { res.status(429).json({ error: `Too many wrong codes. Try again in ${Math.ceil(waitFor(`totp:${u.id}`) / 60)} minutes.` }); return; }
-  if (!r) { res.status(400).json({ error: "That code is not right. Type a code from the app, or a recovery code." }); return; }
+  if (r === "wait") { res.status(429).json({ error: errorCode(429), message: `Too many wrong codes. Try again in ${Math.ceil(waitFor(`totp:${u.id}`) / 60)} minutes.` }); return; }
+  if (!r) { res.status(400).json({ error: "wrong_code", message: "That code is not right. Type a code from the app, or a recovery code." }); return; }
   removeTotp(u.id);
   Logger.getInstance().info(`${u.username} removed their authenticator app`);
   res.json({ ok: true });
@@ -176,7 +177,7 @@ router.delete("/me/totp", authenticateToken, (req, res) => {
 router.post("/me/passkeys/options", authenticateToken, (req, res) => {
   const u = person(req, res); if (!u) return;
   const rp = rpOf(req);
-  if (!rp) { res.status(409).json({ error: NO_RP }); return; }
+  if (!rp) { res.status(409).json({ error: errorCode(409), message: NO_RP }); return; }
   const { id, challenge } = newChallenge("register", u.id, rp);
   const row = userRow(u.id);
   res.json({
@@ -197,43 +198,43 @@ router.post("/me/passkeys/options", authenticateToken, (req, res) => {
 router.post("/me/passkeys", authenticateToken, (req, res) => {
   const u = person(req, res); if (!u) return;
   const c = takeChallenge(req.body?.challengeId, "register", u.id);
-  if (!c || !c.origin || !c.rpId) { res.status(400).json({ error: "That request ran out. Try again." }); return; }
+  if (!c || !c.origin || !c.rpId) { res.status(400).json({ error: "challenge_expired", message: "That request ran out. Try again." }); return; }
   const r = req.body?.response ?? {};
-  if (typeof r.clientDataJSON !== "string" || typeof r.attestationObject !== "string") { res.status(400).json({ error: "The browser's answer was not complete." }); return; }
+  if (typeof r.clientDataJSON !== "string" || typeof r.attestationObject !== "string") { res.status(400).json({ error: "incomplete_answer", message: "The browser's answer was not complete." }); return; }
   try {
     const p = verifyRegistration(r, { challenge: c.challenge, origin: c.origin, rpId: c.rpId });
-    if (passkeyById(p.id)) { res.status(409).json({ error: "That passkey is added already." }); return; }
+    if (passkeyById(p.id)) { res.status(409).json({ error: "passkey_exists", message: "That passkey is added already." }); return; }
     const name = typeof req.body?.name === "string" && req.body.name.trim() ? req.body.name.trim() : "Passkey";
     addPasskey(u.id, { id: p.id, name, rpId: c.rpId, jwk: p.jwk, alg: p.alg, signCount: p.signCount, backedUp: p.backedUp });
     Logger.getInstance().info(`${u.username} added a passkey (${name}) for ${c.rpId}`);
     res.json({ id: p.id, name });
   } catch (e) {
-    res.status(400).json({ error: e instanceof WebAuthnError || e instanceof Error ? e.message : "The passkey did not check out." });
+    res.status(400).json({ error: errorCode(400), message: e instanceof WebAuthnError || e instanceof Error ? e.message : "The passkey did not check out." });
   }
 });
 
 router.patch("/me/passkeys/:id", authenticateToken, (req, res) => {
   const u = person(req, res); if (!u) return;
   const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
-  if (!name) { res.status(400).json({ error: "Give it a name." }); return; }
-  if (!renamePasskey(u.id, String(req.params.id), name)) { res.status(404).json({ error: "No such passkey." }); return; }
+  if (!name) { res.status(400).json({ error: "name_required", message: "Give it a name." }); return; }
+  if (!renamePasskey(u.id, String(req.params.id), name)) { res.status(404).json({ error: "no_such_passkey", message: "No such passkey." }); return; }
   res.json({ ok: true });
 });
 
 router.delete("/me/passkeys/:id", authenticateToken, (req, res) => {
   const u = person(req, res); if (!u) return;
-  if (!removePasskey(u.id, String(req.params.id))) { res.status(404).json({ error: "No such passkey." }); return; }
+  if (!removePasskey(u.id, String(req.params.id))) { res.status(404).json({ error: "no_such_passkey", message: "No such passkey." }); return; }
   Logger.getInstance().info(`${u.username} removed a passkey`);
   res.json({ ok: true });
 });
 
 router.put("/me/touch-id", authenticateToken, (req, res) => {
   const u = person(req, res); if (!u) return;
-  if (!startedByDesktop()) { res.status(409).json({ error: "Touch ID is for EZPipeline on this computer, in its app." }); return; }
+  if (!startedByDesktop()) { res.status(409).json({ error: "desktop_only", message: "Touch ID is for EZPipeline on this computer, in its app." }); return; }
   if (req.body?.on === true) {
     // Turning it on asks for Touch ID once, so it is the person at this Mac who says so.
     const c = takeChallenge(req.body?.challengeId, "verify", u.id);
-    if (!c?.vouched) { res.status(400).json({ error: "Touch ID did not pass. Try again." }); return; }
+    if (!c?.vouched) { res.status(400).json({ error: "touch_id_failed", message: "Touch ID did not pass. Try again." }); return; }
     setTouchId(u.id, true);
   } else setTouchId(u.id, false);
   res.json({ on: touchIdOn(u.id) });
@@ -255,17 +256,17 @@ function ticketOf(req: Request): { uid: number; rem: number } | null {
 
 router.post("/login/second", (req, res) => {
   const t = ticketOf(req);
-  if (!t) { res.status(401).json({ error: "That sign-in ran out. Start again with your password." }); return; }
+  if (!t) { res.status(401).json({ error: "sign_in_expired", message: "That sign-in ran out. Start again with your password." }); return; }
   const user = userRow(t.uid);
-  if (!user) { res.status(401).json({ error: "That account no longer exists." }); return; }
+  if (!user) { res.status(401).json({ error: "no_such_user", message: "That account no longer exists." }); return; }
   let ok = false;
   if (req.body?.method === "email") ok = checkMailedCode(user.id, req.body?.code);
   else {
     const r = checkTotp(user.id, req.body?.code);
-    if (r === "wait") { res.status(429).json({ error: `Too many wrong codes. Try again in ${Math.ceil(waitFor(`totp:${user.id}`) / 60)} minutes.` }); return; }
+    if (r === "wait") { res.status(429).json({ error: errorCode(429), message: `Too many wrong codes. Try again in ${Math.ceil(waitFor(`totp:${user.id}`) / 60)} minutes.` }); return; }
     ok = !!r;
   }
-  if (!ok) { res.status(401).json({ error: "That code is not right." }); return; }
+  if (!ok) { res.status(401).json({ error: "wrong_code", message: "That code is not right." }); return; }
   let deviceToken: string | undefined;
   if (req.body?.rememberMe) {
     deviceToken = uuidv4();
@@ -276,26 +277,26 @@ router.post("/login/second", (req, res) => {
 
 router.post("/login/second/email", async (req, res) => {
   const t = ticketOf(req);
-  if (!t) { res.status(401).json({ error: "That sign-in ran out. Start again with your password." }); return; }
+  if (!t) { res.status(401).json({ error: "sign_in_expired", message: "That sign-in ran out. Start again with your password." }); return; }
   const user = userRow(t.uid);
-  if (!user?.email || !MailService.getInstance().isConfigured()) { res.status(409).json({ error: "No code can be emailed: mail is not set up, or the account has no email." }); return; }
+  if (!user?.email || !MailService.getInstance().isConfigured()) { res.status(409).json({ error: "email_unavailable", message: "No code can be emailed: mail is not set up, or the account has no email." }); return; }
   await EmailService.getInstance().sendMFACode(user.email, newMailedCode(user.id));
   res.json({ sent: String(user.email).replace(/^(.)(.*)(@.*)$/, "$1•••$3") });
 });
 
 router.post("/login/passkey/options", (req, res) => {
   const rp = rpOf(req);
-  if (!rp) { res.status(409).json({ error: NO_RP }); return; }
+  if (!rp) { res.status(409).json({ error: errorCode(409), message: NO_RP }); return; }
   const { id, challenge } = newChallenge("sign-in", null, rp);
   res.json({ challengeId: id, options: { challenge, rpId: rp.rpId, userVerification: "preferred", timeout: 120_000, allowCredentials: [] } });
 });
 
 router.post("/login/passkey", (req, res) => {
-  if (!AUTH_CONFIG.required) { res.status(409).json({ error: "Sign-in is off on this instance." }); return; }
+  if (!AUTH_CONFIG.required) { res.status(409).json({ error: "sign_in_off", message: "Sign-in is off on this instance." }); return; }
   const r = checkPasskey(req, "sign-in", null);
-  if ("error" in r) { res.status(401).json({ error: r.error }); return; }
+  if ("error" in r) { res.status(401).json({ error: errorCode(401), message: r.error }); return; }
   const user = userRow(r.userId);
-  if (!user) { res.status(401).json({ error: "That account no longer exists." }); return; }
+  if (!user) { res.status(401).json({ error: "no_such_user", message: "That account no longer exists." }); return; }
   // A passkey that did not check who was there is one thing, not two: the second step still applies.
   if (!r.userVerified && hasTotp(user.id)) {
     res.json({ twoStep: true, ticket: secondStepTicket(user.id, !!req.body?.remember), username: user.username });
@@ -311,22 +312,22 @@ router.get("/login/touch-id", (req, res) => {
 });
 
 router.post("/login/touch-id/challenge", (req, res) => {
-  if (!startedByDesktop() || req.get("x-ezp-lan-key")) { res.status(409).json({ error: "Touch ID is for EZPipeline on this computer, in its app." }); return; }
+  if (!startedByDesktop() || req.get("x-ezp-lan-key")) { res.status(409).json({ error: "desktop_only", message: "Touch ID is for EZPipeline on this computer, in its app." }); return; }
   const { id } = newChallenge("sign-in", null, null);
   res.json({ challengeId: id });
 });
 
 router.post("/login/touch-id", (req, res) => {
-  if (!startedByDesktop() || req.get("x-ezp-lan-key")) { res.status(409).json({ error: "Touch ID is for EZPipeline on this computer, in its app." }); return; }
+  if (!startedByDesktop() || req.get("x-ezp-lan-key")) { res.status(409).json({ error: "desktop_only", message: "Touch ID is for EZPipeline on this computer, in its app." }); return; }
   const user = db().prepare("SELECT * FROM users WHERE username = ?").get(String(req.body?.username ?? "")) as any;
-  if (!user || !touchIdOn(user.id)) { res.status(401).json({ error: "Touch ID is not on for that account." }); return; }
+  if (!user || !touchIdOn(user.id)) { res.status(401).json({ error: "touch_id_off", message: "Touch ID is not on for that account." }); return; }
   const c = takeChallenge(req.body?.challengeId, "sign-in", null);
-  if (!c?.vouched) { res.status(401).json({ error: "Touch ID did not pass. Try again." }); return; }
+  if (!c?.vouched) { res.status(401).json({ error: "touch_id_failed", message: "Touch ID did not pass. Try again." }); return; }
   signedIn(res, user, !!req.body?.remember);
 });
 
 router.post("/desktop/vouch", (req, res) => {
-  if (!isDesktop(req)) { res.status(404).json({ error: "Not found" }); return; }
+  if (!isDesktop(req)) { res.status(404).json({ error: "not_found", message: "Not found" }); return; }
   res.json({ ok: vouch(req.body?.challengeId) });
 });
 
@@ -335,16 +336,16 @@ router.post("/desktop/vouch", (req, res) => {
 router.post("/verify/passkey/options", authenticateToken, (req, res) => {
   const u = person(req, res); if (!u) return;
   const rp = rpOf(req);
-  if (!rp) { res.status(409).json({ error: NO_RP }); return; }
+  if (!rp) { res.status(409).json({ error: errorCode(409), message: NO_RP }); return; }
   const mine = passkeysOf(u.id).filter((p) => p.rp_id === rp.rpId);
-  if (!mine.length) { res.status(409).json({ error: `You have no passkey for ${rp.rpId} yet. Add one in Account › Sign-in.` }); return; }
+  if (!mine.length) { res.status(409).json({ error: errorCode(409), message: `You have no passkey for ${rp.rpId} yet. Add one in Account › Sign-in.` }); return; }
   const { id, challenge } = newChallenge("verify", u.id, rp);
   res.json({ challengeId: id, options: { challenge, rpId: rp.rpId, userVerification: "required", timeout: 120_000, allowCredentials: mine.map((p) => ({ type: "public-key", id: p.id })) } });
 });
 
 router.post("/verify/touch-id/challenge", authenticateToken, (req, res) => {
   const u = person(req, res); if (!u) return;
-  if (!startedByDesktop() || req.get("x-ezp-lan-key")) { res.status(409).json({ error: "Touch ID is for EZPipeline on this computer, in its app." }); return; }
+  if (!startedByDesktop() || req.get("x-ezp-lan-key")) { res.status(409).json({ error: "desktop_only", message: "Touch ID is for EZPipeline on this computer, in its app." }); return; }
   const { id } = newChallenge("verify", u.id, null);
   res.json({ challengeId: id });
 });
@@ -352,7 +353,7 @@ router.post("/verify/touch-id/challenge", authenticateToken, (req, res) => {
 router.post("/verify/email", authenticateToken, async (req, res) => {
   const u = person(req, res); if (!u) return;
   const row = userRow(u.id);
-  if (!row?.email || !MailService.getInstance().isConfigured()) { res.status(409).json({ error: "No code can be emailed: mail is not set up, or your account has no email." }); return; }
+  if (!row?.email || !MailService.getInstance().isConfigured()) { res.status(409).json({ error: "email_unavailable", message: "No code can be emailed: mail is not set up, or your account has no email." }); return; }
   await EmailService.getInstance().sendMFACode(row.email, newMailedCode(u.id));
   res.json({ sent: String(row.email).replace(/^(.)(.*)(@.*)$/, "$1•••$3") });
 });
@@ -380,14 +381,14 @@ router.post("/builds/:id/answer", authenticateToken, async (req, res) => {
   const u = person(req, res); if (!u) return;
   const buildId = String(req.params.id);
   const build = BuildService.getInstance().getBuild(buildId);
-  if (!build) { res.status(404).json({ error: "No such run." }); return; }
-  if (!PermissionsService.getInstance().checkPermission(u.id, build.target, "run")) { res.status(403).json({ error: `You may not answer for ${build.target}: answering needs permission to run it.` }); return; }
+  if (!build) { res.status(404).json({ error: "no_such_run", message: "No such run." }); return; }
+  if (!PermissionsService.getInstance().checkPermission(u.id, build.target, "run")) { res.status(403).json({ error: errorCode(403), message: `You may not answer for ${build.target}: answering needs permission to run it.` }); return; }
   const pipeline = EZPipelineController.instance.targets.find((t) => t.id === build.target);
   const gate = pipeline?.steps.find((s) => s.name === req.body?.step);
   let verified: "mfa" | "passkey" | undefined;
   if (gate?.type === "mfa" || gate?.type === "passkey") {
     const v = verifyNow(req, u, gate.type);
-    if (!v.ok) { res.status(v.status).json({ error: v.error }); return; }
+    if (!v.ok) { res.status(v.status).json({ error: errorCode(v.status), message: v.error }); return; }
     verified = gate.type;
   }
   try {
@@ -398,9 +399,9 @@ router.post("/builds/:id/answer", authenticateToken, async (req, res) => {
     ]);
     res.json({ ok: true, stopped: r.stopped });
   } catch (e) {
-    if (e instanceof ApprovalError) { res.status(e.code === "not_found" ? 404 : e.code === "wrong_answer" ? 400 : 409).json({ error: e.message }); return; }
+    if (e instanceof ApprovalError) { res.status(e.code === "not_found" ? 404 : e.code === "wrong_answer" ? 400 : 409).json({ error: errorCode(e.code === "not_found" ? 404 : e.code === "wrong_answer" ? 400 : 409), message: e.message }); return; }
     Logger.getInstance().error(`Answering ${buildId}: ${e}`);
-    res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
+    res.status(500).json({ error: errorCode(500), message: e instanceof Error ? e.message : String(e) });
   }
 });
 
@@ -408,18 +409,18 @@ router.post("/builds/:id/answer", authenticateToken, async (req, res) => {
 router.post("/pipelines/:id/proof", authenticateToken, (req, res) => {
   const u = person(req, res); if (!u) return;
   const pipeline = EZPipelineController.instance.targets.find((t) => t.id === req.params.id || t.appName === req.params.id);
-  if (!pipeline) { res.status(404).json({ error: "No such pipeline." }); return; }
-  if (!PermissionsService.getInstance().checkPermission(u.id, pipeline.id, "run")) { res.status(403).json({ error: `You may not run ${pipeline.appName}.` }); return; }
+  if (!pipeline) { res.status(404).json({ error: "no_such_pipeline", message: "No such pipeline." }); return; }
+  if (!PermissionsService.getInstance().checkPermission(u.id, pipeline.id, "run")) { res.status(403).json({ error: errorCode(403), message: `You may not run ${pipeline.appName}.` }); return; }
   // `check` is what is being checked; `method` (verifyNow) is how: a code by email, Touch ID.
   const method = req.body?.check as Method;
   if (method === "phrase") {
     const want = pipeline.safety?.typeToConfirm;
     const norm = (x: unknown) => String(x ?? "").trim().replace(/\s+/g, " ").toLocaleLowerCase();
-    if (!want || norm(req.body?.phrase) !== norm(want)) { res.status(400).json({ error: "That is not the phrase. Type it as it is shown." }); return; }
+    if (!want || norm(req.body?.phrase) !== norm(want)) { res.status(400).json({ error: "wrong_phrase", message: "That is not the phrase. Type it as it is shown." }); return; }
   } else if (method === "mfa" || method === "passkey") {
     const v = verifyNow(req, u, method);
-    if (!v.ok) { res.status(v.status).json({ error: v.error }); return; }
-  } else { res.status(400).json({ error: "check is mfa, passkey or phrase" }); return; }
+    if (!v.ok) { res.status(v.status).json({ error: errorCode(v.status), message: v.error }); return; }
+  } else { res.status(400).json({ error: "invalid_check", message: "The check is mfa, passkey or phrase." }); return; }
   res.json({ proof: issueProof(u.id, pipeline.id, method) });
 });
 

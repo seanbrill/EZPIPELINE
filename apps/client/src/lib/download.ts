@@ -1,10 +1,11 @@
 import API_URL from '../config/api';
+import { errorText } from './api';
 
 /** Download an export with the session's token, as a file the browser saves. */
 export async function downloadExport(file: string) {
   const token = localStorage.getItem('token');
   const res = await fetch(`${API_URL}/api/exports/${encodeURIComponent(file)}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
-  if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? `The server answered ${res.status}.`);
+  if (!res.ok) throw new Error(errorText(await res.json().catch(() => null)) ?? `The server answered ${res.status}.`);
   const url = URL.createObjectURL(await res.blob());
   const a = Object.assign(document.createElement('a'), { href: url, download: file });
   document.body.appendChild(a);
@@ -20,6 +21,6 @@ export async function uploadBundle<T>(file: File): Promise<T> {
   form.append('bundle', file, file.name);
   const res = await fetch(`${API_URL}/api/import/inspect`, { method: 'POST', body: form, headers: token ? { Authorization: `Bearer ${token}` } : {} });
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(data?.error ?? `The server answered ${res.status}.`);
+  if (!res.ok) throw new Error(errorText(data) ?? `The server answered ${res.status}.`);
   return data as T;
 }

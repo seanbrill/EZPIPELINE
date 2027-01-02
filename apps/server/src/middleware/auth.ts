@@ -40,7 +40,7 @@ export const authenticateToken = (req: Request, res: Response, next: NextFunctio
     if (token.startsWith(TOKEN_PREFIX)) {
         try {
             const row = lookupToken(token);
-            if (!row) { res.status(401).json({ error: "That token is not valid or has expired." }); return; }
+            if (!row) { res.status(401).json({ error: "token_invalid", message: "That token is not valid or has expired." }); return; }
             const pathOnly = req.originalUrl.split('?')[0];
             const grant = grantOf(row);
             const verdict = grantAllows(grant, req.method, pathOnly);
@@ -90,7 +90,7 @@ export const authenticateToken = (req: Request, res: Response, next: NextFunctio
                 // string, so "/api/plugins?x=/auth/setup/" got through.
                 const pathOnly = req.originalUrl.split('?')[0];
                 if (!/^\/api\/auth\/setup\/[^/]+$/.test(pathOnly)) {
-                    res.status(403).json({ error: "Restricted access. Complete email setup first.", emailSetupRequired: true });
+                    res.status(403).json({ error: "email_setup_required", message: "Restricted access. Complete email setup first.", emailSetupRequired: true });
                     return;
                 }
             }

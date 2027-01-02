@@ -51,7 +51,7 @@ self.addEventListener('notificationclick', (e) => {
           await self.registration.showNotification(`Approved: ${title.replace(/ is waiting for you$/, '')}`, { body: j.message || 'The run goes on.', tag: n.tag || undefined, icon: '/icon-192.png', data: { url } });
           return;
         }
-        await self.registration.showNotification('Not approved', { body: j.error || 'Open the run to see why.', tag: n.tag || undefined, icon: '/icon-192.png', data: { url } });
+        await self.registration.showNotification('Not approved', { body: j.message || j.error || 'Open the run to see why.', tag: n.tag || undefined, icon: '/icon-192.png', data: { url } });
       } catch {
         await open(url);
       }

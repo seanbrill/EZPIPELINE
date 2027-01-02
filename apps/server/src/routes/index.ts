@@ -58,6 +58,7 @@ import environmentsRouter from "./environments.js";
 import { dropScope, moveScope } from "../services/environments.js";
 import { safeEnvironment, safeName, TEMPLATES, withEnvironment, writeSetup } from "../services/setup.js";
 import { DATA_DIR, PORT, PUBLIC_DIR, EMAIL_CONFIG, PIPELINES_DIR, AUTH_CONFIG } from "../config/index.js";
+import { errorCode } from "./errorCode.js";
 
 // ... (existing imports)
 
@@ -72,7 +73,7 @@ function requirePipeline(perm: PermissionType, param = "targetName") {
         const user = (req as any).user;
         const target = String(req.params[param] ?? "");
         if (!target || !canOnPipeline(Number(user.id), target, perm)) {
-            res.status(403).json({ error: `You need "${perm}" on ${target || "this pipeline"}.` });
+            res.status(403).json({ error: errorCode(403), message: `You need "${perm}" on ${target || "this pipeline"}.` });
             return;
         }
         next();
@@ -82,7 +83,7 @@ function requirePipeline(perm: PermissionType, param = "targetName") {
 /** Admin only, decided from the database rather than the token's claims. */
 function requireAdmin(req: Request, res: Response, next: NextFunction) {
     if (!permissionsService.isAdmin(Number((req as any).user?.id))) {
-        res.status(403).json({ error: "Only an admin can do this." });
+        res.status(403).json({ error: "admin_only", message: "Only an admin can do this." });
         return;
     }
     next();
@@ -145,7 +146,7 @@ router.get("/history/:pipeline", authenticateToken, (req, res) => {
             (p && permissionsService.checkAccess(user.id, p.id, 'read')) ||
             (p && p.appName && permissionsService.checkAccess(user.id, p.appName, 'read'));
         if (!hasAccess) {
-            res.status(403).json({ error: "Access denied" });
+            res.status(403).json({ error: "forbidden", message: "Access denied" });
             return;
         }
         const filtered = allBuilds.filter(b => b.pipelineId === pipeline);
@@ -170,7 +171,7 @@ router.delete("/history/:pipeline", authenticateToken, (req, res) => {
         (p && p.appName && permissionsService.checkAccess(user.id, p.appName, 'write'));
 
     if (!hasAccess) {
-        res.status(403).json({ error: "Access denied" });
+        res.status(403).json({ error: "forbidden", message: "Access denied" });
         return;
     }
     buildService.clearBuildHistory(pipeline);
@@ -184,7 +185,7 @@ router.delete("/builds/:id", authenticateToken, (req, res) => {
     // TODO: Ideally look up build's pipeline to check granular write permission.
     // For now, restrict single build deletion to Admins for safety.
     if (!user.isAdmin) {
-        res.status(403).json({ error: "Only admins can delete individual builds" });
+        res.status(403).json({ error: "admin_only", message: "Only admins can delete individual builds" });
         return;
     }
 
@@ -197,7 +198,7 @@ router.post("/system/reset", authenticateToken, (req, res) => {
     const user = (req as any).user;
     // Only admin
     if (!permissionsService.checkAccess(user.id, 'system', 'write')) {
-        res.status(403).json({ error: "Access denied" });
+        res.status(403).json({ error: "forbidden", message: "Access denied" });
         return;
     }
     systemController.reset(req, res);
@@ -215,11 +216,11 @@ router.get("/builds/:id/logs", authenticateToken, (req, res) => {
     const user = (req as any).user;
     const build = buildService.getBuild(id);
     if (!build) {
-        res.status(404).json({ error: "No such build." });
+        res.status(404).json({ error: "no_such_build", message: "No such build." });
         return;
     }
     if (!permissionsService.checkPermission(user.id, build.target, 'view')) {
-        res.status(403).json({ error: "You do not have permission to read that build." });
+        res.status(403).json({ error: "forbidden", message: "You do not have permission to read that build." });
         return;
     }
     const logs = buildService.getBuildLogs(id);
@@ -236,9 +237,9 @@ router.get("/builds/:id/substeps", authenticateToken, (req, res) => {
     const id = String(req.params.id);
     const user = (req as any).user;
     const build = buildService.getBuild(id);
-    if (!build) { res.status(404).json({ error: "No such build." }); return; }
+    if (!build) { res.status(404).json({ error: "no_such_build", message: "No such build." }); return; }
     if (!permissionsService.checkPermission(user.id, build.target, 'view')) {
-        res.status(403).json({ error: "You do not have permission to read that build." });
+        res.status(403).json({ error: "forbidden", message: "You do not have permission to read that build." });
         return;
     }
     res.json({ substeps: buildService.getSubsteps(id) });
@@ -259,7 +260,7 @@ router.get("/git-watches", authenticateToken, (req, res) => {
         res.json({ watches });
     } catch (e) {
         Logger.getInstance().error(`Failed to list git watches: ${e}`);
-        res.status(500).json({ error: "Failed to list git watches" });
+        res.status(500).json({ error: "git_watches_unreadable", message: "Failed to list git watches" });
     }
 });
 
@@ -267,10 +268,10 @@ router.get("/git-watches", authenticateToken, (req, res) => {
 router.post("/git-watches/probe", authenticateToken, async (req, res) => {
     const { repoUrl, branch, groupPath } = req.body ?? {};
     if (!repoUrl || !branch) {
-        res.status(400).json({ error: "repoUrl and branch are required" });
+        res.status(400).json({ error: "missing_fields", message: "repoUrl and branch are required" });
         return;
     }
-    if (/^-/.test(String(repoUrl).trim()) || /^-/.test(String(branch).trim())) { res.status(400).json({ error: "That is not a repository and a branch." }); return; }
+    if (/^-/.test(String(repoUrl).trim()) || /^-/.test(String(branch).trim())) { res.status(400).json({ error: "invalid_repository", message: "That is not a repository and a branch." }); return; }
     // The group is optional and only chooses the key: see GitWatchService.probe.
     const result = await GitWatchService.getInstance().probe(
         String(repoUrl),
@@ -283,8 +284,8 @@ router.post("/git-watches/probe", authenticateToken, async (req, res) => {
 /** A repository's branches, read with the group's key: Watch a branch lists them (2.2.0, f192). */
 router.post("/git-watches/branches", authenticateToken, async (req, res) => {
     const { repoUrl, groupPath } = req.body ?? {};
-    if (typeof repoUrl !== "string" || !repoUrl.trim()) { res.status(400).json({ error: "repoUrl is required" }); return; }
-    if (/^-/.test(repoUrl.trim())) { res.status(400).json({ error: "That is not a repository address." }); return; }
+    if (typeof repoUrl !== "string" || !repoUrl.trim()) { res.status(400).json({ error: "repo_url_required", message: "A repository address is required." }); return; }
+    if (/^-/.test(repoUrl.trim())) { res.status(400).json({ error: "invalid_repository", message: "That is not a repository address." }); return; }
     res.json(await GitWatchService.getInstance().branches(repoUrl.trim(), typeof groupPath === "string" ? groupPath : null));
 });
 
@@ -293,20 +294,20 @@ router.post("/git-watches", authenticateToken, (req, res) => {
     const { pipelineTarget, groupPath, repoUrl, branch, pollSeconds, autoApprove } = req.body ?? {};
 
     if (!pipelineTarget || !repoUrl) {
-        res.status(400).json({ error: "pipelineTarget and repoUrl are required" });
+        res.status(400).json({ error: "missing_fields", message: "pipelineTarget and repoUrl are required" });
         return;
     }
     // git reads these as arguments: one that starts with a dash is an option, never a repository.
     if (/^-/.test(String(repoUrl).trim()) || /^-/.test(String(branch ?? "").trim())) {
-        res.status(400).json({ error: "That is not a repository and a branch." });
+        res.status(400).json({ error: "invalid_repository", message: "That is not a repository and a branch." });
         return;
     }
     if (!canOnPipeline(Number(user.id), String(pipelineTarget), 'editYaml')) {
-        res.status(403).json({ error: `You need "editYaml" on ${pipelineTarget} to watch a repository for it.` });
+        res.status(403).json({ error: errorCode(403), message: `You need "editYaml" on ${pipelineTarget} to watch a repository for it.` });
         return;
     }
     const held = EZPipelineController.instance.targets.find((t) => t.id === pipelineTarget || t.appName === pipelineTarget);
-    if (needsPerson(held)) { res.status(409).json({ error: heldBecause(held!) }); return; }
+    if (needsPerson(held)) { res.status(409).json({ error: errorCode(409), message: heldBecause(held!) }); return; }
     // The floor is not politeness to the forge, it is this server: every watch
     // holds the tick while its ls-remote runs, so a 1-second poll would spend
     // the loop on one repository.
@@ -334,7 +335,7 @@ router.post("/git-watches", authenticateToken, (req, res) => {
         res.json({ id: info.lastInsertRowid });
     } catch (e) {
         Logger.getInstance().error(`Failed to create git watch: ${e}`);
-        res.status(500).json({ error: "Failed to create git watch" });
+        res.status(500).json({ error: "git_watch_not_created", message: "Failed to create git watch" });
     }
 });
 
@@ -342,9 +343,9 @@ router.post("/git-watches", authenticateToken, (req, res) => {
 function mayEditWatch(req: Request, res: Response, next: NextFunction) {
     const w = DatabaseService.getInstance().getDb()
         .prepare(`SELECT pipeline_target FROM git_watches WHERE id = ?`).get(req.params.id) as { pipeline_target: string } | undefined;
-    if (!w) { res.status(404).json({ error: "No such watch." }); return; }
+    if (!w) { res.status(404).json({ error: "no_such_watch", message: "No such watch." }); return; }
     if (!canOnPipeline(Number((req as any).user.id), w.pipeline_target, 'editYaml')) {
-        res.status(403).json({ error: `You need "editYaml" on ${w.pipeline_target}.` });
+        res.status(403).json({ error: errorCode(403), message: `You need "editYaml" on ${w.pipeline_target}.` });
         return;
     }
     next();
@@ -359,11 +360,11 @@ router.patch("/git-watches/:id", authenticateToken, mayEditWatch, (req, res) => 
         if (enabled !== undefined) { sets.push("enabled = ?"); vals.push(enabled ? 1 : 0); }
         if (autoApprove !== undefined) { sets.push("auto_approve = ?"); vals.push(autoApprove ? 1 : 0); }
         if (pollSeconds !== undefined) { sets.push("poll_seconds = ?"); vals.push(Math.max(15, Number(pollSeconds) || 60)); }
-        if (branch !== undefined && /^-/.test(String(branch).trim())) { res.status(400).json({ error: "That is not a branch." }); return; }
+        if (branch !== undefined && /^-/.test(String(branch).trim())) { res.status(400).json({ error: "invalid_branch", message: "That is not a branch." }); return; }
         if (enabled) {
             const w = db.prepare(`SELECT pipeline_target FROM git_watches WHERE id = ?`).get(req.params.id) as { pipeline_target: string } | undefined;
             const held = EZPipelineController.instance.targets.find((t) => t.id === w?.pipeline_target || t.appName === w?.pipeline_target);
-            if (needsPerson(held)) { res.status(409).json({ error: heldBecause(held!) }); return; }
+            if (needsPerson(held)) { res.status(409).json({ error: errorCode(409), message: heldBecause(held!) }); return; }
         }
         if (branch !== undefined) {
             // Changing the branch invalidates the remembered sha: the new
@@ -372,13 +373,13 @@ router.patch("/git-watches/:id", authenticateToken, mayEditWatch, (req, res) => 
             sets.push("branch = ?"); vals.push(String(branch));
             sets.push("last_sha = NULL");
         }
-        if (!sets.length) { res.status(400).json({ error: "nothing to update" }); return; }
+        if (!sets.length) { res.status(400).json({ error: "nothing_to_update", message: "nothing to update" }); return; }
         vals.push(req.params.id);
         db.prepare(`UPDATE git_watches SET ${sets.join(", ")} WHERE id = ?`).run(...vals);
         res.json({ ok: true });
     } catch (e) {
         Logger.getInstance().error(`Failed to update git watch: ${e}`);
-        res.status(500).json({ error: "Failed to update git watch" });
+        res.status(500).json({ error: "git_watch_not_updated", message: "Failed to update git watch" });
     }
 });
 
@@ -389,7 +390,7 @@ router.delete("/git-watches/:id", authenticateToken, mayEditWatch, (req, res) =>
         res.json({ ok: true });
     } catch (e) {
         Logger.getInstance().error(`Failed to delete git watch: ${e}`);
-        res.status(500).json({ error: "Failed to delete git watch" });
+        res.status(500).json({ error: "git_watch_not_deleted", message: "Failed to delete git watch" });
     }
 });
 
@@ -434,25 +435,25 @@ router.post("/setup", (req, res) => {
     }
     const { username, password, email, displayName, mfa } = req.body ?? {};
     if (!username || !password) {
-        res.status(400).json({ error: "Username and password required" });
+        res.status(400).json({ error: "missing_fields", message: "Username and password required" });
         return;
     }
     if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{1,39}$/.test(String(username))) {
-        res.status(400).json({ error: "A username is 2 to 40 letters, digits, dots, dashes or underscores." });
+        res.status(400).json({ error: "invalid_username", message: "A username is 2 to 40 letters, digits, dots, dashes or underscores." });
         return;
     }
     if (String(password).length < 12) {
-        res.status(400).json({ error: "Use at least 12 characters. This account can run code on the host." });
+        res.status(400).json({ error: "password_too_short", message: "Use at least 12 characters. This account can run code on the host." });
         return;
     }
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email))) {
-        res.status(400).json({ error: "That email does not look right." });
+        res.status(400).json({ error: "invalid_email", message: "That email does not look right." });
         return;
     }
 
     const dbService = DatabaseService.getInstance();
     if (dbService.hasUsers()) {
-        res.status(403).json({ error: "Setup already completed" });
+        res.status(403).json({ error: "setup_already_completed", message: "Setup already completed" });
         return;
     }
 
@@ -484,7 +485,7 @@ router.post("/setup", (req, res) => {
         res.json({ token, username: user.username, isAdmin: true });
     } catch (e: any) {
         Logger.getInstance().error("Setup failed", e);
-        res.status(500).json({ error: e.message || "Setup failed" });
+        res.status(500).json({ error: errorCode(500), message: e.message || "Setup failed" });
     }
 });
 
@@ -534,7 +535,7 @@ router.post("/login", async (req, res) => {
         const ok = bcrypt.compareSync(String(password ?? ""), user?.password ?? noAccountHash());
         if (!user || !ok) {
             loginLimiter.failed(who, address);
-            res.status(401).json({ error: "Invalid credentials" });
+            res.status(401).json({ error: "invalid_credentials", message: "Invalid credentials" });
             return;
         }
         loginLimiter.succeeded(who);
@@ -573,7 +574,7 @@ router.post("/login", async (req, res) => {
         // 1. User has MFA Enabled (Challenge ONLY if Enforced AND NOT Trusted)
         if (askCode && !isTrustedDevice) {
             if (!user.email) {
-                res.status(403).json({ error: "MFA is enabled but no email is configured. Please contact admin." });
+                res.status(403).json({ error: "email_not_configured", message: "MFA is enabled but no email is configured. Please contact admin." });
                 return;
             }
 
@@ -644,7 +645,7 @@ router.post("/login", async (req, res) => {
 
     } catch (e: any) {
         Logger.getInstance().error(`Login failed: ${e.message}`);
-        res.status(500).json({ error: "Login failed" });
+        res.status(500).json({ error: "login_failed", message: "Login failed" });
     }
 });
 
@@ -654,7 +655,7 @@ router.post("/auth/setup/email-challenge", authenticateToken, async (req, res) =
     const user = (req as any).user;
 
     if (!email || !email.includes('@')) {
-        res.status(400).json({ error: "Invalid email" });
+        res.status(400).json({ error: "invalid_email", message: "Invalid email" });
         return;
     }
 
@@ -670,7 +671,7 @@ router.post("/auth/setup/email-challenge", authenticateToken, async (req, res) =
         res.json({ message: "Verification code sent" });
     } catch (e: any) {
         Logger.getInstance().error("Failed to send setup code", e);
-        res.status(500).json({ error: "Failed to send code" });
+        res.status(500).json({ error: "code_not_sent", message: "Failed to send code" });
     }
 });
 
@@ -683,12 +684,12 @@ router.post("/auth/setup/email-verify", authenticateToken, (req, res) => {
         const dbUser = db.prepare("SELECT * FROM users WHERE id = ?").get(user.id) as any;
 
         if (!dbUser.mfa_code || !dbUser.mfa_expires) {
-            res.status(400).json({ error: "No code pending" });
+            res.status(400).json({ error: "no_code_pending", message: "No code pending" });
             return;
         }
 
         if (new Date(dbUser.mfa_expires) < new Date()) {
-            res.status(400).json({ error: "Code expired" });
+            res.status(400).json({ error: "code_expired", message: "Code expired" });
             return;
         }
 
@@ -698,10 +699,10 @@ router.post("/auth/setup/email-verify", authenticateToken, (req, res) => {
             if (n >= MAX_CODE_TRIES) {
                 db.prepare("UPDATE users SET mfa_code = NULL, mfa_expires = NULL WHERE id = ?").run(dbUser.id);
                 codeTries.delete(dbUser.id);
-                res.status(429).json({ error: "Too many wrong codes. Ask for a new one." });
+                res.status(429).json({ error: "too_many_attempts", message: "Too many wrong codes. Ask for a new one." });
                 return;
             }
-            res.status(401).json({ error: "Invalid code" });
+            res.status(401).json({ error: "invalid_code", message: "Invalid code" });
             return;
         }
         codeTries.delete(dbUser.id);
@@ -734,7 +735,7 @@ router.post("/auth/setup/email-verify", authenticateToken, (req, res) => {
 
     } catch (e: any) {
         Logger.getInstance().error("Setup verify failed", e);
-        res.status(500).json({ error: "Verification failed" });
+        res.status(500).json({ error: "verification_failed", message: "Verification failed" });
     }
 });
 
@@ -746,17 +747,17 @@ router.post("/auth/mfa/verify", (req, res) => {
         const user = stmt.get(username) as any;
 
         if (!user) {
-            res.status(401).json({ error: "User not found" });
+            res.status(401).json({ error: "user_not_found", message: "User not found" });
             return;
         }
 
         if (!user.mfa_code || !user.mfa_expires) {
-            res.status(400).json({ error: "No MFA code pending" });
+            res.status(400).json({ error: "no_code_pending", message: "No MFA code pending" });
             return;
         }
 
         if (new Date(user.mfa_expires) < new Date()) {
-            res.status(400).json({ error: "MFA code expired" });
+            res.status(400).json({ error: "code_expired", message: "MFA code expired" });
             return;
         }
 
@@ -768,10 +769,10 @@ router.post("/auth/mfa/verify", (req, res) => {
             if (n >= MAX_CODE_TRIES) {
                 db.prepare("UPDATE users SET mfa_code = NULL, mfa_expires = NULL WHERE id = ?").run(user.id);
                 codeTries.delete(user.id);
-                res.status(429).json({ error: "Too many wrong codes. Sign in again for a new one." });
+                res.status(429).json({ error: "too_many_attempts", message: "Too many wrong codes. Sign in again for a new one." });
                 return;
             }
-            res.status(401).json({ error: `That code is not right. ${MAX_CODE_TRIES - n} tr${MAX_CODE_TRIES - n === 1 ? "y" : "ies"} left.` });
+            res.status(401).json({ error: errorCode(401), message: `That code is not right. ${MAX_CODE_TRIES - n} tr${MAX_CODE_TRIES - n === 1 ? "y" : "ies"} left.` });
             return;
         }
         codeTries.delete(user.id);
@@ -799,7 +800,7 @@ router.post("/auth/mfa/verify", (req, res) => {
 
     } catch (e) {
         Logger.getInstance().error(`MFA verify failed: ${e}`);
-        res.status(500).json({ error: "Verification failed" });
+        res.status(500).json({ error: "verification_failed", message: "Verification failed" });
     }
 });
 
@@ -812,7 +813,7 @@ router.post("/auth/mfa/resend", async (req, res) => {
 
         if (!user || !user.mfa_enabled || !user.email) {
             // Don't reveal user existence/status too much, but need to be practical
-            res.status(400).json({ error: "Cannot send code" });
+            res.status(400).json({ error: "code_not_sent", message: "Cannot send code" });
             return;
         }
 
@@ -830,7 +831,7 @@ router.post("/auth/mfa/resend", async (req, res) => {
 
     } catch (e) {
         Logger.getInstance().error(`MFA resend failed: ${e}`);
-        res.status(500).json({ error: "Failed to resend code" });
+        res.status(500).json({ error: "code_not_sent", message: "Failed to resend code" });
     }
 });
 
@@ -843,13 +844,13 @@ router.post("/change-password", authenticateToken, (req, res) => {
     const user = (req as any).user;
 
     if (typeof newPassword !== "string" || newPassword.length < 12) {
-        res.status(400).json({ error: "A password is at least 12 characters." });
+        res.status(400).json({ error: "password_too_short", message: "A password is at least 12 characters." });
         return;
     }
     // Always the current one first: a session left open is not a licence to
     // take the account over. This used to be skipped when it was left blank.
     if (typeof currentPassword !== "string" || !currentPassword) {
-        res.status(400).json({ error: "Enter your current password." });
+        res.status(400).json({ error: "current_password_required", message: "Enter your current password." });
         return;
     }
     {
@@ -859,11 +860,11 @@ router.post("/change-password", authenticateToken, (req, res) => {
             const userRecord = stmt.get(user.id) as any;
 
             if (!userRecord || !bcrypt.compareSync(currentPassword, userRecord.password)) {
-                res.status(401).json({ error: "Current password is incorrect" });
+                res.status(401).json({ error: "wrong_password", message: "Current password is incorrect" });
                 return;
             }
         } catch (e) {
-            res.status(500).json({ error: "Failed to verify current password" });
+            res.status(500).json({ error: "password_not_checked", message: "Failed to verify current password" });
             return;
         }
     }
@@ -875,7 +876,7 @@ router.post("/change-password", authenticateToken, (req, res) => {
         stmt.run(hashedPassword, user.id);
         res.json({ message: "Password updated" });
     } catch (e) {
-        res.status(500).json({ error: "Failed to update password" });
+        res.status(500).json({ error: "password_not_updated", message: "Failed to update password" });
     }
 });
 
@@ -948,10 +949,10 @@ router.get("/users/me", authenticateToken, (req, res) => {
                 mfaEnforced: SettingsService.getInstance().get('mfa_enforced') === 'true',
             });
         } else {
-            res.status(404).json({ error: "User not found" });
+            res.status(404).json({ error: "user_not_found", message: "User not found" });
         }
     } catch (e) {
-        res.status(500).json({ error: "Failed to fetch profile" });
+        res.status(500).json({ error: "profile_unreadable", message: "Failed to fetch profile" });
     }
 });
 
@@ -966,35 +967,35 @@ router.patch("/users/:id", authenticateToken, (req, res) => {
     const isSelf = parseInt(id) === currentUser.id;
 
     if (!isSelf && !permissionsService.canModifyUser(currentUser.id, Number(id))) {
-        res.status(403).json({ error: "Cannot modify this user" });
+        res.status(403).json({ error: "forbidden", message: "Cannot modify this user" });
         return;
     }
 
     // Only admins can change admin status
     if (isAdmin !== undefined && !currentUser.isAdmin) {
-        res.status(403).json({ error: "Only admins can change admin status" });
+        res.status(403).json({ error: "admin_only", message: "Only admins can change admin status" });
         return;
     }
 
     // Prevent demoting primary admin
     if (isAdmin === false && permissionsService.isPrimaryAdmin(Number(id))) {
-        res.status(403).json({ error: "Cannot demote primary admin" });
+        res.status(403).json({ error: "primary_admin", message: "Cannot demote primary admin" });
         return;
     }
     // A username is what scripts, tokens and the audit log know someone by.
     if (req.body.username !== undefined) {
-        res.status(400).json({ error: "A username can't be changed." });
+        res.status(400).json({ error: "username_fixed", message: "A username can't be changed." });
         return;
     }
     // Sign-in accepts an email, so two accounts must not share one.
     if (typeof email === "string" && email.trim()) {
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) { res.status(400).json({ error: "That email does not look right." }); return; }
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) { res.status(400).json({ error: "invalid_email", message: "That email does not look right." }); return; }
         const other = DatabaseService.getInstance().getDb().prepare("SELECT id FROM users WHERE lower(email) = lower(?) AND id != ?").get(email.trim(), Number(id));
-        if (other) { res.status(409).json({ error: "Another account uses that email." }); return; }
+        if (other) { res.status(409).json({ error: "email_taken", message: "Another account uses that email." }); return; }
     }
     // When the instance requires codes, only an admin can turn them off for someone.
     if (mfaEnabled === false && !currentUser.isAdmin && SettingsService.getInstance().get('mfa_enforced') === 'true') {
-        res.status(403).json({ error: "This instance requires sign-in codes. An admin can turn yours off." });
+        res.status(403).json({ error: "codes_required", message: "This instance requires sign-in codes. An admin can turn yours off." });
         return;
     }
 
@@ -1029,7 +1030,7 @@ router.patch("/users/:id", authenticateToken, (req, res) => {
         }
 
         if (updates.length === 0) {
-            res.status(400).json({ error: "No updates provided" });
+            res.status(400).json({ error: "nothing_to_update", message: "No updates provided" });
             return;
         }
 
@@ -1040,11 +1041,11 @@ router.patch("/users/:id", authenticateToken, (req, res) => {
         res.json({ message: "User updated" });
     } catch (e: any) {
         if (e.message.includes("UNIQUE constraint failed: users.username")) {
-            res.status(400).json({ error: "Username already taken" });
+            res.status(400).json({ error: "username_taken", message: "Username already taken" });
             return;
         }
         Logger.getInstance().error("Failed to update user", e);
-        res.status(500).json({ error: "Failed to update user" });
+        res.status(500).json({ error: "user_not_updated", message: "Failed to update user" });
     }
 });
 
@@ -1054,14 +1055,14 @@ router.get("/users/:id/permissions", authenticateToken, (req, res) => {
     const me = (req as any).user;
     // What someone may do is for them and for the people who manage accounts.
     if (Number(id) !== me.id && !me.isAdmin && !me.canManageUsers) {
-        res.status(403).json({ error: "You can only see your own permissions." });
+        res.status(403).json({ error: "forbidden", message: "You can only see your own permissions." });
         return;
     }
     try {
         const perms = permissionsService.getUserPermissions(Number(id));
         res.json({ permissions: perms });
     } catch (e) {
-        res.status(500).json({ error: "Failed to fetch permissions" });
+        res.status(500).json({ error: "permissions_unreadable", message: "Failed to fetch permissions" });
     }
 });
 
@@ -1073,7 +1074,7 @@ router.post("/users/:id/permissions", authenticateToken, (req, res) => {
 
     // Check if current user can modify target user
     if (!permissionsService.canModifyUser(currentUser.id, Number(id))) {
-        res.status(403).json({ error: "Cannot modify this user's permissions" });
+        res.status(403).json({ error: "forbidden", message: "Cannot modify this user's permissions" });
         return;
     }
 
@@ -1081,7 +1082,7 @@ router.post("/users/:id/permissions", authenticateToken, (req, res) => {
         permissionsService.setUserPermissions(Number(id), permissions);
         res.json({ message: "Permissions updated" });
     } catch (e) {
-        res.status(500).json({ error: "Failed to update permissions" });
+        res.status(500).json({ error: "permissions_not_updated", message: "Failed to update permissions" });
     }
 });
 
@@ -1173,7 +1174,7 @@ router.post("/run-pipeline", authenticateToken, (req, res) => {
     Logger.getInstance().info(`Received run-pipeline request for target: ${target} by user ${user.username}`);
 
     if (!target) {
-        res.status(400).json({ error: "Target is required" });
+        res.status(400).json({ error: "target_required", message: "Target is required" });
         return;
     }
 
@@ -1207,19 +1208,19 @@ router.post("/run-pipeline", authenticateToken, (req, res) => {
 
     // Allow if they have write access OR specific run access
     if (!hasAccess && !canRun) {
-        res.status(403).json({ error: "Access denied" });
+        res.status(403).json({ error: "forbidden", message: "Access denied" });
         return;
     }
 
     // Find pipeline
     const pipeline = EZPipelineController.instance.targets.find(t => t.id === target || t.appName === target);
     if (!pipeline) {
-        res.status(404).json({ error: "Pipeline not found" });
+        res.status(404).json({ error: "not_found", message: "Pipeline not found" });
         return;
     }
 
     if (fromStep && !pipeline.steps.some((s: any) => s.name === fromStep)) {
-        res.status(400).json({ error: `This pipeline has no step called "${fromStep}".` });
+        res.status(400).json({ error: errorCode(400), message: `This pipeline has no step called "${fromStep}".` });
         return;
     }
 
@@ -1357,7 +1358,7 @@ router.get("/config/files", authenticateToken, (req, res) => {
         res.json({ ...files, yaml: filteredYaml });
     } catch (e) {
         Logger.getInstance().error("Failed to get config files", e);
-        res.status(500).json({ error: "Internal Server Error" });
+        res.status(500).json({ error: "server_error", message: "Internal Server Error" });
     }
 });
 
@@ -1367,7 +1368,7 @@ router.post("/config/content", authenticateToken, (req, res) => {
 
     try {
         if (!reqPath || (type !== 'yaml' && type !== 'env')) {
-            res.status(400).json({ error: "Invalid request" });
+            res.status(400).json({ error: "invalid_request", message: "Invalid request" });
             return;
         }
 
@@ -1375,7 +1376,7 @@ router.post("/config/content", authenticateToken, (req, res) => {
 
         // Prevent Path Traversal
         if (!fullPath.startsWith(path.resolve(PIPELINES_DIR))) {
-            res.status(403).json({ error: "Invalid path" });
+            res.status(403).json({ error: "invalid_path", message: "Invalid path" });
             return;
         }
 
@@ -1417,13 +1418,13 @@ router.post("/config/content", authenticateToken, (req, res) => {
             }
 
             if (!hasAccess) {
-                res.status(403).json({ error: "Permission denied for this resource" });
+                res.status(403).json({ error: "forbidden", message: "Permission denied for this resource" });
                 return;
             }
         } else {
             // File not in a pipeline bundle - Admin only
             if (!user.isAdmin) {
-                res.status(403).json({ error: "Access denied" });
+                res.status(403).json({ error: "forbidden", message: "Access denied" });
                 return;
             }
         }
@@ -1447,7 +1448,7 @@ router.post("/config/content", authenticateToken, (req, res) => {
         res.json({ content });
     } catch (e: any) {
         Logger.getInstance().error(`Failed to read config file: ${reqPath}`, e);
-        res.status(404).json({ error: e.message || "File not found" });
+        res.status(404).json({ error: errorCode(404), message: e.message || "File not found" });
     }
 });
 
@@ -1458,17 +1459,17 @@ router.post("/config/create-pipeline", authenticateToken, (req, res) => {
     const user = (req as any).user;
     let group: string, name: string, environment: string | undefined;
     try { group = safeGroup(req.body?.group); name = safeName(req.body?.name, "pipeline name"); environment = safeEnvironment(req.body?.environment); }
-    catch (e: any) { res.status(400).json({ error: e.message }); return; }
+    catch (e: any) { res.status(400).json({ error: errorCode(400), message: e.message }); return; }
     // An environment with no template: the blank one, so the file can carry it.
     const template = req.body?.template ? TEMPLATES.find((t) => t.id === req.body.template) : environment ? TEMPLATES.find((t) => t.id === "blank") : undefined;
-    if (req.body?.template && !template) { res.status(400).json({ error: "No such template." }); return; }
+    if (req.body?.template && !template) { res.status(400).json({ error: "no_such_template", message: "No such template." }); return; }
 
     // Check permission - need WRITE access to the Group or Admin
     if (!user.isAdmin) {
         // Fallback to checking permission on the group name itself
         // This assumes permissions can be assigned to 'Group' strings or '*'
         if (!permissionsService.checkAccess(user.id, group, 'write') && !permissionsService.checkAccess(user.id, '*', 'write')) {
-            res.status(403).json({ error: "Access denied" });
+            res.status(403).json({ error: "forbidden", message: "Access denied" });
             return;
         }
     }
@@ -1480,7 +1481,7 @@ router.post("/config/create-pipeline", authenticateToken, (req, res) => {
         res.json({ message: "Pipeline bundle created successfully", id });
     } catch (e: any) {
         Logger.getInstance().error(`Failed to create pipeline bundle: ${name}`, e);
-        res.status(/already exists/.test(e.message) ? 409 : 500).json({ error: e.message });
+        res.status(/already exists/.test(e.message) ? 409 : 500).json({ error: errorCode(/already exists/.test(e.message) ? 409 : 500), message: e.message });
     }
 });
 
@@ -1489,17 +1490,17 @@ router.post("/config/copy-pipeline", authenticateToken, (req, res) => {
     const user = (req as any).user;
     let group: string, name: string, environment: string | undefined;
     try { group = safeGroup(req.body?.group); name = safeName(req.body?.name, "pipeline name"); environment = safeEnvironment(req.body?.environment); }
-    catch (e: any) { res.status(400).json({ error: e.message }); return; }
+    catch (e: any) { res.status(400).json({ error: errorCode(400), message: e.message }); return; }
 
     // Permission check
     if (!permissionsService.checkAccess(user.id, sourceId, 'read')) {
-        res.status(403).json({ error: "Access denied to source pipeline" });
+        res.status(403).json({ error: "forbidden", message: "Access denied to source pipeline" });
         return;
     }
     // Write access to group
     if (!user.isAdmin) {
         if (!permissionsService.checkAccess(user.id, group, 'write') && !permissionsService.checkAccess(user.id, '*', 'write')) {
-            res.status(403).json({ error: "Access denied to target group" });
+            res.status(403).json({ error: "forbidden", message: "Access denied to target group" });
             return;
         }
     }
@@ -1508,7 +1509,7 @@ router.post("/config/copy-pipeline", authenticateToken, (req, res) => {
         // Resolve sourceID to path using EZPipelineController
         const sourcePipeline = EZPipelineController.instance.targets.find(t => t.id === sourceId || t.appName === sourceId);
         if (!sourcePipeline || !sourcePipeline.filePath) {
-            res.status(404).json({ error: "Source pipeline not found" });
+            res.status(404).json({ error: "not_found", message: "Source pipeline not found" });
             return;
         }
 
@@ -1519,7 +1520,7 @@ router.post("/config/copy-pipeline", authenticateToken, (req, res) => {
         res.json({ message: "Pipeline duplicated successfully", id });
     } catch (e: any) {
         Logger.getInstance().error(`Failed to copy pipeline bundle`, e);
-        res.status(/already exists/.test(e.message) ? 409 : 500).json({ error: e.message });
+        res.status(/already exists/.test(e.message) ? 409 : 500).json({ error: errorCode(/already exists/.test(e.message) ? 409 : 500), message: e.message });
     }
 });
 
@@ -1527,7 +1528,7 @@ router.post("/config/copy-pipeline", authenticateToken, (req, res) => {
 // What is wrong with a pipeline file, line by line, for the editor as you type. Saves nothing.
 router.post("/config/validate", authenticateToken, (req, res) => {
     const content = typeof req.body?.content === "string" ? req.body.content : "";
-    if (content.length > 512 * 1024) { res.status(413).json({ error: "Too big to check." }); return; }
+    if (content.length > 512 * 1024) { res.status(413).json({ error: "too_large", message: "Too big to check." }); return; }
     res.json({ problems: checkPipelineYaml(content, parseDocument) });
 });
 
@@ -1587,22 +1588,22 @@ router.post("/config/save", authenticateToken, (req, res) => {
     }
 
     if (!user.isAdmin && !hasAccess) {
-        res.status(403).json({ error: `Permission denied (${requiredPerm} required)` });
+        res.status(403).json({ error: errorCode(403), message: `Permission denied (${requiredPerm} required)` });
         return;
     }
 
     try {
         if (type !== 'yaml' && type !== 'env') {
-            res.status(400).json({ error: "Invalid type" });
+            res.status(400).json({ error: "invalid_type", message: "Invalid type" });
             return;
         }
         configController.saveFileContent(type, reqPath, content);
         EZPipelineController.instance.refreshTargets();
         res.json({ message: "File saved successfully" });
     } catch (e: any) {
-        if (e?.status === 400) { res.status(400).json({ error: e.message, problems: e.problems }); return; }
+        if (e?.status === 400) { res.status(400).json({ error: errorCode(400), message: e.message, problems: e.problems }); return; }
         Logger.getInstance().error(`Failed to save config file: ${reqPath}`, e);
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: errorCode(500), message: e.message });
     }
 });
 
@@ -1612,20 +1613,20 @@ router.post("/config/create-folder", authenticateToken, (req, res) => {
     // Need global write or admin
     const user = (req as any).user;
     if (!user.isAdmin && !permissionsService.checkAccess(user.id, "*", 'write')) {
-        res.status(403).json({ error: "Access denied" });
+        res.status(403).json({ error: "forbidden", message: "Access denied" });
         return;
     }
 
     try {
         if (type !== 'yaml' && type !== 'env') {
-            res.status(400).json({ error: "Invalid type" });
+            res.status(400).json({ error: "invalid_type", message: "Invalid type" });
             return;
         }
         configController.createFolder(type, path);
         res.json({ message: "Folder created successfully" });
     } catch (e: any) {
         Logger.getInstance().error(`Failed to create folder: ${path}`, e);
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: errorCode(500), message: e.message });
     }
 });
 
@@ -1634,13 +1635,13 @@ router.post("/config/delete-folder", authenticateToken, (req, res) => {
     // Check permission
     const user = (req as any).user;
     if (!user.isAdmin && !permissionsService.checkAccess(user.id, "*", 'write')) {
-        res.status(403).json({ error: "Access denied" });
+        res.status(403).json({ error: "forbidden", message: "Access denied" });
         return;
     }
 
     try {
         if (type !== 'yaml' && type !== 'env') {
-            res.status(400).json({ error: "Invalid type" });
+            res.status(400).json({ error: "invalid_type", message: "Invalid type" });
             return;
         }
         // A group with pipelines in it is refused, as the group drawer says: deleting
@@ -1649,7 +1650,7 @@ router.post("/config/delete-folder", authenticateToken, (req, res) => {
             const g = String(path ?? '').split('/').filter(Boolean).join('/');
             const inside = (EZPipelineController.instance?.targets ?? []).filter((t) => { const tg = String(t.group ?? ''); return tg === g || tg.startsWith(`${g}/`); });
             if (inside.length) {
-                res.status(409).json({ error: `${g} holds ${inside.length} pipeline${inside.length === 1 ? '' : 's'}. Move or delete ${inside.length === 1 ? 'it' : 'them'} first, so no run history is lost by accident.` });
+                res.status(409).json({ error: errorCode(409), message: `${g} holds ${inside.length} pipeline${inside.length === 1 ? '' : 's'}. Move or delete ${inside.length === 1 ? 'it' : 'them'} first, so no run history is lost by accident.` });
                 return;
             }
         }
@@ -1659,7 +1660,7 @@ router.post("/config/delete-folder", authenticateToken, (req, res) => {
         res.json({ message: "Folder deleted successfully" });
     } catch (e: any) {
         Logger.getInstance().error(`Failed to delete folder: ${path}`, e);
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: errorCode(500), message: e.message });
     }
 });
 
@@ -1668,13 +1669,13 @@ router.post("/config/move", authenticateToken, (req, res) => {
     // Check permission
     const user = (req as any).user;
     if (user.id !== 1 && !permissionsService.checkAccess(user.id, "*", 'write')) {
-        res.status(403).json({ error: "Access denied" });
+        res.status(403).json({ error: "forbidden", message: "Access denied" });
         return;
     }
 
     try {
         if (type !== 'yaml' && type !== 'env') {
-            res.status(400).json({ error: "Invalid type" });
+            res.status(400).json({ error: "invalid_type", message: "Invalid type" });
             return;
         }
         configController.moveFile(type, currentPath, newPath);
@@ -1682,7 +1683,7 @@ router.post("/config/move", authenticateToken, (req, res) => {
         res.json({ message: "File moved successfully" });
     } catch (e: any) {
         Logger.getInstance().error(`Failed to move file: ${currentPath} -> ${newPath}`, e);
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: errorCode(500), message: e.message });
     }
 });
 
@@ -1698,7 +1699,7 @@ router.get("/config/global-resources", authenticateToken, (req, res) => {
         const resources = configController.getGlobalResources();
         res.json({ files: resources });
     } catch (e: any) {
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: errorCode(500), message: e.message });
     }
 });
 
@@ -1709,7 +1710,7 @@ router.post("/config/global-resources/upload", authenticateToken, globalUpload.s
         return;
     }
     if (!req.file) {
-        res.status(400).json({ error: "No file uploaded" });
+        res.status(400).json({ error: "file_required", message: "No file uploaded" });
         return;
     }
 
@@ -1718,14 +1719,14 @@ router.post("/config/global-resources/upload", authenticateToken, globalUpload.s
         res.json({ message: "File uploaded successfully", name: req.file.originalname });
     } catch (e: any) {
         Logger.getInstance().error("Failed to save global resource", e);
-        res.status(500).json({ error: "Failed to save file" });
+        res.status(500).json({ error: "file_not_saved", message: "Failed to save file" });
     }
 });
 
 router.delete("/builds/history", authenticateToken, (req, res) => {
     const user = (req as any).user;
     if (!permissionsService.isAdmin(user.id)) {
-        res.status(403).json({ error: "Only admins can clear history" });
+        res.status(403).json({ error: "admin_only", message: "Only admins can clear history" });
         return;
     }
     const group = req.query.group as string | undefined;
@@ -1734,7 +1735,7 @@ router.delete("/builds/history", authenticateToken, (req, res) => {
         EZPipelineController.instance.clearBuildHistory(group);
         res.json({ message: group ? `Build history for group '${group}' cleared` : "All build history cleared" });
     } catch (e: any) {
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: errorCode(500), message: e.message });
     }
 });
 
@@ -1753,13 +1754,13 @@ router.get("/config/group-resources/:group", authenticateToken, (req, res) => {
     try {
         res.json({ files: configController.getGroupResources(req.params.group) });
     } catch (e: any) {
-        res.status(400).json({ error: e.message });
+        res.status(400).json({ error: errorCode(400), message: e.message });
     }
 });
 
 router.post("/config/group-resources/:group/upload", authenticateToken, globalUpload.single('file'), (req, res) => {
     if (!req.file) {
-        res.status(400).json({ error: "No file uploaded" });
+        res.status(400).json({ error: "file_required", message: "No file uploaded" });
         return;
     }
     try {
@@ -1770,21 +1771,21 @@ router.post("/config/group-resources/:group/upload", authenticateToken, globalUp
         // means nothing moved it. Left alone it accumulates in tmp_uploads.
         try { fs.unlinkSync(req.file.path); } catch { /* already gone */ }
         Logger.getInstance().error("Failed to save group resource", e);
-        res.status(400).json({ error: e.message });
+        res.status(400).json({ error: errorCode(400), message: e.message });
     }
 });
 
 router.delete("/config/group-resources/:group/:name", authenticateToken, (req, res) => {
     const user = (req as any).user;
     if (!permissionsService.isAdmin(user.id)) {
-        res.status(403).json({ error: "Only admins can delete group resources" });
+        res.status(403).json({ error: "admin_only", message: "Only admins can delete group resources" });
         return;
     }
     try {
         configController.deleteGroupResource(req.params.group, req.params.name);
         res.json({ message: "Resource deleted" });
     } catch (e: any) {
-        res.status(400).json({ error: e.message });
+        res.status(400).json({ error: errorCode(400), message: e.message });
     }
 });
 
@@ -1792,7 +1793,7 @@ router.delete("/config/global-resources/:name", authenticateToken, (req, res) =>
     const { name } = req.params;
     const user = (req as any).user;
     if (!user.isAdmin) {
-        res.status(403).json({ error: "Only admins can delete global resources" });
+        res.status(403).json({ error: "admin_only", message: "Only admins can delete global resources" });
         return;
     }
 
@@ -1800,7 +1801,7 @@ router.delete("/config/global-resources/:name", authenticateToken, (req, res) =>
         configController.deleteGlobalResource(name);
         res.json({ message: "Resource deleted" });
     } catch (e: any) {
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: errorCode(500), message: e.message });
     }
 });
 
@@ -1811,13 +1812,13 @@ router.post("/config/rename-folder", authenticateToken, (req, res) => {
 
     // Only admins can rename groups
     if (!permissionsService.isAdmin(user.id)) {
-        res.status(403).json({ error: "Only admins can rename groups" });
+        res.status(403).json({ error: "admin_only", message: "Only admins can rename groups" });
         return;
     }
 
     try {
         if (type !== 'yaml' && type !== 'env') {
-            res.status(400).json({ error: "Invalid type" });
+            res.status(400).json({ error: "invalid_type", message: "Invalid type" });
             return;
         }
 
@@ -1840,7 +1841,7 @@ router.post("/config/rename-folder", authenticateToken, (req, res) => {
         res.json({ message: "Folder renamed successfully" });
     } catch (e: any) {
         Logger.getInstance().error(`Failed to rename folder: ${oldPath} -> ${newPath}`, e);
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: errorCode(500), message: e.message });
     }
 });
 
@@ -1904,7 +1905,7 @@ router.get("/logs-stream", (req: Request, res: Response, next: NextFunction) => 
     if (ticket && !req.headers.authorization) {
         const claim = consumeStreamTicket(ticket);
         if (!claim) {
-            res.status(401).json({ error: "Stream ticket is expired or already used" });
+            res.status(401).json({ error: "ticket_expired", message: "Stream ticket is expired or already used" });
             return;
         }
         (req as any).user = { id: claim.userId };
@@ -1993,7 +1994,7 @@ router.get("/pipelines/:targetName/pending-commits", authenticateToken, requireP
         const log = await CommitService.getInstance().range(watch.repo_url, deployedSha, headSha, watch.group_path);
         res.json({ repo: watch.repo_url, branch: watch.branch, deployedSha, headSha, commits: pendingFrom(log, deployedSha) });
     } catch (e: any) {
-        res.status(502).json({ error: `Could not read ${watch.repo_url}: ${String(e?.message ?? e).slice(0, 300)}` });
+        res.status(502).json({ error: errorCode(502), message: `Could not read ${watch.repo_url}: ${String(e?.message ?? e).slice(0, 300)}` });
     }
 });
 
@@ -2011,9 +2012,9 @@ router.get("/me/state", authenticateToken, (req, res) => {
 
 router.put("/me/state/:key", authenticateToken, (req, res) => {
     const key = String(req.params.key);
-    if (!USER_STATE_KEYS.has(key)) { res.status(400).json({ error: "Unknown key." }); return; }
+    if (!USER_STATE_KEYS.has(key)) { res.status(400).json({ error: "unknown_key", message: "Unknown key." }); return; }
     const value = JSON.stringify(req.body?.value ?? null);
-    if (value.length > 16000) { res.status(413).json({ error: "Too large." }); return; }
+    if (value.length > 16000) { res.status(413).json({ error: "too_large", message: "Too large." }); return; }
     DatabaseService.getInstance().getDb().prepare(
         `INSERT INTO user_state (user_id, key, value, updated_at) VALUES (?, ?, ?, ?)
          ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
@@ -2036,7 +2037,7 @@ router.get("/system/health", authenticateToken, requireAdmin, async (_req, res) 
     try {
         res.json(await systemHealth());
     } catch (e: any) {
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: errorCode(500), message: e.message });
     }
 });
 
@@ -2046,7 +2047,7 @@ router.get("/system/storage", authenticateToken, requireAdmin, async (req, res) 
     try {
         res.json(await storageReport(storageContext(), { fresh: req.query.fresh === "1" }));
     } catch (e: any) {
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: errorCode(500), message: e.message });
     }
 });
 
@@ -2056,7 +2057,7 @@ router.get("/system/storage/runs-plan", authenticateToken, requireAdmin, async (
         const p = await planRuns(storageContext(), { olderThanDays: Number(req.query.days ?? 30), keep: Number(req.query.keep ?? 10), keepImages: req.query.keepImages !== "0" });
         res.json({ runs: p.ids.length, bytes: p.bytes, logLines: p.logLines, keptWithImages: p.keptWithImages });
     } catch (e: any) {
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: errorCode(500), message: e.message });
     }
 });
 
@@ -2077,7 +2078,7 @@ router.post("/system/storage/clean", authenticateToken, requireAdmin, async (req
             case "runs": {
                 const days = Number(b.days);
                 const keep = Number(b.keep);
-                if (!Number.isFinite(days) || days < 0 || !Number.isFinite(keep) || keep < 0) { res.status(400).json({ error: "Say how old (days) and how many to keep per pipeline." }); return; }
+                if (!Number.isFinite(days) || days < 0 || !Number.isFinite(keep) || keep < 0) { res.status(400).json({ error: "missing_fields", message: "Say how old (days) and how many to keep per pipeline." }); return; }
                 r = await deleteRuns(ctx, { olderThanDays: days, keep, keepImages: b.keepImages !== false });
                 break;
             }
@@ -2085,7 +2086,7 @@ router.post("/system/storage/clean", authenticateToken, requireAdmin, async (req
             case "compact": r = await compactDatabase(ctx); break;
             case "backup": r = await deleteBackup(ctx, String(b.name ?? "")); break;
             case "exports": case "gitCache": case "logs": r = await clearFolder(ctx, b.action); break;
-            default: res.status(400).json({ error: "Unknown cleanup." }); return;
+            default: res.status(400).json({ error: "unknown_cleanup", message: "Unknown cleanup." }); return;
         }
         const u = (req as any).user;
         AuditService.getInstance().record({
@@ -2095,7 +2096,7 @@ router.post("/system/storage/clean", authenticateToken, requireAdmin, async (req
         });
         res.json(r);
     } catch (e: any) {
-        res.status(e.status ?? 500).json({ error: e.message });
+        res.status(e.status ?? 500).json({ error: errorCode(e.status ?? 500), message: e.message });
     }
 });
 
@@ -2107,11 +2108,11 @@ router.post("/system/storage/clean", authenticateToken, requireAdmin, async (req
 router.post("/system/restart", authenticateToken, requireAdmin, async (_req, res) => {
     const health = await systemHealth();
     if (!health.canRestart) {
-        res.status(409).json({ error: "Nothing would start the server again here. Restart it where it runs." });
+        res.status(409).json({ error: "cannot_restart", message: "Nothing would start the server again here. Restart it where it runs." });
         return;
     }
     if (health.jobs.some((j: any) => j.status === "running")) {
-        res.status(409).json({ error: "A build is running. Wait for it, or abort it, first." });
+        res.status(409).json({ error: "build_running", message: "A build is running. Wait for it, or abort it, first." });
         return;
     }
     res.status(202).json({ message: "Restarting." });
@@ -2121,7 +2122,7 @@ router.post("/system/restart", authenticateToken, requireAdmin, async (_req, res
 
 router.delete("/clear-builds", authenticateToken, (req, res) => {
     if (!permissionsService.isAdmin(Number((req as any).user.id))) {
-        res.status(403).json({ error: "Only an admin can clear builds." });
+        res.status(403).json({ error: "admin_only", message: "Only an admin can clear builds." });
         return;
     }
     EZPipelineController.instance.clear_builds();
@@ -2144,7 +2145,7 @@ router.put("/me/avatar", authenticateToken, (req, res) => {
         DatabaseService.getInstance().getDb().prepare("UPDATE users SET avatar = ? WHERE id = ?").run(src, (req as any).user.id);
         res.json({ ok: true });
     } catch (e: any) {
-        res.status(e.status ?? 500).json({ error: e.message });
+        res.status(e.status ?? 500).json({ error: errorCode(e.status ?? 500), message: e.message });
     }
 });
 
@@ -2171,7 +2172,7 @@ router.get("/users", authenticateToken, (req, res) => {
             mfaEnabled: u.mfa_enabled === 1, app: hasTotp(u.id), passkeys: passkeysOf(u.id).length, lastSignIn: seen.get(u.username) ?? null,
         })) });
     } catch (e) {
-        res.status(500).json({ error: "Failed to fetch users" });
+        res.status(500).json({ error: "users_unreadable", message: "Failed to fetch users" });
     }
 });
 
@@ -2183,35 +2184,35 @@ router.post("/users", authenticateToken, (req, res) => {
 
     // Check if user has permission to create users
     if (!currentUser.isAdmin && !currentUser.canManageUsers) {
-        res.status(403).json({ error: "You don't have permission to create users" });
+        res.status(403).json({ error: "forbidden", message: "You don't have permission to create users" });
         return;
     }
 
     // Only admins can create other admins, or people who manage accounts.
     const canManageUsers = req.body?.canManageUsers === true;
     if ((isAdmin || canManageUsers) && !currentUser.isAdmin) {
-        res.status(403).json({ error: isAdmin ? "Only admins can create admin users" : "Only admins can let someone manage users" });
+        res.status(403).json({ error: errorCode(403), message: isAdmin ? "Only admins can create admin users" : "Only admins can let someone manage users" });
         return;
     }
 
     // The same rules as the first admin's account in setup.
     if (typeof username !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{1,39}$/.test(username)) {
-        res.status(400).json({ error: "A username is 2 to 40 letters, digits, dots, dashes or underscores." });
+        res.status(400).json({ error: "invalid_username", message: "A username is 2 to 40 letters, digits, dots, dashes or underscores." });
         return;
     }
     if (typeof password !== "string" || password.length < 12) {
-        res.status(400).json({ error: "A password is at least 12 characters." });
+        res.status(400).json({ error: "password_too_short", message: "A password is at least 12 characters." });
         return;
     }
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        res.status(400).json({ error: "That email does not look right." });
+        res.status(400).json({ error: "invalid_email", message: "That email does not look right." });
         return;
     }
 
     try {
         const db = DatabaseService.getInstance().getDb();
         if (email && db.prepare("SELECT id FROM users WHERE lower(email) = lower(?)").get(email)) {
-            res.status(409).json({ error: "Another account uses that email." });
+            res.status(409).json({ error: "email_taken", message: "Another account uses that email." });
             return;
         }
         const hashedPassword = bcrypt.hashSync(password, 10);
@@ -2220,9 +2221,9 @@ router.post("/users", authenticateToken, (req, res) => {
         res.json({ message: "User created", id: Number(made.lastInsertRowid) });
     } catch (e: any) {
         if (e.code === 'SQLITE_CONSTRAINT_UNIQUE') {
-            res.status(400).json({ error: "Username already exists" });
+            res.status(400).json({ error: "username_taken", message: "Username already exists" });
         } else {
-            res.status(500).json({ error: "Failed to create user" });
+            res.status(500).json({ error: "user_not_created", message: "Failed to create user" });
         }
     }
 });
@@ -2232,19 +2233,19 @@ router.delete("/users/:id", authenticateToken, (req, res) => {
     const currentUser = (req as any).user;
 
     if (parseInt(id) === currentUser.id) {
-        res.status(400).json({ error: "Cannot delete yourself" });
+        res.status(400).json({ error: "cannot_delete_self", message: "Cannot delete yourself" });
         return;
     }
 
     // Protect primary admin from deletion
     if (permissionsService.isPrimaryAdmin(Number(id))) {
-        res.status(403).json({ error: "Cannot delete primary admin" });
+        res.status(403).json({ error: "primary_admin", message: "Cannot delete primary admin" });
         return;
     }
 
     // Check if current user can modify target user
     if (!permissionsService.canModifyUser(currentUser.id, Number(id))) {
-        res.status(403).json({ error: "Insufficient permissions to delete this user" });
+        res.status(403).json({ error: "forbidden", message: "Insufficient permissions to delete this user" });
         return;
     }
 
@@ -2254,7 +2255,7 @@ router.delete("/users/:id", authenticateToken, (req, res) => {
         stmt.run(id);
         res.json({ message: "User deleted" });
     } catch (e) {
-        res.status(500).json({ error: "Failed to delete user" });
+        res.status(500).json({ error: "user_not_deleted", message: "Failed to delete user" });
     }
 });
 
@@ -2266,7 +2267,7 @@ router.get("/agent-tokens", authenticateToken, requireAdmin, (req, res) => {
         const tokens = agentService.listTokens();
         res.json({ tokens });
     } catch (e) {
-        res.status(500).json({ error: "Failed to list tokens" });
+        res.status(500).json({ error: "tokens_unreadable", message: "Failed to list tokens" });
     }
 });
 
@@ -2278,7 +2279,7 @@ router.delete("/agent-tokens/:id", authenticateToken, requireAdmin, (req, res) =
         agentService.deleteToken(Number(id));
         res.json({ message: "Token revoked" });
     } catch (e) {
-        res.status(500).json({ error: "Failed to revoke token" });
+        res.status(500).json({ error: "token_not_revoked", message: "Failed to revoke token" });
     }
 });
 
@@ -2290,7 +2291,7 @@ router.get("/schedules", authenticateToken, (req, res) => {
         res.json({ schedules });
     } catch (e) {
         Logger.getInstance().error(`Failed to get schedules: ${e}`);
-        res.status(500).json({ error: "Failed to get schedules" });
+        res.status(500).json({ error: "schedules_unreadable", message: "Failed to get schedules" });
     }
 });
 
@@ -2301,7 +2302,7 @@ router.get("/schedules/:pipeline", authenticateToken, requirePipeline("view", "p
         res.json({ schedules });
     } catch (e) {
         Logger.getInstance().error(`Failed to get schedules for pipeline: ${e}`);
-        res.status(500).json({ error: "Failed to get schedules" });
+        res.status(500).json({ error: "schedules_unreadable", message: "Failed to get schedules" });
     }
 });
 
@@ -2311,19 +2312,19 @@ router.post("/schedules", authenticateToken, (req, res) => {
 
     // Check if user has permission to run the pipeline
     if (!canOnPipeline(Number(user.id), String(pipelineTarget), 'run')) {
-        res.status(403).json({ error: "You don't have permission to schedule this pipeline" });
+        res.status(403).json({ error: "forbidden", message: "You don't have permission to schedule this pipeline" });
         return;
     }
 
     const held = EZPipelineController.instance.targets.find((t) => t.id === pipelineTarget || t.appName === pipelineTarget);
-    if (needsPerson(held)) { res.status(409).json({ error: heldBecause(held!) }); return; }
+    if (needsPerson(held)) { res.status(409).json({ error: errorCode(409), message: heldBecause(held!) }); return; }
 
     try {
         const scheduleId = scheduler.addSchedule(pipelineTarget, cronExpression, user.id);
         res.json({ scheduleId, message: "Schedule created successfully" });
     } catch (e: any) {
         Logger.getInstance().error(`Failed to create schedule: ${e}`);
-        res.status(400).json({ error: e.message || "Failed to create schedule" });
+        res.status(400).json({ error: errorCode(400), message: e.message || "Failed to create schedule" });
     }
 });
 
@@ -2333,9 +2334,9 @@ router.delete("/schedules/:id", authenticateToken, (req, res) => {
 
     // Only admins or the creator can delete schedules
     const sched = scheduler.getAllSchedules().find((x: any) => x.id === Number(req.params.id)) as any;
-    if (!sched) { res.status(404).json({ error: "No such schedule." }); return; }
+    if (!sched) { res.status(404).json({ error: "no_such_schedule", message: "No such schedule." }); return; }
     if (!canOnPipeline(Number(user.id), sched.pipeline_target, 'run')) {
-        res.status(403).json({ error: "You need \"run\" on that pipeline to change its schedules" });
+        res.status(403).json({ error: "forbidden", message: "You need \"run\" on that pipeline to change its schedules" });
         return;
     }
 
@@ -2344,7 +2345,7 @@ router.delete("/schedules/:id", authenticateToken, (req, res) => {
         res.json({ message: "Schedule deleted successfully" });
     } catch (e) {
         Logger.getInstance().error(`Failed to delete schedule: ${e}`);
-        res.status(500).json({ error: "Failed to delete schedule" });
+        res.status(500).json({ error: "schedule_not_deleted", message: "Failed to delete schedule" });
     }
 });
 
@@ -2362,20 +2363,20 @@ router.get("/plugins", authenticateToken, async (req, res) => {
             return { ...p, calledBy: texts.filter((x) => re.test(x.text)).map((x) => x.name) };
         }) });
     } catch (e) {
-        res.status(500).json({ error: "Failed to fetch plugins" });
+        res.status(500).json({ error: "plugins_unreadable", message: "Failed to fetch plugins" });
     }
 });
 
 router.delete("/plugins/:id", authenticateToken, requireAdmin, (req, res) => {
     try { pluginManager.removePlugin(String(req.params.id)); res.json({ ok: true }); }
-    catch (e: any) { res.status(e.status ?? 500).json({ error: e.message }); }
+    catch (e: any) { res.status(e.status ?? 500).json({ error: errorCode(e.status ?? 500), message: e.message }); }
 });
 
 router.post("/plugins/:id/install", authenticateToken, async (req, res) => {
     const { id } = req.params;
     const user = (req as any).user;
     if (!user.isAdmin) {
-        res.status(403).json({ error: "Only admins can install plugins" });
+        res.status(403).json({ error: "admin_only", message: "Only admins can install plugins" });
         return;
     }
 
@@ -2403,21 +2404,21 @@ router.patch("/schedules/:id/toggle", authenticateToken, (req, res) => {
 
     // Only admins can toggle schedules
     const sched = scheduler.getAllSchedules().find((x: any) => x.id === Number(req.params.id)) as any;
-    if (!sched) { res.status(404).json({ error: "No such schedule." }); return; }
+    if (!sched) { res.status(404).json({ error: "no_such_schedule", message: "No such schedule." }); return; }
     if (!canOnPipeline(Number(user.id), sched.pipeline_target, 'run')) {
-        res.status(403).json({ error: "You need \"run\" on that pipeline to change its schedules" });
+        res.status(403).json({ error: "forbidden", message: "You need \"run\" on that pipeline to change its schedules" });
         return;
     }
 
     const held = EZPipelineController.instance.targets.find((t) => t.id === sched.pipeline_target || t.appName === sched.pipeline_target);
-    if (enabled && needsPerson(held)) { res.status(409).json({ error: heldBecause(held!) }); return; }
+    if (enabled && needsPerson(held)) { res.status(409).json({ error: errorCode(409), message: heldBecause(held!) }); return; }
 
     try {
         scheduler.toggleSchedule(Number(id), enabled);
         res.json({ message: `Schedule ${enabled ? 'enabled' : 'disabled'} successfully` });
     } catch (e) {
         Logger.getInstance().error(`Failed to toggle schedule: ${e}`);
-        res.status(500).json({ error: "Failed to toggle schedule" });
+        res.status(500).json({ error: "schedule_not_updated", message: "Failed to toggle schedule" });
     }
 });
 
@@ -2456,7 +2457,7 @@ router.post("/config/upload", authenticateToken, upload.single('file'), (req, re
         res.json({ message: "File uploaded successfully", path: req.file.path });
     } catch (e: any) {
         Logger.getInstance().error("Upload failed", e);
-        res.status(e.status ?? 500).json({ error: e.message });
+        res.status(e.status ?? 500).json({ error: errorCode(e.status ?? 500), message: e.message });
     }
 });
 
@@ -2465,14 +2466,14 @@ router.get("/config/resources", authenticateToken, (req, res) => {
         const type = (req.query.type as "yaml" | "env") || "yaml";
         const subPath = (req.query.path as string) || "";
         if (type === "yaml" && !pathAccess((req as any).user, PIPELINES_DIR, subPath, 'view')) {
-            res.status(403).json({ error: "You cannot list that folder." });
+            res.status(403).json({ error: "forbidden", message: "You cannot list that folder." });
             return;
         }
-        if (type !== "yaml" && !(req as any).user?.isAdmin) { res.status(403).json({ error: "Admins only." }); return; }
+        if (type !== "yaml" && !(req as any).user?.isAdmin) { res.status(403).json({ error: "admin_only", message: "Admins only." }); return; }
         const files = configController.listFiles(type, subPath);
         res.json({ files });
     } catch (e: any) {
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: errorCode(500), message: e.message });
     }
 });
 
@@ -2480,11 +2481,11 @@ router.delete("/config/resources", authenticateToken, (req, res) => {
     try {
         const { type, path } = req.body;
         if (!path) {
-            res.status(400).json({ error: "Path is required" });
+            res.status(400).json({ error: "path_required", message: "Path is required" });
             return;
         }
         if ((type || 'yaml') === 'yaml' ? !pathAccess((req as any).user, PIPELINES_DIR, String(path), 'editYaml') : !(req as any).user?.isAdmin) {
-            res.status(403).json({ error: "You cannot delete that file." });
+            res.status(403).json({ error: "forbidden", message: "You cannot delete that file." });
             return;
         }
         configController.deleteFile(type || 'yaml', path);
@@ -2494,7 +2495,7 @@ router.delete("/config/resources", authenticateToken, (req, res) => {
         res.json({ message: "File deleted successfully" });
     } catch (e: any) {
         Logger.getInstance().error(`Failed to delete resource: ${path}`, e);
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: errorCode(500), message: e.message });
     }
 });
 
@@ -2537,14 +2538,14 @@ function mayControlBuild(req: any, res: any, buildId: string): boolean {
     const user = req.user;
     const pipeline = pipelineOfBuild(buildId);
     if (!pipeline) {
-        res.status(404).json({ error: "No such build." });
+        res.status(404).json({ error: "no_such_build", message: "No such build." });
         return false;
     }
     if (!permissionsService.checkPermission(user.id, pipeline, 'run')) {
         Logger.getInstance().warn(
             `Denied: ${user.username} tried to control build ${buildId} on ${pipeline}`
         );
-        res.status(403).json({ error: `You do not have permission to run ${pipeline}.` });
+        res.status(403).json({ error: errorCode(403), message: `You do not have permission to run ${pipeline}.` });
         return false;
     }
     return true;
@@ -2564,16 +2565,16 @@ router.post("/builds/:id/approve", authenticateToken, (req, res) => {
             .catch((e: any) => {
                 if (res.headersSent) return;
                 if (e instanceof ApprovalError) {
-                    res.status(e.code === "not_found" ? 404 : 409).json({ error: e.message });
+                    res.status(e.code === "not_found" ? 404 : 409).json({ error: errorCode(e.code === "not_found" ? 404 : 409), message: e.message });
                     return;
                 }
                 Logger.getInstance().error(`Failed to approve build ${buildId}`, e);
-                res.status(500).json({ error: e.message });
+                res.status(500).json({ error: errorCode(500), message: e.message });
             });
         return;
     } catch (e: any) {
         Logger.getInstance().error(`Failed to approve build ${req.params.id}`, e);
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: errorCode(500), message: e.message });
     }
 });
 
@@ -2595,7 +2596,7 @@ router.post("/builds/:id/action", authenticateToken, async (req, res) => {
 
         const stepName = typeof req.body?.step === "string" ? req.body.step : "";
         if (!stepName) {
-            res.status(400).json({ error: "which step? send { step: <name> }" });
+            res.status(400).json({ error: "step_required", message: "which step? send { step: <name> }" });
             return;
         }
 
@@ -2607,22 +2608,22 @@ router.post("/builds/:id/action", authenticateToken, async (req, res) => {
 
         const build = BuildService.getInstance().getBuild(buildId);
         if (!build) {
-            res.status(404).json({ error: "No such build." });
+            res.status(404).json({ error: "no_such_build", message: "No such build." });
             return;
         }
         const pipeline = controller.targets.find((t) => t.id === build.target);
         const step = pipeline?.steps.find((s) => s.name === stepName);
         if (!pipeline || !step) {
-            res.status(404).json({ error: `No step "${stepName}" on this pipeline.` });
+            res.status(404).json({ error: errorCode(404), message: `No step "${stepName}" on this pipeline.` });
             return;
         }
         if (step.type !== "action") {
-            res.status(400).json({ error: `"${stepName}" is not an anytime action.` });
+            res.status(400).json({ error: errorCode(400), message: `"${stepName}" is not an anytime action.` });
             return;
         }
         const actions = Array.isArray(step.actions) ? step.actions : [];
         if (actions.length === 0) {
-            res.status(400).json({ error: `"${stepName}" has no actions configured.` });
+            res.status(400).json({ error: errorCode(400), message: `"${stepName}" has no actions configured.` });
             return;
         }
 
@@ -2641,11 +2642,11 @@ router.post("/builds/:id/action", authenticateToken, async (req, res) => {
         });
 
         // A failed chain says what it did and what failed, in `error`, where a client reads it.
-        if (!result.ok) { res.status(500).json({ ...result, error: chainFailure(result.outcomes) }); return; }
+        if (!result.ok) { res.status(500).json({ ...result, error: "action_chain_failed", message: chainFailure(result.outcomes) }); return; }
         res.json(result);
     } catch (e: any) {
         Logger.getInstance().error(`Action failed on build ${req.params.id}`, e);
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: errorCode(500), message: e.message });
     }
 });
 
@@ -2657,7 +2658,7 @@ router.post("/builds/:id/abort", authenticateToken, (req, res) => {
         res.json({ message: "Build aborted." });
     } catch (e: any) {
         Logger.getInstance().error(`Failed to abort build ${req.params.id}`, e);
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: errorCode(500), message: e.message });
     }
 });
 
@@ -2690,7 +2691,7 @@ router.post("/builds/:id/rollback", authenticateToken, async (req, res): Promise
         const build = db.prepare(
             "SELECT id, target, build_number, status, commit_sha FROM builds WHERE id = ?"
         ).get(buildId) as { id: string; target: string; build_number: number; status: string; commit_sha: string | null } | undefined;
-        if (!build) { res.status(404).json({ error: "No such build." }); return; }
+        if (!build) { res.status(404).json({ error: "no_such_build", message: "No such build." }); return; }
         // A rollback is a run of the pipeline: the same rule as POST /run-pipeline.
         const rolled = EZPipelineController.instance.targets.find((t) => t.id === build.target);
         const automated = rolled ? refuseAutomated(req, rolled) : null;
@@ -2705,7 +2706,7 @@ router.post("/builds/:id/rollback", authenticateToken, async (req, res): Promise
             // A failed run's images may exist but were never proved to work.
             // Offering them is offering a rollback to something that was
             // rejected the first time.
-            res.status(400).json({ error: "Only a successful run can be rolled back to." });
+            res.status(400).json({ error: "run_not_successful", message: "Only a successful run can be rolled back to." });
             return;
         }
 
@@ -2713,7 +2714,8 @@ router.post("/builds/:id/rollback", authenticateToken, async (req, res): Promise
         const targets = artifacts.filter((a) => ProvenanceService.isRollbackable(a));
         if (targets.length === 0) {
             res.status(400).json({
-                error: "That run recorded no image with a fixed tag, so there is nothing to point at. " +
+                error: "no_rollback_target",
+                message: "That run recorded no image with a fixed tag, so there is nothing to point at. " +
                     "Images tagged only `latest` cannot be rolled back to, because that tag has since moved.",
             });
             return;
@@ -2745,7 +2747,7 @@ router.post("/builds/:id/rollback", authenticateToken, async (req, res): Promise
         });
     } catch (e: any) {
         Logger.getInstance().error(`Failed to roll back to build ${req.params.id}`, e);
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: errorCode(500), message: e.message });
     }
 });
 
@@ -2775,7 +2777,7 @@ router.get("/pipelines/:targetName/versions", authenticateToken, requirePipeline
         res.json({ versions });
     } catch (e: any) {
         Logger.getInstance().error(`Failed to list versions for ${req.params.targetName}`, e);
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: errorCode(500), message: e.message });
     }
 });
 
@@ -2792,11 +2794,11 @@ router.delete("/pipelines/:targetName/versions/:filename", authenticateToken, re
             fs.unlinkSync(filePath);
             res.json({ message: "Version deleted successfully" });
         } else {
-            res.status(404).json({ error: "Version file not found" });
+            res.status(404).json({ error: "not_found", message: "Version file not found" });
         }
     } catch (e: any) {
         Logger.getInstance().error(`Failed to delete version ${req.params.filename}`, e);
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: errorCode(500), message: e.message });
     }
 });
 
@@ -2811,11 +2813,11 @@ router.get("/pipelines/:targetName/versions/:filename/download", authenticateTok
         if (fs.existsSync(filePath)) {
             res.download(filePath);
         } else {
-            res.status(404).json({ error: "Version file not found" });
+            res.status(404).json({ error: "not_found", message: "Version file not found" });
         }
     } catch (e: any) {
         Logger.getInstance().error(`Failed to download version ${req.params.filename}`, e);
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: errorCode(500), message: e.message });
     }
 });
 
@@ -2826,7 +2828,7 @@ router.get("/pipelines/:targetName/rollback-plan", authenticateToken, requirePip
         res.json({ plan });
     } catch (e: any) {
         Logger.getInstance().error(`Failed to generate rollback plan for ${req.params.targetName}`, e);
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: errorCode(500), message: e.message });
     }
 });
 
@@ -2836,7 +2838,7 @@ router.post("/pipelines/:targetName/rollback", authenticateToken, requirePipelin
         const { version, smartRollbackYaml } = req.body;
 
         if (!version) {
-            res.status(400).json({ error: "Version is required" });
+            res.status(400).json({ error: "version_required", message: "Version is required" });
             return;
         }
         // A rollback is a run of the pipeline: the same rule as POST /run-pipeline.
@@ -2868,7 +2870,7 @@ router.post("/pipelines/:targetName/rollback", authenticateToken, requirePipelin
         res.json({ message: "Rollback initiated successfully" });
     } catch (e: any) {
         Logger.getInstance().error(`Failed to rollback ${req.params.targetName}`, e);
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: errorCode(500), message: e.message });
     }
 });
 
@@ -2888,7 +2890,7 @@ router.post("/pipelines/:targetName/rollback", authenticateToken, requirePipelin
 router.get("/settings/mail/providers", authenticateToken, (req, res) => {
     const user = (req as any).user;
     if (!user.isAdmin) {
-        res.status(403).json({ error: "Access denied" });
+        res.status(403).json({ error: "forbidden", message: "Access denied" });
         return;
     }
     const mail = MailService.getInstance();
@@ -2907,13 +2909,13 @@ router.get("/settings/mail/providers", authenticateToken, (req, res) => {
 router.get("/settings/mail", authenticateToken, (req, res) => {
     const user = (req as any).user;
     if (!user.isAdmin) {
-        res.status(403).json({ error: "Access denied" });
+        res.status(403).json({ error: "forbidden", message: "Access denied" });
         return;
     }
     const mail = MailService.getInstance();
     const which = typeof req.query.provider === "string" ? req.query.provider : mail.selectedProviderId();
     if (!providerById(which)) {
-        res.status(404).json({ error: "Unknown mail provider" });
+        res.status(404).json({ error: "unknown_provider", message: "Unknown mail provider" });
         return;
     }
     res.json({ ...mail.describeConfig(which), selected: mail.selectedProviderId() });
@@ -2922,12 +2924,12 @@ router.get("/settings/mail", authenticateToken, (req, res) => {
 router.post("/settings/mail", authenticateToken, (req, res) => {
     const user = (req as any).user;
     if (!user.isAdmin) {
-        res.status(403).json({ error: "Access denied" });
+        res.status(403).json({ error: "forbidden", message: "Access denied" });
         return;
     }
     const { provider, values } = req.body ?? {};
     if (typeof provider !== "string" || !providerById(provider)) {
-        res.status(400).json({ error: "A known provider id is required" });
+        res.status(400).json({ error: "unknown_provider", message: "A known provider id is required" });
         return;
     }
     try {
@@ -2938,19 +2940,19 @@ router.post("/settings/mail", authenticateToken, (req, res) => {
         res.json({ message: "Settings saved" });
     } catch (e) {
         Logger.getInstance().error("Failed to save mail settings", e);
-        res.status(500).json({ error: "Failed to save settings" });
+        res.status(500).json({ error: "settings_not_saved", message: "Failed to save settings" });
     }
 });
 
 router.post("/settings/mail/test", authenticateToken, async (req, res) => {
     const user = (req as any).user;
     if (!user.isAdmin) {
-        res.status(403).json({ error: "Access denied" });
+        res.status(403).json({ error: "forbidden", message: "Access denied" });
         return;
     }
     const { to } = req.body ?? {};
     if (typeof to !== "string" || !to.includes("@")) {
-        res.status(400).json({ error: "A recipient address is required" });
+        res.status(400).json({ error: "recipient_required", message: "A recipient address is required" });
         return;
     }
     // The provider's OWN reason is returned. "Check server logs" was the old
@@ -2960,7 +2962,7 @@ router.post("/settings/mail/test", authenticateToken, async (req, res) => {
     if (result.ok) {
         res.json({ message: "Test message sent" });
     } else {
-        res.status(400).json({ error: result.error ?? "The provider did not accept the message" });
+        res.status(400).json({ error: errorCode(400), message: result.error ?? "The provider did not accept the message" });
     }
 });
 
@@ -2977,7 +2979,7 @@ router.get("/settings/preferences", authenticateToken, (req, res) => {
         }
     } catch (e) {
         Logger.getInstance().error("Failed to read preferences", e);
-        res.status(500).json({ error: "Failed to read preferences" });
+        res.status(500).json({ error: "preferences_unreadable", message: "Failed to read preferences" });
     }
 });
 
@@ -3000,7 +3002,7 @@ router.post("/settings/preferences", authenticateToken, (req, res) => {
         res.json(updated);
     } catch (e) {
         Logger.getInstance().error("Failed to save preferences", e);
-        res.status(500).json({ error: "Failed to save preferences" });
+        res.status(500).json({ error: "preferences_not_saved", message: "Failed to save preferences" });
     }
 });
 

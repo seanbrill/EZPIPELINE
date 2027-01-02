@@ -27,6 +27,7 @@ import {
 } from "../services/EnvLayers.js";
 import { DatabaseService } from "../services/Database.js";
 import { listCredentials } from "../services/gitCredentials.js";
+import { errorCode } from "./errorCode.js";
 
 const router = Router();
 const perms = PermissionsService.getInstance();
@@ -34,7 +35,7 @@ const upload = multer({ dest: path.join(DATA_DIR, "tmp_uploads"), limits: { file
 
 type Need = "read" | "write";
 const user = (req: Request) => (req as any).user as { id: number; isAdmin?: boolean; username?: string };
-const fail = (res: Response, e: any) => res.status(e?.status ?? 500).json({ error: e?.message ?? String(e) });
+const fail = (res: Response, e: any) => res.status(e?.status ?? 500).json({ error: errorCode(e?.status ?? 500), message: e?.message ?? String(e) });
 
 function pipelineOf(id: string) {
   return EZPipelineController.instance.targets.find((t) => t.id === id || t.appName === id);
@@ -201,8 +202,8 @@ router.get("/groups/summary", authenticateToken, (req, res) => {
 router.put("/env", authenticateToken, (req, res) => {
   try {
     const { layer, key, value, secret, description } = req.body ?? {};
-    if (typeof key !== "string" || typeof value !== "string") { res.status(400).json({ error: "key and value are required (to change only a description, PUT /env/description)" }); return; }
-    if (description !== undefined && description !== null && typeof description !== "string") { res.status(400).json({ error: "description is text" }); return; }
+    if (typeof key !== "string" || typeof value !== "string") { res.status(400).json({ error: "missing_fields", message: "key and value are required (to change only a description, PUT /env/description)" }); return; }
+    if (description !== undefined && description !== null && typeof description !== "string") { res.status(400).json({ error: "invalid_description", message: "A description is text." }); return; }
     const l = layerFor(req, layer, "write", "env");
     // Absent keeps the description the variable has; "" removes it.
     writeEnv(l.envFile, key.trim(), value, !!secret, description);
@@ -216,10 +217,10 @@ router.put("/env", authenticateToken, (req, res) => {
 router.put("/env/description", authenticateToken, (req, res) => {
   try {
     const { layer, key, description } = req.body ?? {};
-    if (typeof key !== "string") { res.status(400).json({ error: "key is required" }); return; }
-    if (description !== null && typeof description !== "string") { res.status(400).json({ error: "description is text (\"\" or null removes it)" }); return; }
+    if (typeof key !== "string") { res.status(400).json({ error: "key_required", message: "A key is required." }); return; }
+    if (description !== null && typeof description !== "string") { res.status(400).json({ error: "invalid_description", message: "A description is text. Send an empty string or null to remove it." }); return; }
     const l = layerFor(req, layer, "write", "env");
-    if (!describeEnv(l.envFile, key.trim(), description)) { res.status(404).json({ error: "No such variable." }); return; }
+    if (!describeEnv(l.envFile, key.trim(), description)) { res.status(404).json({ error: "no_such_variable", message: "No such variable." }); return; }
     res.json({ ok: true });
   } catch (e) { fail(res, e); }
 });
@@ -228,7 +229,7 @@ router.delete("/env", authenticateToken, (req, res) => {
   try {
     const { layer, key } = req.body ?? {};
     const l = layerFor(req, layer, "write", "env");
-    if (!deleteEnv(l.envFile, String(key))) { res.status(404).json({ error: "No such variable." }); return; }
+    if (!deleteEnv(l.envFile, String(key))) { res.status(404).json({ error: "no_such_variable", message: "No such variable." }); return; }
     res.json({ ok: true });
   } catch (e) { fail(res, e); }
 });
@@ -240,7 +241,7 @@ router.post("/env/reveal", authenticateToken, (req, res) => {
     const { layer, key } = req.body ?? {};
     const l = layerFor(req, layer, "write", "env");
     const v = readEnv(l.envFile).find((x) => x.key === String(key));
-    if (!v) { res.status(404).json({ error: "No such variable." }); return; }
+    if (!v) { res.status(404).json({ error: "no_such_variable", message: "No such variable." }); return; }
     res.json({ value: v.value });
   } catch (e) { fail(res, e); }
 });
@@ -255,12 +256,12 @@ router.get("/resources", authenticateToken, (req, res) => {
 router.post("/resources", authenticateToken, upload.single("file"), (req, res) => {
   const tmp = req.file?.path;
   try {
-    if (!req.file) { res.status(400).json({ error: "No file." }); return; }
+    if (!req.file) { res.status(400).json({ error: "file_required", message: "No file." }); return; }
     const l = layerFor(req, req.body?.layer, "write", "resources");
     const name = path.basename(String(req.body?.name || req.file.originalname || ""));
     const folder = String(req.body?.folder ?? "").replace(/^\/+|\/+$/g, "");
     const dest = resourcePath(l.resources, folder ? `${folder}/${name}` : name);
-    if (!name || !dest) { res.status(400).json({ error: "Bad file name." }); return; }
+    if (!name || !dest) { res.status(400).json({ error: "invalid_file_name", message: "Bad file name." }); return; }
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.copyFileSync(req.file.path, dest);
     if (/\.(pem|key)$|^id_[a-z0-9]+$/i.test(name)) fs.chmodSync(dest, 0o600);
@@ -274,7 +275,7 @@ router.delete("/resources", authenticateToken, (req, res) => {
     const { layer, path: rel } = req.body ?? {};
     const l = layerFor(req, layer, "write", "resources");
     const full = resourcePath(l.resources, String(rel ?? ""));
-    if (!full || !fs.existsSync(full)) { res.status(404).json({ error: "No such file." }); return; }
+    if (!full || !fs.existsSync(full)) { res.status(404).json({ error: "no_such_file", message: "No such file." }); return; }
     fs.rmSync(full);
     res.json({ ok: true });
   } catch (e) { fail(res, e); }
@@ -284,7 +285,7 @@ router.get("/resources/file", authenticateToken, (req, res) => {
   try {
     const l = layerFor(req, req.query.layer, "write", "resources");
     const full = resourcePath(l.resources, String(req.query.path ?? ""));
-    if (!full || !fs.existsSync(full)) { res.status(404).json({ error: "No such file." }); return; }
+    if (!full || !fs.existsSync(full)) { res.status(404).json({ error: "no_such_file", message: "No such file." }); return; }
     res.download(full);
   } catch (e) { fail(res, e); }
 });

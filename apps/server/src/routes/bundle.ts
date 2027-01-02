@@ -23,17 +23,18 @@ import { storageReport } from "../services/storage.js";
 import { storageContext } from "../services/storageContext.js";
 import { DATA_DIR } from "../config/index.js";
 import Logger from "../controllers/Logger.js";
+import { errorCode } from "./errorCode.js";
 
 const router = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 512 * 1024 * 1024, files: 1 } });
 
 function admin(req: Request, res: Response, next: NextFunction) {
-  if (!(req as any).user?.isAdmin) { res.status(403).json({ error: "Only an admin can export or import." }); return; }
+  if (!(req as any).user?.isAdmin) { res.status(403).json({ error: "admin_only", message: "Only an admin can export or import." }); return; }
   next();
 }
 const fail = (res: Response, e: any) => {
   if (!e.status) Logger.getInstance().error(`[bundle] ${e.message}`);
-  res.status(e.status ?? 500).json({ error: e.status ? e.message : "That did not work. The server log has the detail." });
+  res.status(e.status ?? 500).json({ error: errorCode(e.status ?? 500), message: e.status ? e.message : "That did not work. The server log has the detail." });
 };
 const scopeFrom = (q: Record<string, unknown>): Scope => {
   const type = String(q.type ?? "");
@@ -66,14 +67,14 @@ router.post("/export", authenticateToken, admin, (req, res) => {
 
 router.get("/exports/:file", authenticateToken, admin, (req, res) => {
   const p = exportPath(String(req.params.file));
-  if (!p || !fs.existsSync(p)) { res.status(404).json({ error: "No such export. Exports are kept for 7 days." }); return; }
+  if (!p || !fs.existsSync(p)) { res.status(404).json({ error: "no_such_export", message: "No such export. Exports are kept for 7 days." }); return; }
   res.setHeader("Content-Type", "application/zip");
   res.setHeader("Content-Disposition", `attachment; filename="${String(req.params.file)}"`);
   fs.createReadStream(p).pipe(res);
 });
 
 router.delete("/exports/:file", authenticateToken, admin, (req, res) => {
-  if (!deleteExport(String(req.params.file))) { res.status(404).json({ error: "No such export." }); return; }
+  if (!deleteExport(String(req.params.file))) { res.status(404).json({ error: "no_such_export", message: "No such export." }); return; }
   res.json({ ok: true });
 });
 
@@ -82,7 +83,7 @@ router.post("/import/inspect", authenticateToken, admin, upload.single("bundle")
     const user = (req as any).user;
     if (req.file) { res.status(201).json(inspect(req.file.buffer, req.file.originalname, user.username)); return; }
     if (typeof req.body?.export === "string") { res.status(201).json(inspectExport(req.body.export, user.username)); return; }
-    res.status(400).json({ error: "Send a .ezp file, or the name of a recent export." });
+    res.status(400).json({ error: "bundle_required", message: "Send a .ezp file, or the name of a recent export." });
   } catch (e) { fail(res, e); }
 });
 

@@ -12,7 +12,7 @@
  */
 import { useMemo, useState } from 'react';
 import { Check, CheckCircle2, Copy, KeyRound, PlugZap, SlidersHorizontal, X, XCircle } from 'lucide-react';
-import { api } from '../../lib/api';
+import { api, errorText } from '../../lib/api';
 import API_URL from '../../config/api';
 import { useToast } from '../../contexts/ToastContext';
 import { Button } from '../../components/ui/Button';
@@ -84,7 +84,7 @@ export function ConnectAgent({ data, onMade, onSaved, onClose }: { data: GrantDa
     const call = async (body: unknown) => {
       const r = await fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${made.token}`, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) });
       const t = await r.text();
-      if (!r.ok) throw new Error((() => { try { const j = JSON.parse(t); return j.error?.message ?? j.message ?? j.error ?? `${r.status}`; } catch { return `${r.status} ${r.statusText}`; } })());
+      if (!r.ok) throw new Error((() => { try { const j = JSON.parse(t); return j.error?.message ?? errorText(j) ?? `${r.status}`; } catch { return `${r.status} ${r.statusText}`; } })());
       return JSON.parse(t);
     };
     try {

@@ -11,6 +11,7 @@ import { Router, Request, Response } from 'express';
 import { ConfigController } from '../controllers/ConfigController.js';
 import Logger from '../controllers/Logger.js';
 import { PermissionsService } from '../services/PermissionsService.js';
+import { errorCode } from "./errorCode.js";
 
 const router = Router();
 const configController = ConfigController.getInstance();
@@ -20,7 +21,7 @@ const permissions = PermissionsService.getInstance();
 const allowed = (req: Request, res: Response, group: string, action: 'view' | 'editEnv'): boolean => {
     const user = (req as any).user;
     if (!group) {
-        res.status(400).json({ error: 'A group is required' });
+        res.status(400).json({ error: "group_required", message: 'A group is required' });
         return false;
     }
     // Write needs write on the group; read needs read. Falls back to the
@@ -30,7 +31,7 @@ const allowed = (req: Request, res: Response, group: string, action: 'view' | 'e
         ? permissions.checkAccess(user.id, group, 'write') || permissions.checkPermission(user.id, 'global-env', 'editEnv')
         : permissions.checkAccess(user.id, group, 'read') || permissions.checkPermission(user.id, 'global-env', 'view');
     if (!ok) {
-        res.status(403).json({ error: `Access denied to ${group}'s environment` });
+        res.status(403).json({ error: errorCode(403), message: `Access denied to ${group}'s environment` });
         return false;
     }
     return true;
@@ -43,7 +44,7 @@ router.get('/:group/keys', (req: Request, res: Response) => {
         res.json({ keys: configController.getGroupEnvKeys(group) });
     } catch (e) {
         logger.error('Failed to list group env keys', e);
-        res.status(400).json({ error: (e as Error).message });
+        res.status(400).json({ error: errorCode(400), message: (e as Error).message });
     }
 });
 
@@ -54,7 +55,7 @@ router.get('/:group/keys-with-values', (req: Request, res: Response) => {
         res.json({ variables: configController.getGroupEnvWithValues(group) });
     } catch (e) {
         logger.error('Failed to read group env', e);
-        res.status(400).json({ error: (e as Error).message });
+        res.status(400).json({ error: errorCode(400), message: (e as Error).message });
     }
 });
 
@@ -64,18 +65,18 @@ router.post('/:group/set', (req: Request, res: Response) => {
         if (!allowed(req, res, group, 'editEnv')) return;
         const { key, value } = req.body ?? {};
         if (!key || typeof key !== 'string') {
-            res.status(400).json({ error: 'key is required' });
+            res.status(400).json({ error: "key_required", message: 'key is required' });
             return;
         }
         if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) {
-            res.status(400).json({ error: 'key must be letters, digits and underscores, not starting with a digit' });
+            res.status(400).json({ error: "invalid_key", message: 'key must be letters, digits and underscores, not starting with a digit' });
             return;
         }
         configController.setGroupEnvVariable(group, key, String(value ?? ''));
         res.json({ success: true, message: `Set ${key} for ${group}` });
     } catch (e) {
         logger.error('Failed to set group env variable', e);
-        res.status(400).json({ error: (e as Error).message });
+        res.status(400).json({ error: errorCode(400), message: (e as Error).message });
     }
 });
 
@@ -87,7 +88,7 @@ router.delete('/:group/:key', (req: Request, res: Response) => {
         res.json({ success: true, message: `Deleted ${key} from ${group}` });
     } catch (e) {
         logger.error('Failed to delete group env variable', e);
-        res.status(400).json({ error: (e as Error).message });
+        res.status(400).json({ error: errorCode(400), message: (e as Error).message });
     }
 });
 

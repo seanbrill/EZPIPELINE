@@ -34,6 +34,7 @@ import { fingerprint } from "../services/phone/x509.js";
 import { validSubscription } from "../services/phone/webpush.js";
 import { sendAlert } from "../services/phone/alerts.js";
 import { desktopLink, startedByDesktop } from "../services/phone/desktopLink.js";
+import { errorCode } from "./errorCode.js";
 
 const router = Router();
 const PHONE_LIFE = "90d";
@@ -83,10 +84,10 @@ router.get("/phone", authenticateToken, (req, res) => {
 
 router.put("/phone/lan", authenticateToken, (req, res) => {
   const user = userOf(req);
-  if (!user.isAdmin) { res.status(403).json({ error: "Only an admin can let phones on the Wi-Fi reach this computer." }); return; }
-  if (!startedByDesktop()) { res.status(409).json({ error: "Only EZPipeline on this computer (the desktop app) answers phones on the Wi-Fi." }); return; }
+  if (!user.isAdmin) { res.status(403).json({ error: "admin_only", message: "Only an admin can let phones on the Wi-Fi reach this computer." }); return; }
+  if (!startedByDesktop()) { res.status(409).json({ error: "desktop_only", message: "Only EZPipeline on this computer (the desktop app) answers phones on the Wi-Fi." }); return; }
   const on = req.body?.on === true;
-  if (on && !AUTH_CONFIG.required) { res.status(409).json({ error: "Sign-in is turned off on this instance, so it does not answer anything but this computer." }); return; }
+  if (on && !AUTH_CONFIG.required) { res.status(409).json({ error: "sign_in_off", message: "Sign-in is turned off on this instance, so it does not answer anything but this computer." }); return; }
   desktopLink.lanWanted = on;
   res.json({ wanted: on });
 });
@@ -127,7 +128,7 @@ router.post("/phone/redeem", (req, res) => {
 
 router.post("/phone/refresh", authenticateToken, (req, res) => {
   const user = userOf(req);
-  if (!user.pid) { res.status(400).json({ error: "Only a phone's sign-in is renewed here." }); return; }
+  if (!user.pid) { res.status(400).json({ error: "phone_only", message: "Only a phone's sign-in is renewed here." }); return; }
   const u = DatabaseService.getInstance().getDb().prepare("SELECT id, username, is_admin, can_manage_users FROM users WHERE id = ?").get(user.id) as { id: number; username: string; is_admin: number; can_manage_users: number };
   res.json({ token: phoneToken(u, user.pid) });
 });
@@ -136,17 +137,17 @@ router.post("/phone/refresh", authenticateToken, (req, res) => {
 function mine(req: Request, res: Response) {
   const user = userOf(req);
   const p = getPhone(String(req.params.id));
-  if (!p || p.userId !== user.id) { res.status(404).json({ error: "No such phone." }); return null; }
+  if (!p || p.userId !== user.id) { res.status(404).json({ error: "no_such_phone", message: "No such phone." }); return null; }
   return p;
 }
 
 router.put("/phone/:id/push", authenticateToken, (req, res) => {
   const p = mine(req, res);
   if (!p) return;
-  if (userOf(req).pid !== p.id) { res.status(403).json({ error: "Only the phone itself can say where its alerts go." }); return; }
+  if (userOf(req).pid !== p.id) { res.status(403).json({ error: "phone_only", message: "Only the phone itself can say where its alerts go." }); return; }
   if (req.body?.subscription === null) { setSubscription(p.id, null); res.json(getPhone(p.id)); return; }
   const sub = validSubscription(req.body?.subscription);
-  if (!sub) { res.status(400).json({ error: "That is not a push subscription from a phone's push service." }); return; }
+  if (!sub) { res.status(400).json({ error: "invalid_subscription", message: "That is not a push subscription from a phone's push service." }); return; }
   setSubscription(p.id, sub);
   if (typeof req.body?.app === "boolean") updatePhone(p.id, { app: req.body.app });
   res.json(getPhone(p.id));
@@ -162,9 +163,9 @@ router.post("/phone/:id/test", authenticateToken, async (req, res) => {
   const p = mine(req, res);
   if (!p) return;
   const full = getPhone(p.id);
-  if (!full?.subscription) { res.status(409).json({ error: `${p.name} has not allowed notifications yet. Open EZPipeline on it and allow them.` }); return; }
+  if (!full?.subscription) { res.status(409).json({ error: errorCode(409), message: `${p.name} has not allowed notifications yet. Open EZPipeline on it and allow them.` }); return; }
   const reached = await sendAlert([{ ...full, subscription: full.subscription }], () => ({ title: "Alerts on this phone work", body: `From ${instanceName()}. Choose what you hear about in Settings › Your phone.`, url: "/settings/phone", tag: "ezp-test" }), "high");
-  if (!reached) { res.status(502).json({ error: `The push service did not take the alert for ${p.name}. If it keeps failing, remove the phone and pair it again.` }); return; }
+  if (!reached) { res.status(502).json({ error: errorCode(502), message: `The push service did not take the alert for ${p.name}. If it keeps failing, remove the phone and pair it again.` }); return; }
   res.json({ ok: true });
 });
 
@@ -178,14 +179,14 @@ router.delete("/phone/:id", authenticateToken, (req, res) => {
 
 router.post("/phone/act", async (req, res) => {
   let d: { scope?: string; bid?: string; uid?: number; pid?: string };
-  try { d = jwt.verify(String(req.body?.t ?? ""), JWT_SECRET) as typeof d; } catch { res.status(401).json({ error: "That alert is too old to act on. Open the run instead." }); return; }
-  if (d.scope !== "phone-act" || !d.bid || typeof d.uid !== "number" || !d.pid) { res.status(401).json({ error: "Not an alert's token." }); return; }
-  if (req.body?.action !== "approve") { res.status(400).json({ error: "The only action from an alert is approve." }); return; }
-  if (!phonePaired(d.pid, d.uid)) { res.status(401).json({ error: "This phone was removed. Pair it again." }); return; }
+  try { d = jwt.verify(String(req.body?.t ?? ""), JWT_SECRET) as typeof d; } catch { res.status(401).json({ error: "alert_expired", message: "That alert is too old to act on. Open the run instead." }); return; }
+  if (d.scope !== "phone-act" || !d.bid || typeof d.uid !== "number" || !d.pid) { res.status(401).json({ error: "invalid_alert_token", message: "Not an alert's token." }); return; }
+  if (req.body?.action !== "approve") { res.status(400).json({ error: "unknown_action", message: "The only action from an alert is approve." }); return; }
+  if (!phonePaired(d.pid, d.uid)) { res.status(401).json({ error: "phone_removed", message: "This phone was removed. Pair it again." }); return; }
   const u = DatabaseService.getInstance().getDb().prepare("SELECT id, username FROM users WHERE id = ?").get(d.uid) as { id: number; username: string } | undefined;
   const build = DatabaseService.getInstance().getDb().prepare("SELECT target FROM builds WHERE id = ?").get(d.bid) as { target: string } | undefined;
-  if (!u || !build) { res.status(404).json({ error: "That run is gone." }); return; }
-  if (!PermissionsService.getInstance().checkPermission(u.id, build.target, "run")) { res.status(403).json({ error: "You may no longer approve runs of this pipeline." }); return; }
+  if (!u || !build) { res.status(404).json({ error: "not_found", message: "That run is gone." }); return; }
+  if (!PermissionsService.getInstance().checkPermission(u.id, build.target, "run")) { res.status(403).json({ error: "forbidden", message: "You may no longer approve runs of this pipeline." }); return; }
   try {
     await new Promise<void>((resolve, reject) => {
       // approveBuild resumes the rest of the run (it can take an hour): its gate check is what is waited for.
@@ -195,22 +196,22 @@ router.post("/phone/act", async (req, res) => {
     });
     res.json({ ok: true, message: "Approved. The run goes on." });
   } catch (e) {
-    if (e instanceof ApprovalError) { res.status(e.code === "not_found" ? 404 : 409).json({ error: e.message }); return; }
-    res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
+    if (e instanceof ApprovalError) { res.status(e.code === "not_found" ? 404 : 409).json({ error: errorCode(e.code === "not_found" ? 404 : 409), message: e.message }); return; }
+    res.status(500).json({ error: errorCode(500), message: e instanceof Error ? e.message : String(e) });
   }
 });
 
 router.get("/phone/update", authenticateToken, (req, res) => {
-  if (!userOf(req).isAdmin) { res.status(403).json({ error: "Only an admin updates EZPipeline." }); return; }
+  if (!userOf(req).isAdmin) { res.status(403).json({ error: "admin_only", message: "Only an admin updates EZPipeline." }); return; }
   res.json({ desktop: startedByDesktop(), update: desktopLink.update });
 });
 
 router.post("/phone/update", authenticateToken, (req, res) => {
-  if (!userOf(req).isAdmin) { res.status(403).json({ error: "Only an admin updates EZPipeline." }); return; }
-  if (!startedByDesktop()) { res.status(409).json({ error: "This EZPipeline is not run by the desktop app: update it where it is hosted." }); return; }
+  if (!userOf(req).isAdmin) { res.status(403).json({ error: "admin_only", message: "Only an admin updates EZPipeline." }); return; }
+  if (!startedByDesktop()) { res.status(409).json({ error: "not_self_updating", message: "This EZPipeline is not run by the desktop app: update it where it is hosted." }); return; }
   const u = desktopLink.update;
   if (!u || !["available", "ready", "failed", "downloading"].includes(u.phase)) {
-    res.status(409).json({ error: u?.phase === "manual" ? "This copy cannot update itself: download the new version on the computer." : "There is no update to install." });
+    res.status(409).json({ error: errorCode(409), message: u?.phase === "manual" ? "This copy cannot update itself: download the new version on the computer." : "There is no update to install." });
     return;
   }
   desktopLink.askUpdate();

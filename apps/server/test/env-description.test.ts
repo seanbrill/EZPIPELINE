@@ -99,7 +99,7 @@ test("a key that does not exist answers 404, and a new key without a value is st
   assert.equal(fs.readFileSync(globalFile, "utf8"), BEFORE);
   const noValue = await send("PUT", "/env", { layer: "global", key: "NEW_ONE", description: "x" });
   assert.equal(noValue.status, 400);
-  assert.match(noValue.body.error, /PUT \/env\/description/);
+  assert.match(noValue.body.message, /PUT \/env\/description/);
   assert.ok(!fs.readFileSync(globalFile, "utf8").includes("NEW_ONE"));
 });
 

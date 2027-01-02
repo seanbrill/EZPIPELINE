@@ -13,11 +13,12 @@ import { Router, Request, Response } from "express";
 import { authenticateToken } from "../middleware/auth.js";
 import { PermissionsService } from "../services/PermissionsService.js";
 import { cleanScope, list, put, remove, rename } from "../services/environments.js";
+import { errorCode } from "./errorCode.js";
 
 const router = Router();
 const perms = PermissionsService.getInstance();
 const user = (req: Request) => (req as any).user as { id: number; isAdmin?: boolean; username?: string };
-const fail = (res: Response, e: any) => res.status(e?.status ?? 500).json({ error: e?.message ?? String(e) });
+const fail = (res: Response, e: any) => res.status(e?.status ?? 500).json({ error: errorCode(e?.status ?? 500), message: e?.message ?? String(e) });
 
 function scopeFor(req: Request): string {
   const u = user(req);

@@ -32,6 +32,7 @@ import { nextZoom, zoomKey } from "./zoom.mjs";
 import { createTouchId } from "./touchid.mjs";
 import { createTray } from "./tray.mjs";
 import { createUpdater } from "./update.mjs";
+import { answerSentence } from "./answer.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, "../../..");
@@ -270,7 +271,7 @@ function lanFor(s) {
     tls: async (names) => {
       const r = await fetch(`${s.origin}/api/desktop/tls`, { method: "POST", headers: { "x-ezp-desktop-token": s.token, "content-type": "application/json" }, body: JSON.stringify({ names }), signal: AbortSignal.timeout(20_000) });
       const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw Object.assign(new Error(j.error ?? `the server answered ${r.status}`), { say: j.error });
+      if (!r.ok) throw Object.assign(new Error(answerSentence(j) ?? `the server answered ${r.status}`), { say: answerSentence(j) });
       return j;
     },
     trustPage: (v) => renderTrust(TRUST, v),

@@ -26,6 +26,7 @@ import { desktopLink, type LanState, type UpdateReport } from "../services/phone
 import { alertUpdate } from "../services/phone/alerts.js";
 import { SettingsService } from "../services/SettingsService.js";
 import Logger from "../controllers/Logger.js";
+import { errorCode } from "./errorCode.js";
 
 const router = Router();
 const TOKEN = process.env.EZP_DESKTOP_TOKEN ?? "";
@@ -40,7 +41,7 @@ export function isDesktop(req: Request): boolean {
 interface Row { id: string; target: string; status: string; active_step: string | null; percentage: number | null; build_number: number; started_at: string | null; ended_at: string | null }
 
 router.get("/desktop/state", (req, res) => {
-  if (!isDesktop(req)) { res.status(404).json({ error: "Not found" }); return; }
+  if (!isDesktop(req)) { res.status(404).json({ error: "not_found", message: "Not found" }); return; }
   const db = DatabaseService.getInstance().getDb();
   const names = new Map(EZPipelineController.instance.targets.map((t) => [t.id, t.appName || t.id]));
   const view = (r: Row) => ({ id: r.id, pipelineId: r.target, pipeline: names.get(r.target) ?? r.target, number: r.build_number, step: r.active_step, percent: r.percentage ?? 0, startedAt: r.started_at, endedAt: r.ended_at });
@@ -63,21 +64,21 @@ router.get("/desktop/state", (req, res) => {
  * while sign-in is off: then anyone on the network would be in.
  */
 router.post("/desktop/tls", (req, res) => {
-  if (!isDesktop(req)) { res.status(404).json({ error: "Not found" }); return; }
-  if (!AUTH_CONFIG.required) { res.status(409).json({ error: "Sign-in is turned off on this instance, so it does not answer phones." }); return; }
+  if (!isDesktop(req)) { res.status(404).json({ error: "not_found", message: "Not found" }); return; }
+  if (!AUTH_CONFIG.required) { res.status(409).json({ error: "sign_in_off", message: "Sign-in is turned off on this instance, so it does not answer phones." }); return; }
   const names = Array.isArray(req.body?.names) ? (req.body.names as unknown[]).filter((n): n is string => typeof n === "string").slice(0, 16) : [];
-  if (!names.length) { res.status(400).json({ error: "names: this computer's names and addresses" }); return; }
+  if (!names.length) { res.status(400).json({ error: "names_required", message: "Send names: this computer's names and addresses." }); return; }
   try {
     const c = serverCertificate(names);
     res.json({ key: c.key, cert: c.cert, ca: c.ca, names: c.names, notAfter: c.notAfter, fingerprint: fingerprint(authority().cert) });
   } catch (e) {
-    res.status(400).json({ error: e instanceof Error ? e.message : String(e) });
+    res.status(400).json({ error: errorCode(400), message: e instanceof Error ? e.message : String(e) });
   }
 });
 
 /** What the app knows that the server cannot: its Wi-Fi listener, its update. An update that is out alerts admins' phones once. */
 router.post("/desktop/report", (req, res) => {
-  if (!isDesktop(req)) { res.status(404).json({ error: "Not found" }); return; }
+  if (!isDesktop(req)) { res.status(404).json({ error: "not_found", message: "Not found" }); return; }
   const b = (req.body ?? {}) as { lan?: LanState | null; update?: UpdateReport | null; origin?: string | null };
   desktopLink.report({ lan: b.lan, update: b.update, origin: b.origin });
   const u = b.update;
@@ -99,7 +100,7 @@ router.post("/desktop/report", (req, res) => {
  * (apps/desktop/electron/move.mjs). keysOpen < keys means the session key did not go along.
  */
 router.get("/desktop/inventory", (req, res) => {
-  if (!isDesktop(req)) { res.status(404).json({ error: "Not found" }); return; }
+  if (!isDesktop(req)) { res.status(404).json({ error: "not_found", message: "Not found" }); return; }
   const db = DatabaseService.getInstance().getDb();
   const count = (table: string) => {
     try { return (db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n; } catch { return 0; }

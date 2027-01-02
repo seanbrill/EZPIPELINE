@@ -18,10 +18,11 @@ import { authenticateToken } from "../middleware/auth.js";
 import { PermissionsService } from "../services/PermissionsService.js";
 import EZPipelineController from "../controllers/EZPipelineController.js";
 import { createRunner, deleteRunner, getRunner, listRunners, setPlacement, updateRunner, viewOf, type RunnerRow } from "../services/runners.js";
+import { errorCode } from "./errorCode.js";
 
 const router = Router();
 const perms = () => PermissionsService.getInstance();
-const fail = (res: Response, e: any, what: string) => res.status(e?.status ?? 500).json({ error: e?.status ? e.message : `Could not ${what}.` });
+const fail = (res: Response, e: any, what: string) => res.status(e?.status ?? 500).json({ error: errorCode(e?.status ?? 500), message: e?.status ? e.message : `Could not ${what}.` });
 
 /** Where this server runs its own pipelines, as the chips say it. */
 const serverPlace = () => (fs.existsSync("/.dockerenv") || fs.existsSync("/run/.containerenv") ? "container" : "server");
@@ -34,9 +35,9 @@ router.get("/runners", authenticateToken, (req, res) => {
 });
 
 router.post("/runners", authenticateToken, (req, res) => {
-  if ((req as any).user?.viaToken) { res.status(403).json({ error: "A computer is turned on from the EZPipeline app on it, signed in." }); return; }
+  if ((req as any).user?.viaToken) { res.status(403).json({ error: "invalid_request", message: "A computer is turned on from the EZPipeline app on it, signed in." }); return; }
   // Runners are an admin's, as where pipelines run is: Settings › Admin › Where it runs.
-  if (!perms().isAdmin(Number((req as any).user.id))) { res.status(403).json({ error: "Only an admin turns a computer on to run pipelines." }); return; }
+  if (!perms().isAdmin(Number((req as any).user.id))) { res.status(403).json({ error: "admin_only", message: "Only an admin turns a computer on to run pipelines." }); return; }
   try {
     res.status(201).json(createRunner(Number((req as any).user.id), req.body ?? {}));
   } catch (e) { fail(res, e, "turn this computer on"); }
@@ -46,7 +47,7 @@ router.post("/runners", authenticateToken, (req, res) => {
 function mine(req: Request, res: Response): RunnerRow | null {
   const r = getRunner(String(req.params.id));
   const me = Number((req as any).user.id);
-  if (!r || (r.user_id !== me && !perms().isAdmin(me))) { res.status(404).json({ error: "No such computer." }); return null; }
+  if (!r || (r.user_id !== me && !perms().isAdmin(me))) { res.status(404).json({ error: "no_such_computer", message: "No such computer." }); return null; }
   return r;
 }
 
@@ -65,12 +66,12 @@ router.delete("/runners/:id", authenticateToken, (req, res) => {
 
 router.put("/pipelines/:id/runner", authenticateToken, (req, res) => {
   const me = Number((req as any).user.id);
-  if (!perms().isAdmin(me)) { res.status(403).json({ error: "Only an admin chooses where a pipeline runs." }); return; }
+  if (!perms().isAdmin(me)) { res.status(403).json({ error: "admin_only", message: "Only an admin chooses where a pipeline runs." }); return; }
   const id = String(req.params.id);
   const p = EZPipelineController.instance.targets.find((t) => t.id === id);
-  if (!p) { res.status(404).json({ error: "No such pipeline." }); return; }
+  if (!p) { res.status(404).json({ error: "no_such_pipeline", message: "No such pipeline." }); return; }
   const runnerId = req.body?.runnerId;
-  if (runnerId !== null && typeof runnerId !== "string") { res.status(400).json({ error: "runnerId: a computer's id, or null for this server." }); return; }
+  if (runnerId !== null && typeof runnerId !== "string") { res.status(400).json({ error: "invalid_runner", message: "Send runnerId: a computer's id, or null for this server." }); return; }
   try {
     setPlacement(p.id, runnerId, me);
     res.json({ ok: true, runsOn: runnerId ? { id: runnerId, name: getRunner(runnerId)?.name ?? null } : null });

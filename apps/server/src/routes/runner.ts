@@ -16,7 +16,7 @@ const router = Router();
 function runner(req: Request, res: Response, next: NextFunction) {
   const m = /^Bearer\s+(\S+)$/.exec(req.get("authorization") ?? "");
   const r = m ? runnerBySecret(m[1]) : null;
-  if (!r) { res.status(401).json({ error: "This server does not know this computer: turn Run pipelines here on again." }); return; }
+  if (!r) { res.status(401).json({ error: "unknown_computer", message: "This server does not know this computer: turn Run pipelines here on again." }); return; }
   (req as any).runner = r;
   next();
 }
@@ -34,12 +34,12 @@ router.post("/runner/poll", runner, (req, res) => {
 });
 
 router.post("/runner/ops/:id/output", runner, (req, res) => {
-  if (!output((req as any).runner, String(req.params.id), req.body?.lines)) { res.status(410).json({ error: "Nobody is waiting for this: stop it." }); return; }
+  if (!output((req as any).runner, String(req.params.id), req.body?.lines)) { res.status(410).json({ error: "nobody_waiting", message: "Nobody is waiting for this: stop it." }); return; }
   res.json({ ok: true });
 });
 
 router.post("/runner/ops/:id/done", runner, (req, res) => {
-  if (!finish((req as any).runner, String(req.params.id), req.body ?? {})) { res.status(410).json({ error: "Nobody is waiting for this." }); return; }
+  if (!finish((req as any).runner, String(req.params.id), req.body ?? {})) { res.status(410).json({ error: "nobody_waiting", message: "Nobody is waiting for this." }); return; }
   res.json({ ok: true });
 });
 

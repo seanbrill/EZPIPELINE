@@ -226,7 +226,7 @@ app.get("/pair", pairPage(PUBLIC_DIR));
 // Catch-all route for SPA client routing
 app.get(/(.*)/, (req: Request, res: Response, next: NextFunction) => {
     if (req.accepts('json') && !req.accepts('html')) {
-        res.status(404).json({ error: 'Not Found' });
+        res.status(404).json({ error: 'not_found', message: 'Not found.' });
         return;
     }
     res.sendFile(path.join(PUBLIC_DIR, 'index.html'));

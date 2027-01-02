@@ -20,6 +20,17 @@ export const SIGNED_OUT = 'ezp:signed-out';
  * non-2xx into an ApiError carrying the server's `error` text. Every v1 page
  * repeated this by hand, and most of them swallowed the failure.
  */
+/**
+ * The sentence in an error answer: `message` when there is one, else `error`
+ * (older answers put the sentence there), else undefined.
+ */
+export function errorText(body: unknown): string | undefined {
+  if (!body || typeof body !== 'object') return undefined;
+  const { message, error } = body as { message?: unknown; error?: unknown };
+  if (typeof message === 'string' && message) return message;
+  return typeof error === 'string' && error ? error : undefined;
+}
+
 export async function api<T = unknown>(path: string, init: { method?: string; body?: unknown; signal?: AbortSignal; token?: string } = {}): Promise<T> {
   // A token passed in wins: sign-in's restricted setup token is not the session's.
   const token = init.token ?? localStorage.getItem('token');
@@ -51,9 +62,7 @@ export async function api<T = unknown>(path: string, init: { method?: string; bo
     // (docs/development.md): the sentence is for people. Older routes put the
     // sentence in `error` and send no message.
     const d = (data && typeof data === 'object' ? data : {}) as { error?: unknown; message?: unknown };
-    const msg = typeof d.message === 'string' && d.message ? d.message
-      : typeof d.error === 'string' ? d.error
-      : res.status === 401 || res.status === 403 ? 'You are not allowed to do that.' : `The server answered ${res.status}.`;
+    const msg = errorText(d) ?? (res.status === 401 || res.status === 403 ? 'You are not allowed to do that.' : `The server answered ${res.status}.`);
     throw new ApiError(res.status, msg, d as Record<string, unknown>);
   }
   return data as T;

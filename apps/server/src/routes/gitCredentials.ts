@@ -27,6 +27,7 @@ import {
   toView,
   type CredentialKind,
 } from "../services/gitCredentials.js";
+import { errorCode } from "./errorCode.js";
 
 const router = Router();
 const logger = Logger.getInstance();
@@ -36,12 +37,12 @@ const permissions = PermissionsService.getInstance();
 const allowed = (req: Request, res: Response, group: string, action: "view" | "edit"): boolean => {
   const user = (req as any).user;
   if (!group) {
-    res.status(400).json({ error: "A group is required" });
+    res.status(400).json({ error: "group_required", message: "A group is required" });
     return false;
   }
   // The instance-wide key reaches every pipeline, so it is the admin's alone.
   if (group === "*" && !user?.isAdmin) {
-    res.status(403).json({ error: "Only an admin can manage the instance-wide key" });
+    res.status(403).json({ error: "admin_only", message: "Only an admin can manage the instance-wide key" });
     return false;
   }
   const ok =
@@ -51,7 +52,7 @@ const allowed = (req: Request, res: Response, group: string, action: "view" | "e
       : permissions.checkAccess(user.id, group, "read") ||
         permissions.checkPermission(user.id, "global-env", "view");
   if (!ok) {
-    res.status(403).json({ error: `Access denied to ${group}'s credentials` });
+    res.status(403).json({ error: errorCode(403), message: `Access denied to ${group}'s credentials` });
     return false;
   }
   return true;
@@ -64,7 +65,7 @@ router.get("/:group", (req: Request, res: Response) => {
     res.json({ credentials: listCredentials(group) });
   } catch (e) {
     logger.error(`list git credentials failed: ${e}`);
-    res.status(500).json({ error: "Could not read the credentials" });
+    res.status(500).json({ error: "credentials_unreadable", message: "Could not read the credentials" });
   }
 });
 
@@ -77,16 +78,17 @@ router.post("/:group", (req: Request, res: Response) => {
   const secret = String(req.body?.secret ?? "");
   const username = String(req.body?.username ?? "").trim();
 
-  if (!name) return void res.status(400).json({ error: "Give it a name you will recognise" });
+  if (!name) return void res.status(400).json({ error: "name_required", message: "Give it a name you will recognise" });
   if (kind !== "ssh_key" && kind !== "token") {
-    return void res.status(400).json({ error: "kind must be ssh_key or token" });
+    return void res.status(400).json({ error: "invalid_kind", message: "kind must be ssh_key or token" });
   }
-  if (!secret.trim()) return void res.status(400).json({ error: "The credential itself is missing" });
+  if (!secret.trim()) return void res.status(400).json({ error: "secret_required", message: "The credential itself is missing" });
   // A private key pasted without its header is the most common paste error and
   // fails later with "invalid format", which says nothing about what to do.
   if (kind === "ssh_key" && !/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(secret)) {
     return void res.status(400).json({
-      error:
+      error: "not_a_private_key",
+      message:
         "That does not look like a private key. Paste the PRIVATE half - the file " +
         "WITHOUT .pub - including its BEGIN and END lines.",
     });
@@ -99,10 +101,10 @@ router.post("/:group", (req: Request, res: Response) => {
     }) });
   } catch (e: any) {
     if (String(e?.message ?? "").includes("UNIQUE")) {
-      return void res.status(409).json({ error: `This group already has one called "${name}"` });
+      return void res.status(409).json({ error: errorCode(409), message: `This group already has one called "${name}"` });
     }
     logger.error(`create git credential failed: ${e}`);
-    res.status(500).json({ error: "Could not save that credential" });
+    res.status(500).json({ error: "credential_not_saved", message: "Could not save that credential" });
   }
 });
 
@@ -123,7 +125,7 @@ router.post("/:group/generate", async (req: Request, res: Response) => {
   if (!allowed(req, res, group, "edit")) return;
 
   const name = String(req.body?.name ?? "").trim();
-  if (!name) return void res.status(400).json({ error: "Give it a name you will recognise" });
+  if (!name) return void res.status(400).json({ error: "name_required", message: "Give it a name you will recognise" });
 
   try {
     res.status(201).json({
@@ -131,14 +133,15 @@ router.post("/:group/generate", async (req: Request, res: Response) => {
     });
   } catch (e: any) {
     if (String(e?.message ?? "").includes("UNIQUE")) {
-      return void res.status(409).json({ error: `This group already has one called "${name}"` });
+      return void res.status(409).json({ error: errorCode(409), message: `This group already has one called "${name}"` });
     }
     logger.error(`generate git credential failed: ${e}`);
     // ssh-keygen missing is the one cause an operator can act on, so it is
     // named. Anything else is in the server log.
     const missing = String(e?.code ?? "") === "ENOENT";
     res.status(500).json({
-      error: missing
+      error: missing ? "ssh_keygen_missing" : "key_not_made",
+      message: missing
         ? "ssh-keygen is not installed on this server, so a key cannot be made here. Make one elsewhere and add it as a credential."
         : "Could not make a key",
     });
@@ -158,14 +161,14 @@ router.put("/:group/:id", (req: Request, res: Response) => {
   if (!allowed(req, res, group, "edit")) return;
   const row = getCredential(Number(req.params.id));
   // The group in the path is checked as well as the id, as for delete.
-  if (!row || row.group_path !== group) return void res.status(404).json({ error: "No such credential" });
+  if (!row || row.group_path !== group) return void res.status(404).json({ error: "no_such_credential", message: "No such credential" });
   if (typeof req.body?.useForReads !== "boolean") {
-    return void res.status(400).json({ error: "useForReads must be true or false" });
+    return void res.status(400).json({ error: "invalid_use_for_reads", message: "useForReads must be true or false" });
   }
   try {
     res.json({ credential: setUseForReads(row.id, req.body.useForReads) });
   } catch (e: any) {
-    res.status(400).json({ error: String(e?.message ?? e) });
+    res.status(400).json({ error: errorCode(400), message: String(e?.message ?? e) });
   }
 });
 
@@ -175,7 +178,7 @@ router.delete("/:group/:id", (req: Request, res: Response) => {
   const row = getCredential(Number(req.params.id));
   // Checked against the GROUP IN THE PATH, not only the id: an id from another
   // group would otherwise be deletable by anybody with write on this one.
-  if (!row || row.group_path !== group) return void res.status(404).json({ error: "No such credential" });
+  if (!row || row.group_path !== group) return void res.status(404).json({ error: "no_such_credential", message: "No such credential" });
   deleteCredential(row.id);
   res.json({ ok: true });
 });
@@ -196,7 +199,7 @@ router.post("/:group/:id/test", async (req: Request, res: Response) => {
   const group = decodeURIComponent(req.params.group ?? "");
   if (!allowed(req, res, group, "edit")) return;
   const row = getCredential(Number(req.params.id));
-  if (!row || row.group_path !== group) return void res.status(404).json({ error: "No such credential" });
+  if (!row || row.group_path !== group) return void res.status(404).json({ error: "no_such_credential", message: "No such credential" });
 
   let repo = String(req.body?.repoUrl ?? "").trim();
   let branch = String(req.body?.branch ?? "").trim();
@@ -210,7 +213,8 @@ router.post("/:group/:id/test", async (req: Request, res: Response) => {
   }
   if (!repo) {
     return void res.status(400).json({
-      error:
+      error: "repository_required",
+      message:
         "No repository to test against. Add a git watch to this group, or pass repoUrl.",
     });
   }
@@ -221,7 +225,7 @@ router.post("/:group/:id/test", async (req: Request, res: Response) => {
     res.json({ credential: toView(getCredential(row.id)!), test: result, repoUrl: repo, branch });
   } catch (e) {
     logger.error(`test git credential failed: ${e}`);
-    res.status(500).json({ error: "The test could not be run" });
+    res.status(500).json({ error: "test_failed", message: "The test could not be run" });
   }
 });
 

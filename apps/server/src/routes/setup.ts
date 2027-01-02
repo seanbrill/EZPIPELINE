@@ -21,6 +21,7 @@ import { SettingsService } from "../services/SettingsService.js";
 import { JWT_SECRET } from "../config/secret.js";
 import { addresses, isProbe, newProbe } from "../services/addresses.js";
 import { desktopLink } from "../services/phone/desktopLink.js";
+import { errorCode } from "./errorCode.js";
 
 const router = Router();
 
@@ -62,14 +63,14 @@ router.get("/setup/state", async (req, res) => {
 });
 
 router.put("/setup/state", authenticateToken, (req, res) => {
-  if (!(req as any).user?.isAdmin) { res.status(403).json({ error: "Only an admin can change setup." }); return; }
+  if (!(req as any).user?.isAdmin) { res.status(403).json({ error: "admin_only", message: "Only an admin can change setup." }); return; }
   try { res.json(writeSetup(req.body ?? {})); }
-  catch (e: any) { res.status(e.status ?? 500).json({ error: e.message }); }
+  catch (e: any) { res.status(e.status ?? 500).json({ error: errorCode(e.status ?? 500), message: e.message }); }
 });
 
 /** Settings › General (design sheet f145). */
 router.get("/settings/general", authenticateToken, (req, res) => {
-  if (!(req as any).user?.isAdmin) { res.status(403).json({ error: "Only an admin can see this." }); return; }
+  if (!(req as any).user?.isAdmin) { res.status(403).json({ error: "admin_only", message: "Only an admin can see this." }); return; }
   const db = DatabaseService.getInstance().getDb();
   const users = db.prepare("SELECT COUNT(*) total, SUM(mfa_enabled) codes FROM users").get() as { total: number; codes: number | null };
   const mail = MailService.getInstance();
@@ -83,19 +84,19 @@ router.get("/settings/general", authenticateToken, (req, res) => {
 
 /** Where this instance answers, as far as the server knows, and a probe to check an address with (f192). */
 router.get("/settings/addresses", authenticateToken, (req, res) => {
-  if (!(req as any).user?.isAdmin) { res.status(403).json({ error: "Only an admin can see this." }); return; }
+  if (!(req as any).user?.isAdmin) { res.status(403).json({ error: "admin_only", message: "Only an admin can see this." }); return; }
   res.setHeader("Cache-Control", "no-store");
   const os = desktopLink.update?.os;
   res.json({ addresses: addresses(), probe: newProbe(), computer: os === "darwin" ? "Mac" : os === "win32" ? "PC" : "computer" });
 });
 
 router.put("/settings/general", authenticateToken, (req, res) => {
-  if (!(req as any).user?.isAdmin) { res.status(403).json({ error: "Only an admin can change this." }); return; }
+  if (!(req as any).user?.isAdmin) { res.status(403).json({ error: "admin_only", message: "Only an admin can change this." }); return; }
   try {
     if (req.body?.instance) writeSetup({ instance: req.body.instance });
     if (typeof req.body?.mfaEnforced === "boolean") SettingsService.getInstance().set("mfa_enforced", String(req.body.mfaEnforced));
     res.json({ ok: true });
-  } catch (e: any) { res.status(e.status ?? 500).json({ error: e.message }); }
+  } catch (e: any) { res.status(e.status ?? 500).json({ error: errorCode(e.status ?? 500), message: e.message }); }
 });
 
 router.get("/templates", authenticateToken, (_req, res) => {

@@ -15,6 +15,7 @@ import { authenticateToken } from "../middleware/auth.js";
 import { createToken, grantFromRequest, grantOf, listTokens, revokeToken, updateTokenGrant } from "../services/apiTokens.js";
 import { AREAS, parseGrant, presetOf, PRESETS, type Grant } from "../services/tokenScopes.js";
 import { DatabaseService } from "../services/Database.js";
+import { errorCode } from "./errorCode.js";
 
 const router = Router();
 const isAdmin = (req: any) => !!req.user?.isAdmin;
@@ -41,7 +42,7 @@ router.post("/me/tokens", authenticateToken, (req, res) => {
     const { token, row } = createToken((req as any).user.id, String(name ?? ""), grant, days == null ? null : Number(days));
     res.status(201).json({ token, record: view(row, isAdmin(req)) });
   } catch (e: any) {
-    res.status(e.status ?? 500).json({ error: e.status ? e.message : "Could not make the token." });
+    res.status(e.status ?? 500).json({ error: errorCode(e.status ?? 500), message: e.status ? e.message : "Could not make the token." });
   }
 });
 
@@ -49,15 +50,15 @@ router.patch("/me/tokens/:id", authenticateToken, (req, res) => {
   try {
     const grant = parseGrant(req.body?.grant, { admin: isAdmin(req) });
     const row = updateTokenGrant((req as any).user.id, Number(req.params.id), grant);
-    if (!row) { res.status(404).json({ error: "No such token." }); return; }
+    if (!row) { res.status(404).json({ error: "no_such_token", message: "No such token." }); return; }
     res.json({ record: view(row, isAdmin(req)) });
   } catch (e: any) {
-    res.status(e.status ?? 500).json({ error: e.status ? e.message : "Could not change the token." });
+    res.status(e.status ?? 500).json({ error: errorCode(e.status ?? 500), message: e.status ? e.message : "Could not change the token." });
   }
 });
 
 router.delete("/me/tokens/:id", authenticateToken, (req, res) => {
-  if (!revokeToken((req as any).user.id, Number(req.params.id))) { res.status(404).json({ error: "No such token." }); return; }
+  if (!revokeToken((req as any).user.id, Number(req.params.id))) { res.status(404).json({ error: "no_such_token", message: "No such token." }); return; }
   res.json({ ok: true });
 });
 
@@ -69,11 +70,11 @@ router.get("/me/devices", authenticateToken, (req, res) => {
 
 router.delete("/me/devices/:id", authenticateToken, (req, res) => {
   const n = DatabaseService.getInstance().getDb().prepare("DELETE FROM user_devices WHERE id = ? AND user_id = ?").run(Number(req.params.id), (req as any).user.id).changes;
-  if (!n) { res.status(404).json({ error: "No such browser." }); return; }
+  if (!n) { res.status(404).json({ error: "no_such_browser", message: "No such browser." }); return; }
   res.json({ ok: true });
 });
 
-const adminOnly = (req: any, res: any, next: any) => { if (!req.user?.isAdmin) { res.status(403).json({ error: "Only an admin can see this." }); return; } next(); };
+const adminOnly = (req: any, res: any, next: any) => { if (!req.user?.isAdmin) { res.status(403).json({ error: "admin_only", message: "Only an admin can see this." }); return; } next(); };
 
 router.get("/admin/api-tokens", authenticateToken, adminOnly, (_req, res) => {
   const rows = DatabaseService.getInstance().getDb().prepare(
@@ -84,7 +85,7 @@ router.get("/admin/api-tokens", authenticateToken, adminOnly, (_req, res) => {
 
 router.delete("/admin/api-tokens/:id", authenticateToken, adminOnly, (req, res) => {
   const n = DatabaseService.getInstance().getDb().prepare("DELETE FROM api_tokens WHERE id = ?").run(Number(req.params.id)).changes;
-  if (!n) { res.status(404).json({ error: "No such token." }); return; }
+  if (!n) { res.status(404).json({ error: "no_such_token", message: "No such token." }); return; }
   res.json({ ok: true });
 });
 
