@@ -7,8 +7,9 @@
  *
  *  - Closed (the default): two lines above a segmented bar. What it is (name,
  *    number, environment), then what it is doing, in its colour, with the
- *    branch, commit and subject after it, faint (⚡auto in violet when a watch
- *    started it). R2's seven columns, chips and pills were too busy to read.
+ *    branch, commit and subject after it, faint (the auto badge, a Zap icon
+ *    and the word auto in violet, when a watch started it). R2's seven
+ *    columns, chips and pills were too busy to read.
  *  - Open (the chevron, or Expand all): every step as a tile, eight to a row
  *    on desktop. A tile with substeps opens its children in place, level after
  *    level, as deep as they go; a leaf opens the run page there.
@@ -157,9 +158,10 @@ function SegmentBar({ r, now, planned }: { r?: BuildHistoryEntry; now: number; p
 }
 
 /**
- * "· ⚡auto  ⎇ main  34749b8  [3 commits]", faint, after the status. The
- * subjects are behind the button (Phase 14, f168): on hover or click it lists
- * every commit the run took in.
+ * "· [Zap] auto  ⎇ main  34749b8  [3 commits]", faint, after the status, where
+ * [Zap] is the lucide Zap icon that marks an auto run. The subjects are behind
+ * the button (Phase 14, f168): on hover or click it lists every commit the run
+ * took in.
  */
 function RunMeta({ r }: { r: BuildHistoryEntry }) {
   const c = useRunCommit(r);
