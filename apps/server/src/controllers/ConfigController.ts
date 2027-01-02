@@ -541,8 +541,6 @@ steps:
         this.logger.info(`🗑️ Global env variable deleted: ${key}`);
     }
 
-    // ── Group scoped environment ────────────────────────────────────────────
-    //
     // Between the instance-wide globals and a pipeline's own file. Every
     // notch.fm pipeline needs the same Azure subscription; every FileFreak
     // pipeline needs a different one. Instance-wide means the two projects
@@ -733,8 +731,6 @@ steps:
         return base;
     }
 
-    // ── Group-scoped resources ──────────────────────────────────────────────
-    //
     // The same three operations as the global ones above, one level in. A
     // deploy key that every notch.fm pipeline needs belongs here rather than
     // copied into each pipeline, where the copies drift, or instance-wide,

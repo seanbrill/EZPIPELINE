@@ -124,8 +124,6 @@ function checkTouchId(req: Request, purpose: "sign-in" | "verify", userId: numbe
   return null;
 }
 
-// ── Account › Sign-in ────────────────────────────────────────────────────────
-
 router.get("/me/sign-in", authenticateToken, (req, res) => {
   const u = person(req, res); if (!u) return;
   const row = userRow(u.id);
@@ -240,8 +238,6 @@ router.put("/me/touch-id", authenticateToken, (req, res) => {
   res.json({ on: touchIdOn(u.id) });
 });
 
-// ── Signing in ───────────────────────────────────────────────────────────────
-
 /** After the password, for someone with an authenticator app: a ticket for the second step, 5 minutes. */
 export function secondStepTicket(userId: number, remember: boolean): string {
   return jwt.sign({ scope: "second-step", uid: userId, rem: remember ? 1 : 0 }, JWT_SECRET, { expiresIn: 300 });
@@ -330,8 +326,6 @@ router.post("/desktop/vouch", (req, res) => {
   if (!isDesktop(req)) { res.status(404).json({ error: "not_found", message: "Not found" }); return; }
   res.json({ ok: vouch(req.body?.challengeId) });
 });
-
-// ── Verifying it is you, now ─────────────────────────────────────────────────
 
 router.post("/verify/passkey/options", authenticateToken, (req, res) => {
   const u = person(req, res); if (!u) return;

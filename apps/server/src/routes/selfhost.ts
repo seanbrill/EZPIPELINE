@@ -92,7 +92,8 @@ function lastRun(pipelineId: string) {
   return b ?? null;
 }
 
-// ── The receiving end, on the new instance: no session, the envelope is the proof ──
+// No session is checked here: only a sender holding EZP_SETUP_TOKEN can make an
+// envelope that opens on this instance, so the envelope is the proof instead.
 
 router.post("/selfhost/receive", express.raw({ type: "application/octet-stream", limit: "1gb" }), (req, res) => {
   try {
@@ -104,8 +105,6 @@ router.post("/selfhost/receive", express.raw({ type: "application/octet-stream",
     fail(res, e);
   }
 });
-
-// ── The Move data step, called by the deploy run on this instance ──
 
 const moveToken = (id: string) => {
   const f = path.join(store.dirOf(id), "move.token");
@@ -164,8 +163,6 @@ router.post("/selfhost/:id/move", async (req, res) => {
     fail(res, e);
   }
 });
-
-// ── The wizard ──
 
 router.get("/selfhost", authenticateToken, admin, (_req, res) => {
   try {

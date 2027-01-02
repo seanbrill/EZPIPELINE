@@ -136,8 +136,6 @@ export interface Step {
    * For `type: action`: refuse the button on any run but the newest for this
    * pipeline.
    *
-   * ── FOR ACTIONS ON CURRENT STATE, WHICH IS NOT THE SAME AS THIS RUN ──────
-   *
    * "Promote to production" merges whatever develop points at NOW. Pressed
    * from an older card it does not promote that card's build - it promotes
    * today's head, from a row describing last week, and the card implies
@@ -1138,8 +1136,6 @@ export default class EZPipelineController extends EventEmitter {
   /**
    * A step threw. Record it - WITHOUT overwriting a deliberate abort.
    *
-   * ── THE ORDERING BUG THIS EXISTS BECAUSE OF ──────────────────────────────
-   *
    * Aborting now actually kills the step's process group, and a killed step
    * rejects. That rejection lands here, and this method used to write
    * status 'failed' unconditionally - a few milliseconds after abort() had
@@ -2056,7 +2052,7 @@ export default class EZPipelineController extends EventEmitter {
   /**
    * Stop a build: set the flag, STOP THE WORK, and close the clock.
    *
-   * ── WHAT THIS USED TO DO, AND WHY THAT WAS NOT ABORTING ──────────────────
+   * An earlier version looked like an abort and was not one.
    *
    * It set isAborted and wrote status 'aborted'. The step loop checks that
    * flag BETWEEN steps, so a build whose current step never returns was never
@@ -2068,7 +2064,7 @@ export default class EZPipelineController extends EventEmitter {
    * start and no end is one the dashboard keeps timing: #199 read "Aborted"
    * in its header while its step counted past forty-five minutes underneath.
    *
-   * ── SIGTERM FIRST, AND THAT IS NOT POLITENESS ────────────────────────────
+   * SIGTERM goes first, and that is not politeness: it is what lets cleanup run.
    *
    * The steps here are shell scripts with EXIT traps that undo what they did -
    * ci-cd/scripts/with-postgres.sh opens a Postgres firewall rule and removes

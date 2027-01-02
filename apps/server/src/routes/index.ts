@@ -246,7 +246,6 @@ router.get("/builds/:id/substeps", authenticateToken, (req, res) => {
 });
 
 // Schedule Routes
-// ── Git watches: run a pipeline when a branch moves ─────────────────────────
 //
 // Polling, not webhooks: this server usually has no inbound route from the
 // internet, so the forge cannot call us. See migrations/008_git_watches.ts.
@@ -1739,8 +1738,6 @@ router.delete("/builds/history", authenticateToken, (req, res) => {
     }
 });
 
-// ── Group-scoped resources ──────────────────────────────────────────────────
-//
 // A deploy key every notch.fm pipeline needs belongs here rather than copied
 // into each pipeline, where the copies drift, or instance-wide, where
 // FileFreak's pipelines can read it.
@@ -1845,8 +1842,6 @@ router.post("/config/rename-folder", authenticateToken, (req, res) => {
     }
 });
 
-// ── Log stream tickets ──────────────────────────────────────────────────────
-//
 // EventSource CANNOT SET HEADERS. That is a real browser limitation, and the
 // usual workaround - putting the session JWT in the query string - is what was
 // here:
@@ -1967,8 +1962,6 @@ router.get("/logs-stream", (req: Request, res: Response, next: NextFunction) => 
     });
 });
 
-// ── Commits not yet deployed ────────────────────────────────────────────────
-//
 // What would ship if this pipeline ran now: the commits on its watched branch
 // above the last commit a SUCCESSFUL run built. Needs a git watch, because
 // that is the only place a pipeline's repository and branch are recorded.
@@ -1998,7 +1991,6 @@ router.get("/pipelines/:targetName/pending-commits", authenticateToken, requireP
     }
 });
 
-// ── Per-user UI state ───────────────────────────────────────────────────────
 // A short allowlist of keys, each a small JSON value. Not a general store.
 const USER_STATE_KEYS = new Set(["notifications.seenAt", "notifications.clearedAt", "sidebar.collapsed", "runs.filter", "checklist.hidden", "tour.done", "starred"]);
 
@@ -2022,8 +2014,6 @@ router.put("/me/state/:key", authenticateToken, (req, res) => {
     res.json({ ok: true });
 });
 
-// ── Admin: audit log and system ─────────────────────────────────────────────
-
 router.get("/admin/audit", authenticateToken, requireAdmin, (req, res) => {
     const q = req.query as Record<string, string | undefined>;
     const events = AuditService.getInstance().list({
@@ -2040,8 +2030,6 @@ router.get("/system/health", authenticateToken, requireAdmin, async (_req, res) 
         res.status(500).json({ error: errorCode(500), message: e.message });
     }
 });
-
-// ── Storage: what uses the data volume, and freeing it (Phase 14, f173) ────
 
 router.get("/system/storage", authenticateToken, requireAdmin, async (req, res) => {
     try {
@@ -2130,8 +2118,6 @@ router.delete("/clear-builds", authenticateToken, (req, res) => {
 });
 
 // User Management Routes
-// ── Profile pictures (Phase 14, f174) ───────────────────────────────────────
-
 /** Everyone's picture, for avatars across the app: names and pictures only. */
 router.get("/users/avatars", authenticateToken, (_req, res) => {
     const rows = DatabaseService.getInstance().getDb()
@@ -2875,7 +2861,6 @@ router.post("/pipelines/:targetName/rollback", authenticateToken, requirePipelin
 });
 
 // Settings Routes
-// ── Mail ────────────────────────────────────────────────────────────────────
 //
 // Provider-agnostic. These replaced three SMTP-only routes, one of which
 // returned the stored password to the browser UNMASKED - it masked the value

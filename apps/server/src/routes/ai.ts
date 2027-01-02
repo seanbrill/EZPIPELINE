@@ -69,8 +69,6 @@ function resolveSocket(req: Request, res: Response): Socket | null {
     return socket;
 }
 
-// ── Status ──────────────────────────────────────────────────────────────────
-
 /** { engine, configured, model, message }: the assistant answers when the server has a key. */
 /**
  * The `useClaude` permission, actually enforced.
@@ -116,8 +114,6 @@ function requireClaudePermission(req: AuthRequest, res: Response): boolean {
 router.get("/status", authenticateToken, async (_req, res) => {
     res.json(assistant.status());
 });
-
-// ── Actions ─────────────────────────────────────────────────────────────────
 
 router.post("/action", authenticateToken, async (req, res) => {
     if (!requireClaudePermission(req as AuthRequest, res)) return;
