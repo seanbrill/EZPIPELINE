@@ -53,9 +53,7 @@ function fail(message) {
   process.exit(1);
 }
 
-// ---------------------------------------------------------------------------
 // Docker is present and actually running
-// ---------------------------------------------------------------------------
 // `docker --version` answers from the CLI binary alone and says nothing about
 // whether the daemon is up, which is the failure people actually hit. `docker
 // info` is the one that needs the daemon, so both checks are here with the
@@ -77,9 +75,7 @@ if (!quiet("docker", ["info"])) {
   );
 }
 
-// ---------------------------------------------------------------------------
 // Read the two files that hold configuration
-// ---------------------------------------------------------------------------
 // Deliberately minimal parsing rather than pulling in dotenv: this script runs
 // on the HOST, before any container exists, so it cannot rely on anything
 // having been installed. Node's own process.loadEnvFile would mutate this
@@ -125,9 +121,7 @@ try {
 const configuredServerPort = String(config?.ports?.server ?? 5001);
 const configuredClientPort = String(config?.ports?.client ?? 5000);
 
-// ---------------------------------------------------------------------------
 // The effective ports
-// ---------------------------------------------------------------------------
 // Precedence: real shell environment, then .env, then ezpipeline.config.json.
 // The shell wins so a one-off clash can be stepped around without editing a
 // file that is shared with everyone else:
@@ -145,9 +139,7 @@ const configuredClientPort = String(config?.ports?.client ?? 5000);
 const serverPort = process.env.SERVER_PORT || env.SERVER_PORT || configuredServerPort;
 const clientPort = process.env.CLIENT_PORT || env.CLIENT_PORT || configuredClientPort;
 
-// ---------------------------------------------------------------------------
 // The port check
-// ---------------------------------------------------------------------------
 // Why this refuses to start rather than warning and continuing.
 //
 // apps/client/src/config/api.ts builds its API base URL in dev as
@@ -194,9 +186,7 @@ if (env.PORT && env.PORT !== configuredServerPort) {
   );
 }
 
-// ---------------------------------------------------------------------------
 // Are those ports actually free on this machine
-// ---------------------------------------------------------------------------
 // Docker's own message for a taken port is
 //
 //   Error response from daemon: ports are not available: exposing port TCP
@@ -291,9 +281,7 @@ for (const [name, port] of [["server", serverPort], ["client", clientPort]]) {
   );
 }
 
-// ---------------------------------------------------------------------------
 // Commands
-// ---------------------------------------------------------------------------
 const compose = ["compose"];
 
 if (mode === "down") {
