@@ -5,8 +5,9 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AGAIN, checkable, createUpdater, EVERY, fileFor, FILES, newer, notesOf, offered, pickUpdate, RELEASES, releaseIn, untranslocated } from "../electron/update.mjs";
-import { notesFrom } from "../../../scripts/release-notes.mjs";
+import { notesFrom, notesFromEntry, releaseNotes } from "../../../scripts/release-notes.mjs";
 
+const ROOT_DIR = new URL("../../../", import.meta.url).pathname;
 const sha = "a".repeat(64);
 const rel = (version, names) => ({ version, files: names.map((name) => ({ name, system: /mac/.test(name) ? "macOS" : /win/.test(name) ? "Windows" : "Linux", arch: /arm64/.test(name) ? "arm64" : "x64", url: `https://x/${name}`, sha256: sha })) });
 const all = (v) => rel(v, [`ezpipeline-${v}-mac-arm64.zip`, `ezpipeline-${v}-mac-arm64.dmg`, `ezpipeline-${v}-mac-x64.zip`, `ezpipeline-${v}-win-x64.exe`, `ezpipeline-${v}-linux-x86_64.AppImage`, `ezpipeline-${v}-linux-arm64.AppImage`]);
@@ -59,6 +60,23 @@ test("a release's notes: the version commit's message, without its prefix, versi
   assert.equal(notesFrom(msg, "2.1.0", new Date("2026-12-04T10:00:00Z")),
     "# EZPipeline 2.1.0\n\n_2026-12-04_\n\nA calmer block, and phones\n\nNew:\n- **Phones.** Scan a code.\n");
   assert.equal(notesFrom("fix(ui)!: Thing (v2.1.1-beta.1)", "2.1.1-beta.1", new Date("2026-12-04")), "# EZPipeline 2.1.1-beta.1\n\n_2026-12-04_\n\nThing\n");
+});
+
+test("a release's notes come from its changelog entry, in the same shape", () => {
+  const warnings = [];
+  const md = releaseNotes(ROOT_DIR, "2.3.0", () => assert.fail("the commit message is not read"), (m) => warnings.push(m));
+  assert.match(md, /^# EZPipeline 2\.3\.0\n\n_2026-12-06_\n\nNew:\n- \*\*Webhooks\.\*\* EZPipeline posts/);
+  assert.match(md, /\n\nFixed:\n- A run no longer says Succeeded while its last step is still running\.\n$/);
+  assert.deepEqual(warnings, []);
+  assert.equal(notesFromEntry({ date: "2026-01-02", notes: [["Fixed:", "a bug."]] }, "1.0.0"), "# EZPipeline 1.0.0\n\n_2026-01-02_\n\nFixed:\n- A bug.\n");
+});
+
+test("a version with no changelog entry falls back to the commit message and warns", () => {
+  const warnings = [];
+  const md = releaseNotes(ROOT_DIR, "99.0.0", () => "feat: Thing (99.0.0)\n\nNew:\n- **A.** b\n", (m) => warnings.push(m));
+  assert.match(md, /^# EZPipeline 99\.0\.0\n\n_\d{4}-\d{2}-\d{2}_\n\nThing\n\nNew:\n- \*\*A\.\*\* b\n$/);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /no entry for 99\.0\.0/);
 });
 
 // A release folder as FileFreak's public answers give it: v2.1.0 with an installer, NOTES.md and SHA256SUMS.txt.

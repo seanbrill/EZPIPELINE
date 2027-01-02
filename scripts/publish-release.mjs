@@ -27,7 +27,7 @@ import { createReadStream, existsSync } from "node:fs";
 import { readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { notesFrom } from "./release-notes.mjs";
+import { notesFrom, releaseNotes } from "./release-notes.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const INSTALLER = /\.(dmg|zip|exe|msi|appimage|deb|rpm)$/i;
@@ -84,14 +84,15 @@ for (const f of installers) hashes.set(f, await sha256(join(dir, f)));
 await writeFile(join(dir, "SHA256SUMS.txt"), [...hashes].map(([f, h]) => `${h}  ${f}`).join("\n") + "\n");
 hashes.set("SHA256SUMS.txt", await sha256(join(dir, "SHA256SUMS.txt")));
 
-// The notes the app's update card and What's new show: the version commit's message
-// (scripts/release-notes.mjs). EZP_RELEASE_NOTES names a file to use instead.
+// The notes the app's update card and What's new show: the version's changelog entry, else
+// the last commit's message (scripts/release-notes.mjs). EZP_RELEASE_NOTES names a file of
+// message text to use instead.
 let notes = null;
 try {
-  const message = process.env.EZP_RELEASE_NOTES
-    ? await readFile(resolve(process.env.EZP_RELEASE_NOTES), "utf8")
-    : execFileSync("git", ["-C", ROOT, "log", "-1", "--format=%B"], { encoding: "utf8" });
-  await writeFile(join(dir, "NOTES.md"), notesFrom(message, version));
+  const override = process.env.EZP_RELEASE_NOTES;
+  await writeFile(join(dir, "NOTES.md"), override
+    ? notesFrom(await readFile(resolve(override), "utf8"), version)
+    : releaseNotes(ROOT, version, () => execFileSync("git", ["-C", ROOT, "log", "-1", "--format=%B"], { encoding: "utf8" }), (m) => console.warn(`publish: ${m}`)));
   hashes.set("NOTES.md", await sha256(join(dir, "NOTES.md")));
   notes = "NOTES.md";
 } catch (e) {

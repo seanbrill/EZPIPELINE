@@ -17,7 +17,7 @@ import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { notesFrom } from "./release-notes.mjs";
+import { releaseNotes } from "./release-notes.mjs";
 
 const ROOT = join(fileURLToPath(new URL(".", import.meta.url)), "..");
 const DIST = join(ROOT, "apps/desktop/dist");
@@ -72,7 +72,7 @@ const work = await mkdtemp(join(tmpdir(), "ezp-release-"));
 const sums = [];
 for (const f of files) sums.push(`${await sha256(join(DIST, f))}  ${f}`);
 await writeFile(join(work, "SHA256SUMS.txt"), sums.join("\n") + "\n");
-await writeFile(join(work, "NOTES.md"), notesFrom(git("log", "-1", "--format=%B"), version));
+await writeFile(join(work, "NOTES.md"), releaseNotes(ROOT, version, () => git("log", "-1", "--format=%B")));
 
 // 5. The GitHub release. One for this version from before (it was never published, as 1 checked)
 //    goes first, tag and all, so the release is this commit's and nothing old is mixed in.
