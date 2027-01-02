@@ -38,10 +38,10 @@ export interface TileModel {
   /** "Retry from here", "Promote", etc.: a control at the foot of the tile. */
   action?: ReactNode;
   /**
-   * A `type: action` step (2.4.5, f206): ⚡ for its state while it waits for a
-   * press, and its button across the foot (`press`: the run and the step's
-   * index). `auto`: the run does it when it gets there, so it has a state, a
-   * time and a bar like any step, and the button does it again.
+   * A `type: action` step (2.4.5, f206): the Zap icon for its state while it
+   * waits for a press, and its button across the foot (`press`: the run and
+   * the step's index). `auto`: the run does it when it gets there, so it has a
+   * state, a time and a bar like any step, and the button does it again.
    */
   kind?: 'action';
   auto?: boolean;
@@ -136,7 +136,7 @@ export function StepTile({ tile, selected, onSelect, onOpen }: { tile: TileModel
       )}
     >
       <div className="flex items-center gap-2">
-        {/* An action waiting for a press has no state yet: ⚡. One the run does by itself has, and says it is automatic. */}
+        {/* An action waiting for a press has no state yet, so it shows the Zap icon. One the run does by itself has, and says it is automatic. */}
         {action && !tile.auto ? <Zap className="size-4 shrink-0 text-auto" aria-label="An action" /> : <StepIcon state={state} />}
         {action && tile.auto && <span className="inline-flex items-center gap-0.5 font-mono text-[11px] text-auto" title="Runs by itself when the run gets here (auto: true)"><Zap className="size-3" aria-hidden="true" />auto</span>}
         <span className="ml-auto whitespace-nowrap font-mono text-[11.5px] text-fg-3">{tile.number}</span>
