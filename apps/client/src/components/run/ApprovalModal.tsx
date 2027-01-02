@@ -24,28 +24,35 @@ type Load =
   | { state: 'loading' }
   | { state: 'ready'; pending: Pending }
   | { state: 'failed'; message: string; retry: () => void };
+type Outcome = Exclude<Load, { state: 'loading' }>;
 
 export function ApprovalModal({ run, open, onClose }: { run: BuildHistoryEntry; open: boolean; onClose: () => void }) {
   const { approve, reject } = useRunActions();
   const [busy, setBusy] = useState(false);
-  const [load, setLoad] = useState<Load>({ state: 'loading' });
   const [attempt, setAttempt] = useState(0);
+  // Each opening counts as a new load. Its key keeps an answer from an earlier
+  // opening from showing as this one's, and the loading state is derived from
+  // the key rather than set inside the effect.
+  const [opening, setOpening] = useState({ open, count: 0 });
+  if (opening.open !== open) setOpening({ open, count: open ? opening.count + 1 : opening.count });
+  const requestKey = `${opening.count}:${attempt}`;
+  const [loaded, setLoaded] = useState<{ key: string; outcome: Outcome } | null>(null);
+  const load: Load = loaded?.key === requestKey ? loaded.outcome : { state: 'loading' };
   const commit = useRunCommit(run);
   useEffect(() => {
     if (!open) return;
     // The abort stops an answer for an earlier pipeline or opening from
     // landing after the current one has started.
     const ctrl = new AbortController();
-    setLoad({ state: 'loading' });
     const retry = () => setAttempt((n) => n + 1);
     api<Pending>(`/pipelines/${encodeURIComponent(run.pipelineId)}/pending-commits`, { signal: ctrl.signal })
-      .then((pending) => { if (!ctrl.signal.aborted) setLoad({ state: 'ready', pending }); })
+      .then((pending) => { if (!ctrl.signal.aborted) setLoaded({ key: requestKey, outcome: { state: 'ready', pending } }); })
       .catch((err: unknown) => {
         if (ctrl.signal.aborted) return;
-        setLoad({ state: 'failed', message: err instanceof Error ? err.message : 'The commits could not be loaded.', retry });
+        setLoaded({ key: requestKey, outcome: { state: 'failed', message: err instanceof Error ? err.message : 'The commits could not be loaded.', retry } });
       });
     return () => ctrl.abort();
-  }, [open, run.pipelineId, attempt]);
+  }, [open, run.pipelineId, requestKey]);
   const going = run.commits?.length ? run.commits : load.state === 'ready' ? load.pending.commits : [];
   // Approve waits until the commit list is known: the gate must not be released without seeing what it lets through.
   const known = run.commits?.length ? true : load.state === 'ready';
