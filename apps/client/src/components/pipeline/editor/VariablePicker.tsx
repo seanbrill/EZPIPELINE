@@ -4,7 +4,7 @@
  * it), app-wide, then the ones every run is given. Type to filter, ↑↓ to pick,
  * Enter inserts ${NAME}, Esc closes. A secret's value is never shown here.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Lock, Search } from 'lucide-react';
 import { api } from '../../../lib/api';
 import { cx } from '../../ui/cx';
@@ -18,14 +18,30 @@ const sectionName = (l: Layer) => (l.kind === 'pipeline' ? 'This pipeline' : l.k
 
 export function VariablePicker({ pipelineId, onPick, onClose, className }: { pipelineId: string; onPick: (key: string) => void; onClose: () => void; className?: string }) {
   const [layers, setLayers] = useState<Layer[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
   const [q, setQ] = useState('');
   const [at, setAt] = useState(0);
   const box = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  // Each read gets its own controller. An answer to a read that was superseded (the pipeline changed,
+  // the picker closed, or Try again started a new read) must not overwrite the current state.
+  const reading = useRef<AbortController | null>(null);
+
+  const load = useCallback(() => {
+    reading.current?.abort();
+    const ctrl = new AbortController();
+    reading.current = ctrl;
+    setErr(null);
+    setLayers(null);
+    api<{ layers: Layer[] }>(`/env?pipeline=${encodeURIComponent(pipelineId)}`, { signal: ctrl.signal })
+      .then((r) => { if (!ctrl.signal.aborted) setLayers(r.layers); })
+      .catch((e: unknown) => { if (!ctrl.signal.aborted) setErr((e as Error).message); });
+  }, [pipelineId]);
 
   useEffect(() => {
-    api<{ layers: Layer[] }>(`/env?pipeline=${encodeURIComponent(pipelineId)}`).then((r) => setLayers(r.layers)).catch(() => setLayers([]));
-  }, [pipelineId]);
+    load();
+    return () => reading.current?.abort();
+  }, [load]);
 
   // A click anywhere else closes it.
   useEffect(() => {
@@ -74,7 +90,13 @@ export function VariablePicker({ pipelineId, onPick, onClose, className }: { pip
           className="min-w-0 flex-1 bg-transparent font-mono text-[13px] text-fg outline-none placeholder:font-sans placeholder:text-fg-3" />
       </label>
       <div ref={listRef} className="max-h-[300px] overflow-y-auto py-1">
-        {!layers && <p className="px-3 py-3 text-[12.5px] text-fg-3">Reading its variables…</p>}
+        {!layers && !err && <p className="px-3 py-3 text-[12.5px] text-fg-3">Reading its variables…</p>}
+        {!layers && err && (
+          <div role="alert" className="flex items-center gap-3 px-3 py-3 text-[12.5px] text-danger">
+            <span className="min-w-0 flex-1">Could not read its variables: {err}</span>
+            <button type="button" onClick={load} className="shrink-0 rounded-[6px] px-2 py-1 text-primary-hi hover:bg-surface-2">Try again</button>
+          </div>
+        )}
         {layers && flat.length === 0 && <p className="px-3 py-3 text-[12.5px] text-fg-3">No variable called that. Add it on the Environment tab.</p>}
         {sections.map((s) => (
           <div key={s.title} className="border-b border-line py-1 last:border-0">
