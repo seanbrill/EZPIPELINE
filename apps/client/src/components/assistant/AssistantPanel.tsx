@@ -31,8 +31,6 @@ import { describeChange, diffLines } from './diff';
 import { transcript, useAssistant } from './useAssistant';
 import type { Item, OnScreen } from './useAssistant';
 
-// ── What is on screen ───────────────────────────────────────────────────────
-
 interface Seen extends OnScreen { key: string; label: string; what: 'pipeline' | 'run' }
 
 function useOnScreen(): Seen | null {
@@ -54,8 +52,6 @@ function useOnScreen(): Seen | null {
     return null;
   }, [pathname, pipelines, history]);
 }
-
-// ── The pieces of a conversation ────────────────────────────────────────────
 
 function CopyButton({ text, className }: { text: string; className?: string }) {
   const [done, setDone] = useState(false);
@@ -251,8 +247,6 @@ function Working() {
     </div>
   );
 }
-
-// ── The panel ───────────────────────────────────────────────────────────────
 
 const SUGGEST = {
   pipeline: ['Why did its last run fail?', 'Add a step after Build that runs the tests', 'What does this pipeline do, step by step?'],

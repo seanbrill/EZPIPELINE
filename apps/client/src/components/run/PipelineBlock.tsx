@@ -419,8 +419,6 @@ function FailureStrip({ r, step }: { r: BuildHistoryEntry; step: BuildHistoryEnt
   );
 }
 
-/* ── A list of blocks ─────────────────────────────────────────────────────── */
-
 const STORE = 'ezp.blocks.open';
 
 /**

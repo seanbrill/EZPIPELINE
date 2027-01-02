@@ -233,8 +233,6 @@ export function VisualPane({ text, parsed, problems, readOnly, pipelineId, selec
   );
 }
 
-// ── The list ─────────────────────────────────────────────────────────────────
-
 interface TreeCtx {
   sel?: StepView;
   problems: Problem[];
@@ -390,8 +388,6 @@ function Row({ s, ctx, listPath, len, nested, open }: { s: StepView; ctx: TreeCt
     </div>
   );
 }
-
-// ── The selected step ────────────────────────────────────────────────────────
 
 function Label({ children, extra }: { children: ReactNode; extra?: ReactNode }) {
   return (

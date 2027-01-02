@@ -266,8 +266,6 @@ function overrideNote(over: { appName: string }[]): string | null {
   return over.length === 1 ? `${over[0].appName} sets its own` : `${over.length} pipelines set their own`;
 }
 
-/* ── Rows ─────────────────────────────────────────────────────────────────── */
-
 /** The small "Secret" switch of the add and edit rows (R4): the switch, then its word. */
 function SecretSwitch({ checked, locked, onChange }: { checked: boolean; locked: boolean; onChange: (on: boolean) => void }) {
   return (
