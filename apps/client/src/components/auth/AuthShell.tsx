@@ -3,10 +3,11 @@
  * a pipeline you can read on the right. The right half is decoration and
  * goes away on a phone.
  */
-import { useRef, type ReactNode, type ClipboardEvent, type KeyboardEvent } from 'react';
+import { useRef, useState, type ReactNode, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { Logo } from '../brand/Logo';
 import { cx } from '../ui/cx';
 import { VERSION } from '../../lib/instance';
+import { CODE_LENGTH, clearSlot, nextCodeFocus, toSlots, typeDigit, type CodeEdit } from './codeFocus';
 
 const SAMPLE = [
   ['name', ': Static site'], ['steps', ':'], ['  - name', ': Install'], ['    run', ': npm ci'],
@@ -60,32 +61,42 @@ export function AuthShell({ children }: { children: ReactNode }) {
   );
 }
 
-/** Six boxes for an email code: type, paste the whole code, backspace across boxes. */
+/** Six boxes for an email code: type, paste the whole code, backspace across boxes. Each digit lives in its own box. */
 export function CodeInput({ value, onChange, onComplete, disabled }: { value: string; onChange: (v: string) => void; onComplete?: (v: string) => void; disabled?: boolean }) {
   const refs = useRef<(HTMLInputElement | null)[]>([]);
-  const digits = Array.from({ length: 6 }, (_, i) => value[i] ?? '');
-  const set = (next: string) => {
-    const v = next.replace(/\D/g, '').slice(0, 6);
-    onChange(v);
-    if (v.length === 6) onComplete?.(v);
-    refs.current[Math.min(v.length, 5)]?.focus();
+  const [slots, setSlots] = useState<string[]>(() => toSlots(value));
+  // A caller that resets the code (to '') changes value without going through the boxes.
+  if (slots.join('') !== value) setSlots(toSlots(value));
+  const apply = (next: string[], edit: CodeEdit, index: number) => {
+    const joined = next.join('');
+    setSlots(next);
+    onChange(joined);
+    if (joined.length === CODE_LENGTH) onComplete?.(joined);
+    refs.current[nextCodeFocus(edit, index, next)]?.focus();
   };
   const onKey = (i: number, e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Backspace' && !digits[i] && i > 0) { e.preventDefault(); set(value.slice(0, i - 1)); }
+    if (e.key === 'Backspace') {
+      if (slots[i]) { e.preventDefault(); apply(clearSlot(slots, i), 'clear-here', i); }
+      else if (i > 0) { e.preventDefault(); apply(clearSlot(slots, i - 1), 'clear-previous', i); }
+    }
     if (e.key === 'ArrowLeft' && i > 0) refs.current[i - 1]?.focus();
     if (e.key === 'ArrowRight' && i < 5) refs.current[i + 1]?.focus();
   };
-  const onPaste = (e: ClipboardEvent) => { e.preventDefault(); set(e.clipboardData.getData('text')); };
+  const onPaste = (e: ClipboardEvent) => {
+    e.preventDefault();
+    apply(toSlots(e.clipboardData.getData('text').replace(/\D/g, '').slice(0, CODE_LENGTH)), 'paste', 0);
+  };
   return (
     <div className="flex items-center gap-2" role="group" aria-label="6-digit code">
-      {digits.map((d, i) => (
+      {slots.map((d, i) => (
         <span key={i} className="contents">
           {i === 3 && <span aria-hidden className="h-0.5 w-3 shrink-0 rounded-full bg-fg-3" />}
           <input
             ref={(el) => { refs.current[i] = el; }}
-            inputMode="numeric" autoComplete={i === 0 ? 'one-time-code' : 'off'} maxLength={1} disabled={disabled}
+            inputMode="numeric" autoComplete={i === 0 ? 'one-time-code' : 'off'} disabled={disabled}
             aria-label={`Digit ${i + 1}`} value={d} autoFocus={i === 0}
-            onChange={(e) => { const c = e.target.value.replace(/\D/g, '').slice(-1); set((value.slice(0, i) + c + value.slice(i + 1)).slice(0, 6)); }}
+            onChange={(e) => { const next = typeDigit(slots, i, e.target.value); apply(next, next[i] ? 'type' : 'clear-here', i); }}
+            onFocus={(e) => e.target.select()}
             onKeyDown={(e) => onKey(i, e)} onPaste={onPaste}
             className={cx('h-14 w-12 rounded-box border bg-surface text-center font-mono text-[22px] text-fg outline-none transition-colors focus:border-primary focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--primary)_25%,transparent)]', d ? 'border-line-3' : 'border-line-2')}
           />
