@@ -56,6 +56,19 @@ function BranchChip({ branch }: { branch: string }) {
   );
 }
 
+/**
+ * A watch whose runs skip every gate. Line 1 has no room for it below sm, so
+ * phones get a copy on its own line under line 1; the two copies share this so
+ * the wording and colour cannot drift apart. Each caller passes its own display classes.
+ */
+function AutoApproveNote({ className }: { className: string }) {
+  return (
+    <span className={cx('shrink-0 items-center gap-1 text-[12px] text-warn', className)} title="Runs this watch starts pass every approval gate">
+      <ShieldCheck className="size-3.5" />gates approve themselves
+    </span>
+  );
+}
+
 interface WatchesPanelProps {
   group?: string;
   pipelineId?: string;
@@ -188,16 +201,13 @@ export function WatchesPanel({ group, pipelineId, onCredentials, onChange }: Wat
                   <ArrowRight className="size-3.5 shrink-0 text-fg-3" />
                   <b className="min-w-0 truncate text-[13.5px] font-semibold text-fg" title={nameOf(w.pipeline_target)}>{nameOf(w.pipeline_target)}</b>
                   <span className="flex-1" />
-                  {!!w.auto_approve && (
-                    <span className="inline-flex shrink-0 items-center gap-1 text-[12px] text-warn max-sm:hidden" title="Runs this watch starts pass every approval gate">
-                      <ShieldCheck className="size-3.5" />gates approve themselves
-                    </span>
-                  )}
+                  {!!w.auto_approve && <AutoApproveNote className="hidden sm:inline-flex" />}
                   {broken ? <Badge tone="fail" icon={<TriangleAlert className="size-3" />}>cannot read</Badge>
                     : !on ? <Badge>paused</Badge>
                       : live ? <Badge tone="run" live>running #{lastRun!.buildNumber}</Badge>
                         : <Badge tone="ok">up to date</Badge>}
                 </div>
+                {!!w.auto_approve && <AutoApproveNote className="inline-flex sm:hidden" />}
                 <div className={cx('flex min-w-0 items-center gap-1.5 text-[12px] text-fg-3', !on && 'opacity-80')}>
                   <span className="min-w-0 max-w-[50%] shrink truncate font-mono text-[11.5px]" title={w.repo_url}>{shortRepo(w.repo_url)}</span>
                   {w.last_sha && <><span aria-hidden>·</span><span className="shrink-0 font-mono text-[11.5px] text-fg-2">{w.last_sha.slice(0, 7)}</span></>}
