@@ -72,6 +72,11 @@ const GitCredentialManager: React.FC<{ group: string }> = ({ group }) => {
     // made, added to the forge and tested BEFORE the watch that will use it.
     const [testRepo, setTestRepo] = useState('');
     const [shown, setShown] = useState<number | null>(null);
+    // A failed load is not an empty list: "None yet" would tell the person this
+    // group has no keys when the request simply did not answer. So the failure
+    // goes to loadError and creds is left as it was. The error is drawn above
+    // the list, and on a first failure the list stays at null instead of "Loading…".
+    const [loadError, setLoadError] = useState<string | null>(null);
 
     const load = useCallback(async () => {
         if (!token) return;
@@ -79,13 +84,17 @@ const GitCredentialManager: React.FC<{ group: string }> = ({ group }) => {
             const res = await fetch(`${API_URL}/api/git-credentials/${g}`, {
                 headers: { Authorization: `Bearer ${token}` },
             });
-            if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || String(res.status));
-            setCreds((await res.json()).credentials || []);
+            if (!res.ok) {
+                const body: { message?: string; error?: string } = await res.json().catch(() => ({}));
+                throw new Error(body.message ?? body.error ?? String(res.status));
+            }
+            const data: { credentials?: Cred[] } = await res.json();
+            setCreds(data.credentials || []);
+            setLoadError(null);
         } catch (e) {
-            toast.error((e as Error).message);
-            setCreds([]);
+            setLoadError((e as Error).message);
         }
-    }, [token, g, toast]);
+    }, [token, g]);
 
     useEffect(() => { void load(); }, [load]);
 
@@ -268,8 +277,11 @@ const GitCredentialManager: React.FC<{ group: string }> = ({ group }) => {
                     </div>
                 )}
 
+                {loadError !== null && (
+                    <p role="alert" className="px-4 py-3 text-[13px] text-warn">Could not load the keys: {loadError}</p>
+                )}
                 {creds === null ? (
-                    <p className="px-4 py-5 text-center text-[13px] text-fg-3">Loading…</p>
+                    loadError === null && <p className="px-4 py-5 text-center text-[13px] text-fg-3">Loading…</p>
                 ) : creds.length === 0 ? (
                     <p className="px-4 py-5 text-center text-[13px] text-fg-3">None yet. Pipelines here fall back to the host&rsquo;s own git configuration.</p>
                 ) : (
