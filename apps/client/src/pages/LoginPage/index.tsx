@@ -109,7 +109,6 @@ export default function LoginPage() {
   }); };
   const back = () => { setStage('password'); setCode(''); setRecovery(''); setError(''); setPassword(''); setTicket(''); };
 
-  // ── The second step, for an account with an authenticator app ──
   const secondStep = (a: LoginAnswer) => {
     setTicket(a.ticket!); setTicketEmail(a.email ?? null); setUsername(a.username ?? username);
     setWay('app'); setCode(''); setRecovery(''); setStage('two-step');
@@ -127,7 +126,7 @@ export default function LoginPage() {
     setMasked(r.sent); setWay('email'); setCode(''); startWait();
   });
 
-  // ── A passkey: no username, no password; the passkey says whose it is ──
+  // No username or password is sent: the passkey itself says whose account it is.
   const withPasskey = () => void run(async () => {
     const { challengeId, options } = await api<{ challengeId: string; options: GetOptions }>('/login/passkey/options', { method: 'POST', token: '' });
     const response = await getPasskey(options);
@@ -141,7 +140,6 @@ export default function LoginPage() {
     finish(a);
   });
 
-  // ── Touch ID, in the desktop app ──
   const withTouchId = (who: { username: string; name: string }) => void run(async () => {
     const { challengeId } = await api<{ challengeId: string }>('/login/touch-id/challenge', { method: 'POST', token: '' });
     const r = await desktop!.touchId!(`sign in as ${who.name}`, challengeId);

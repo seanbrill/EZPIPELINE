@@ -52,7 +52,6 @@ export function buildReleases(items) {
   return { releases, skipped };
 }
 
-// ---- Reading the public release folder, with no key ----------------------------------
 // The folder is public: FileFreak answers anyone, and lets any page read the answer. The
 // site's build (scripts/fetch-releases.mjs) and the Download page in the browser
 // (lib/live-releases.ts) both read it this way, as the desktop app does

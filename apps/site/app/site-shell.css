@@ -59,8 +59,6 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .p-404 .lead{margin-top:12px;font-size:17px;color:var(--text-2)}
 .p-404 .cta{margin-top:28px;display:flex;justify-content:center;gap:10px;flex-wrap:wrap}
 
-/* ---- Narrower windows ---- */
-
 @media (max-width:1180px){
   .p-doc .dl{grid-template-columns:220px minmax(0,1fr);gap:40px}
   .p-doc .toc{display:none}

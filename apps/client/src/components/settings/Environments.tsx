@@ -28,8 +28,6 @@ import { cx } from '../ui/cx';
 
 const NAME = /^[A-Za-z0-9][\w.-]{0,29}$/;
 
-/* ── Colour ──────────────────────────────────────────────────────────────── */
-
 export function ColorPicker({ value, onChange, label = 'Colour', disabled }: { value: string; onChange: (c: string) => void; label?: string; disabled?: boolean }) {
   const [hex, setHex] = useState(value.startsWith('#') ? value : '');
   const okHex = /^#?[0-9a-f]{6}$/i.test(hex.trim());
@@ -57,8 +55,6 @@ export function ColorPicker({ value, onChange, label = 'Colour', disabled }: { v
     </Popover>
   );
 }
-
-/* ── Shared calls ────────────────────────────────────────────────────────── */
 
 function useEnvCalls() {
   const toast = useToast();
@@ -115,8 +111,6 @@ function AddRow({ placeholder, taken, onAdd, cta = 'Add' }: { placeholder: strin
   );
 }
 
-/* ── Settings › Environments ─────────────────────────────────────────────── */
-
 export function EnvironmentsAdmin() {
   const d = useEnvironments();
   const calls = useEnvCalls();
@@ -169,8 +163,6 @@ export function EnvironmentsAdmin() {
     </div>
   );
 }
-
-/* ── A group's Environments tab ──────────────────────────────────────────── */
 
 export function GroupEnvironments({ group, canWrite }: { group: string; canWrite: boolean }) {
   const d = useEnvironments();

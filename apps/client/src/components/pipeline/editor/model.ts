@@ -371,8 +371,6 @@ export function duplicateStepAt(text: string, path: NodePath): string | null {
   });
 }
 
-// ── A switch's paths ─────────────────────────────────────────────────────────
-
 function casesMap(doc: Document.Parsed, sw: NodePath): YAMLMap | null {
   const node = doc.getIn(sw, true);
   if (!isMap(node)) return null;

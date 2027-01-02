@@ -28,8 +28,6 @@ import { Banner, Card } from '../../components/ui/Feedback';
 import { cx } from '../../components/ui/cx';
 import { bridge, originOf, put, useConnections } from '../../lib/connections';
 
-/* ---------------------------------------------------------------- types */
-
 type Size = '0.5' | '1' | '2' | '4';
 interface Group { id: string; label: string; actions: string[]; denied: string[]; needed: boolean }
 interface Draft {
@@ -83,8 +81,6 @@ const STEP_NOTE: Record<string, (d: Draft) => string> = {
   'Move data': (d) => (d.data.mode === 'move' ? 'Everything here, sealed for the new instance' : d.data.mode === 'bundle' ? `${d.data.bundleFile}, and you as admin` : 'You, as its admin'),
   'Point DNS': (d) => (d.config.address === 'domain' ? `${d.config.domain} → load balancer, then the certificate` : "The load balancer's own address"),
 };
-
-/* ---------------------------------------------------------------- page */
 
 export default function SelfHostPage() {
   return <LiveProvider><Wizard /></LiveProvider>;
@@ -261,8 +257,6 @@ function Pick({ on, onPick, disabled, children, className }: { on: boolean; onPi
   );
 }
 
-/* ---------------------------------------------------------------- 1 · choose */
-
 interface Plugin { id: string; isInstalled: boolean; version?: string }
 function Choose({ from, onNext, onCancel }: { from: number; onNext: () => void; onCancel: () => void }) {
   const [plugins, setPlugins] = useState<Plugin[] | null>(null);
@@ -313,8 +307,6 @@ function Choose({ from, onNext, onCancel }: { from: number; onNext: () => void; 
     </StepPage>
   );
 }
-
-/* ---------------------------------------------------------------- 2 · connect */
 
 function Connect({ full, setFull, save, onBack, onNext }: { full: Full; setFull: (f: Full) => void; save: (p: Record<string, unknown>) => Promise<Full>; onBack: () => void; onNext: () => void }) {
   const d = full.draft;
@@ -436,8 +428,6 @@ function Who({ d, hours }: { d: Draft; hours: number | null }) {
     </div>
   );
 }
-
-/* ---------------------------------------------------------------- 3 · size and cost */
 
 type Config = Draft['config'];
 const DAYS = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [0, 'Sun']] as const;
@@ -670,8 +660,6 @@ function Tile({ on, onPick, name, sub, price, title }: { on: boolean; onPick: ()
   );
 }
 
-/* ---------------------------------------------------------------- 4 · your data */
-
 function YourData({ full, setFull, save, onBack, onNext }: { full: Full; setFull: (f: Full) => void; save: (p: Record<string, unknown>) => Promise<Full>; onBack: () => void; onNext: () => void }) {
   const d = full.draft;
   const [a, setA] = useState({ mode: d.data.mode, history: d.data.history, pauseHere: d.data.pauseHere });
@@ -749,8 +737,6 @@ function YourData({ full, setFull, save, onBack, onNext }: { full: Full; setFull
   );
 }
 
-/* ---------------------------------------------------------------- 5 · review */
-
 function ReviewStep({ id, onEdit, onBack, onDeployed }: { id: string; onEdit: (n: number) => void; onBack: () => void; onDeployed: (f: Full) => void }) {
   const toast = useToast();
   const [r, setR] = useState<Review | null>(null);
@@ -822,8 +808,6 @@ function ReviewStep({ id, onEdit, onBack, onDeployed }: { id: string; onEdit: (n
     </StepPage>
   );
 }
-
-/* ---------------------------------------------------------------- 6 · deploying */
 
 function Deploying({ full, reload, onEdit, onDone }: { full: Full; reload: () => Promise<void>; onEdit: (n: number) => void; onDone: () => void }) {
   const d = full.draft;
@@ -919,8 +903,6 @@ function RemoveCard({ full, reload }: { full: Full; reload: () => Promise<void> 
     </Card>
   );
 }
-
-/* ---------------------------------------------------------------- 7 · done */
 
 function Done({ full, setFull }: { full: Full; setFull: (f: Full) => void }) {
   const d = full.draft;

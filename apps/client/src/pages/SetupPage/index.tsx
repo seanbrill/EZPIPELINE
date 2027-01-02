@@ -48,10 +48,6 @@ const StepsCtx = createContext<Steps>(STEPS);
 
 const errText = (e: unknown) => (e instanceof ApiError ? e.message : 'Could not reach the server.');
 
-/* ------------------------------------------------------------------ */
-/* Frame                                                               */
-/* ------------------------------------------------------------------ */
-
 function Rail({ step, at, summaries, onPick, steps }: { step: number; at: number; summaries: (string | null)[]; onPick: (n: number) => void; steps: Steps }) {
   const last = steps.length;
   return (
@@ -121,10 +117,6 @@ const BackBtn = ({ onClick }: { onClick: () => void }) => <Button variant="ghost
 const Next = ({ children, ...p }: { children: ReactNode; onClick: () => void; loading?: boolean; disabled?: boolean }) => (
   <Button variant="primary" size="lg" iconRight={<ArrowRight className="size-4" />} {...p}>{children}</Button>
 );
-
-/* ------------------------------------------------------------------ */
-/* Steps                                                               */
-/* ------------------------------------------------------------------ */
 
 function Welcome({ s, ack, setAck, onNext, restore, onRestore }: { s: State; ack: boolean; setAck: (v: boolean) => void; onNext: () => void; restore: boolean; onRestore: (on: boolean) => void }) {
   const cards: [ReactNode, string, string][] = [
@@ -545,10 +537,6 @@ function Done({ s, me, cred, first, onEdit, onOpen, busy }: {
     </StepPage>
   );
 }
-
-/* ------------------------------------------------------------------ */
-/* The wizard                                                          */
-/* ------------------------------------------------------------------ */
 
 export default function SetupPage() {
   const nav = useNavigate();

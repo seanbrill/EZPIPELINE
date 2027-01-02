@@ -251,8 +251,6 @@ export default function PipelinesPage() {
   );
 }
 
-/* ── A group's header ─────────────────────────────────────────────────────── */
-
 function FoldedSummary({ pipelines, lastOf }: { pipelines: PipelineInfo[]; lastOf: (id: string) => BuildHistoryEntry | undefined }) {
   const lasts = pipelines.map((p) => lastOf(p.id));
   const newest = lasts.filter((r): r is BuildHistoryEntry => !!r).sort((a, b) => b.startTime.localeCompare(a.startTime))[0];
@@ -355,8 +353,6 @@ function GroupHeader({ group, full, node, summary, folded, lastOf, starred, onSt
     </div>
   );
 }
-
-/* ── New group ────────────────────────────────────────────────────────────── */
 
 function NewGroupModal({ parent, groups, onClose, onMade }: { parent: string; groups: string[]; onClose: () => void; onMade: (g: string) => void }) {
   const toast = useToast();
