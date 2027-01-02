@@ -9,7 +9,8 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "check:hooks": "node ../../scripts/check-hook-imports.mjs"
+    "check:hooks": "node ../../scripts/check-hook-imports.mjs",
+    "check:banners": "node ../../scripts/check-banner-comments.mjs"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.2.8",
