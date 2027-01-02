@@ -102,7 +102,8 @@ export function VariablePicker({ pipelineId, onPick, onClose, className }: { pip
             <Button size="sm" className="mt-2" onClick={() => { load(); search.current?.focus(); }}>Try again</Button>
           </div>
         )}
-        {layers && flat.length === 0 && <p className="px-3 py-3 text-[12.5px] text-fg-3">No variable called that. Add it on the Environment tab.</p>}
+        {/* Only after a real read: a failed read must not send the user to add a variable that may already exist. */}
+        {layers !== null && !err && flat.length === 0 && <p className="px-3 py-3 text-[12.5px] text-fg-3">No variable called that. Add it on the Environment tab.</p>}
         {sections.map((s) => (
           <div key={s.title} className="border-b border-line py-1 last:border-0">
             <div className="px-3 pb-1 pt-1.5 font-mono text-[10.5px] uppercase tracking-[0.1em] text-fg-3">{s.title}</div>
