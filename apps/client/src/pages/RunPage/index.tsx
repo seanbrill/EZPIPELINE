@@ -143,7 +143,7 @@ export default function RunPage() {
             <dl className="grid grid-cols-[96px_minmax(0,1fr)] gap-x-3 gap-y-2.5 p-4">
               <dt className="text-fg-3">Started</dt><dd>{format(new Date(run.startTime), 'd MMM yyyy, HH:mm:ss')}</dd>
               {run.endTime && <><dt className="text-fg-3">Finished</dt><dd>{format(new Date(run.endTime), 'd MMM, HH:mm:ss')}</dd></>}
-              <dt className="text-fg-3">Took</dt><dd className="font-mono">{el != null ? formatDurationCompact(el) : '—'}{live && <span className="font-sans text-run"> · still going</span>}</dd>
+              <dt className="text-fg-3">Took</dt><dd className="font-mono">{formatDurationCompact(el)}{live && <span className="font-sans text-run"> · still going</span>}</dd>
               <dt className="text-fg-3">Started by</dt><dd>{t.kind === 'auto' ? <>a watch on <span className="font-mono">{branchOf(run.triggeredBy) ?? 'a branch'}</span></> : t.kind === 'schedule' ? 'its schedule'
                 : t.kind === 'person' ? (t.who ?? 'a person')
                   : <>{t.who ?? 'a person'} <span className="text-fg-3">{t.kind === 'assistant' ? 'from the assistant' : t.kind === 'api' ? `with the API token ${run.triggerLabel ?? ''}` : `through the agent ${run.triggerLabel ?? ''}`.trim()}</span></>}</dd>

@@ -339,7 +339,7 @@ export function PipelineBlock({ pipeline: p, run: r, open, onToggle, pinned, bod
             {/* One line: "4m30s / ~7m54s" is wider than the column, and runs on into the empty
                 start of the actions column rather than breaking at the slash. */}
             <span className="flex h-[21px] items-center gap-1.5 whitespace-nowrap font-mono text-[13px] font-medium text-fg">
-              <Clock className="size-3.5 shrink-0 text-fg-3 max-md:hidden" aria-hidden="true" />{el != null ? formatDurationCompact(el) : '—'}
+              <Clock className="size-3.5 shrink-0 text-fg-3 max-md:hidden" aria-hidden="true" />{formatDurationCompact(el)}
               {usual != null && (
                 <span className="font-normal text-fg-3" title={`Usually ${formatDurationCompact(usual)}: what its steps took in its last successful runs. Time at a gate is not counted.`}>
                   / {aboutTime(usual)}

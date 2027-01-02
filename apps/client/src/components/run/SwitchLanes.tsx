@@ -64,7 +64,7 @@ export function SwitchLanes({ run, step, index, subs, now }: { run: BuildHistory
                     <li key={`${i}-${name}`} className="flex min-w-0 items-center gap-2 rounded-[6px] bg-surface px-2 py-1.5 text-[12.5px]">
                       <StepIcon state={st} size={15} />
                       <span className={cx('min-w-0 flex-1 truncate', taken ? 'text-fg' : 'text-fg-2')}>{r?.name ?? name}</span>
-                      <span className="shrink-0 font-mono text-[11px] text-fg-3">{took && r?.startedAt ? formatDurationCompact(took - r.startedAt) : '—'}</span>
+                      <span className="shrink-0 font-mono text-[11px] text-fg-3">{formatDurationCompact(took && r?.startedAt ? took - r.startedAt : null)}</span>
                     </li>
                   );
                 })}
