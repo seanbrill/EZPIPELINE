@@ -4,6 +4,7 @@ import { Button, IconButton } from '../ui/Button';
 import { Input, Select, Textarea } from '../ui/Field';
 import { Switch } from '../ui/Toggle';
 import { Menu } from '../ui/Menu';
+import { ErrorState } from '../ui/Feedback';
 import { cx } from '../ui/cx';
 import { useAuth } from '../../contexts/AuthContext';
 import { useConfirm } from '../../contexts/ConfirmationContext';
@@ -75,8 +76,9 @@ const GitCredentialManager: React.FC<{ group: string }> = ({ group }) => {
     const [shown, setShown] = useState<number | null>(null);
     // A failed load is not an empty list: "None yet" would tell the person this
     // group has no keys when the request simply did not answer. So the failure
-    // goes to loadError and creds is left as it was. The error is drawn above
-    // the list, and on a first failure the list stays at null instead of "Loading…".
+    // goes to loadError and creds is left as it was. While loadError is set the
+    // body shows the error in place of the list, so old rows are never shown as
+    // current, and the header count is blank instead of a stale number.
     const [loadError, setLoadError] = useState<string | null>(null);
 
     const load = useCallback(async () => {
@@ -237,7 +239,7 @@ const GitCredentialManager: React.FC<{ group: string }> = ({ group }) => {
             <div className="overflow-hidden rounded-box border border-line">
                 <div className="flex h-[46px] items-center gap-2 border-b border-line bg-surface-2 pl-3.5 pr-2">
                     <b className="truncate text-[13.5px] font-semibold">Keys on {name}</b>
-                    <span className="font-mono text-[11.5px] text-fg-3">{creds?.length ?? ''}</span>
+                    <span className="font-mono text-[11.5px] text-fg-3">{loadError === null ? (creds?.length ?? '') : ''}</span>
                     <span className="flex-1" />
                     <Button size="sm" icon={<Plus className="size-3.5" />} onClick={() => { setAdding(true); setGenerating(false); }}>Add one you have</Button>
                     <Button size="sm" variant="primary" icon={<KeyRound className="size-3.5" />} onClick={() => { setGenerating(true); setAdding(false); }}>Generate a key</Button>
@@ -277,11 +279,14 @@ const GitCredentialManager: React.FC<{ group: string }> = ({ group }) => {
                     </div>
                 )}
 
-                {loadError !== null && (
-                    <p role="alert" className="px-4 py-3 text-[13px] text-warn">Could not load the keys: {loadError}</p>
-                )}
-                {creds === null ? (
-                    loadError === null && <p className="px-4 py-5 text-center text-[13px] text-fg-3">Loading…</p>
+                {loadError !== null ? (
+                    <ErrorState
+                        title="Could not load the keys"
+                        detail={loadError}
+                        action={<Button size="sm" onClick={() => void load()}>Try again</Button>}
+                    />
+                ) : creds === null ? (
+                    <p className="px-4 py-5 text-center text-[13px] text-fg-3">Loading…</p>
                 ) : creds.length === 0 ? (
                     <p className="px-4 py-5 text-center text-[13px] text-fg-3">None yet. Pipelines here fall back to the host&rsquo;s own git configuration.</p>
                 ) : (
