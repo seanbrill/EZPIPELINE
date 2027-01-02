@@ -110,7 +110,7 @@ export async function hostFacts(dataDir: string) {
 /* Templates                                                           */
 /* ------------------------------------------------------------------ */
 
-export interface TemplateInput { id: string; name: string; author: string; environment?: string }
+export interface TemplateInput { id: string; name: string; environment?: string }
 export interface Template {
   id: string;
   name: string;

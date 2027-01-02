@@ -30,7 +30,7 @@ describe("safeName", () => {
 describe("templates", () => {
   for (const t of TEMPLATES) {
     test(`${t.id} is a valid pipeline that keeps its id and name`, () => {
-      const src = t.yaml({ id: "abc-123", name: 'Quote " and: colon', author: "admin" });
+      const src = t.yaml({ id: "abc-123", name: 'Quote " and: colon' });
       assert.deepEqual(checkPipelineYaml(src, parseDocument), []);
       const doc = parse(src);
       assert.equal(doc.id, "abc-123");
@@ -39,7 +39,7 @@ describe("templates", () => {
     });
   }
   test("the terraform template has its approval gate", () => {
-    const src = TEMPLATES.find((t) => t.id === "terraform")!.yaml({ id: "x", name: "tf", author: "a" });
+    const src = TEMPLATES.find((t) => t.id === "terraform")!.yaml({ id: "x", name: "tf" });
     assert.ok(parse(src).steps.some((s: any) => s.type === "approval"));
   });
 });
@@ -47,11 +47,11 @@ describe("templates", () => {
 describe("environment", () => {
   test("a template written with an environment carries it, and stays valid", () => {
     for (const t of TEMPLATES) {
-      const src = t.yaml({ id: "e", name: "n", author: "a", environment: "staging" });
+      const src = t.yaml({ id: "e", name: "n", environment: "staging" });
       assert.deepEqual(checkPipelineYaml(src, parseDocument), []);
       assert.equal(parse(src).environment, "staging");
     }
-    assert.equal(parse(TEMPLATES[0].yaml({ id: "e", name: "n", author: "a" })).environment, undefined);
+    assert.equal(parse(TEMPLATES[0].yaml({ id: "e", name: "n" })).environment, undefined);
   });
   test("one short word, or nothing", () => {
     assert.equal(safeEnvironment(" prod "), "prod");

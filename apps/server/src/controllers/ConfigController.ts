@@ -291,7 +291,7 @@ export class ConfigController {
         this.logger.info(`🗑️ File deleted: ${fullPath}`);
     }
 
-    public createPipelineBundle(group: string, name: string, author: string, yaml?: string, givenId?: string): void {
+    public createPipelineBundle(group: string, name: string, yaml?: string, givenId?: string): void {
         const id = givenId ?? uuidv4();
         // Sanitize group path to prevent traversal, but allow multiple levels
         // Remove .. and leading/trailing slashes
@@ -346,7 +346,7 @@ steps:
      * never the folder around it. `edit` has the last word on the file (New
      * pipeline sets its environment with it).
      */
-    public copyPipeline(filePath: string, targetGroup: string, newName: string, author: string, edit?: (content: string) => string): string {
+    public copyPipeline(filePath: string, targetGroup: string, newName: string, edit?: (content: string) => string): string {
         const sourceFile = path.resolve(this.rootDir, filePath);
         if (!this.isInside(sourceFile) || !fs.existsSync(sourceFile)) throw new Error(`Source pipeline not found: ${filePath}`);
         const newId = uuidv4();
@@ -358,7 +358,7 @@ steps:
 
         const sourceDir = path.dirname(sourceFile);
         if (!fs.existsSync(path.join(sourceDir, '.pipeline'))) {
-            this.createPipelineBundle(targetGroup, newName, author, rewrite(fs.readFileSync(sourceFile, 'utf-8')), newId);
+            this.createPipelineBundle(targetGroup, newName, rewrite(fs.readFileSync(sourceFile, 'utf-8')), newId);
             this.logger.info(`📋 Copied pipeline file: ${filePath} -> ${targetGroup}/${newName}`);
             return newId;
         }

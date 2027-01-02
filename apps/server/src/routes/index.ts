@@ -1457,7 +1457,7 @@ router.post("/config/create-pipeline", authenticateToken, (req, res) => {
 
     try {
         const id = uuidv4();
-        configController.createPipelineBundle(group, name, user.username, template ? template.yaml({ id, name, author: user.username, environment }) : undefined, id);
+        configController.createPipelineBundle(group, name, template ? template.yaml({ id, name, environment }) : undefined, id);
         EZPipelineController.instance.refreshTargets();
         res.json({ message: "Pipeline bundle created successfully", id });
     } catch (e: any) {
@@ -1496,7 +1496,7 @@ router.post("/config/copy-pipeline", authenticateToken, (req, res) => {
 
         // Given (even as ""): the copy's environment. Not given: the source's, as it was.
         const setEnv = typeof req.body?.environment === "string";
-        const id = configController.copyPipeline(sourcePipeline.filePath, group, name, user.username, setEnv ? (c) => withEnvironment(c, environment) : undefined);
+        const id = configController.copyPipeline(sourcePipeline.filePath, group, name, setEnv ? (c) => withEnvironment(c, environment) : undefined);
         EZPipelineController.instance.refreshTargets();
         res.json({ message: "Pipeline duplicated successfully", id });
     } catch (e: any) {

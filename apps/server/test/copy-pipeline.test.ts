@@ -35,7 +35,7 @@ after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 describe("copyPipeline", () => {
   test("a bundle: new id and name in its own file, whatever it is called, and no run state", () => {
-    const id = ConfigController.getInstance().copyPipeline("Demo/demo-pipeline.yaml", "Copies", "Demo two", "admin");
+    const id = ConfigController.getInstance().copyPipeline("Demo/demo-pipeline.yaml", "Copies", "Demo two");
     const dir = path.join(root, "Copies", "Demo two");
     const doc = parse(fs.readFileSync(path.join(dir, "demo-pipeline.yaml"), "utf-8"));
     assert.equal(doc.id, id);
@@ -49,12 +49,12 @@ describe("copyPipeline", () => {
   });
 
   test("the edit has the last word on the file", () => {
-    ConfigController.getInstance().copyPipeline(path.join(root, "Demo/demo-pipeline.yaml"), "", "Demo prod", "admin", (c) => c.replace(/^(version:.*)$/m, "$1\nenvironment: prod"));
+    ConfigController.getInstance().copyPipeline(path.join(root, "Demo/demo-pipeline.yaml"), "", "Demo prod", (c) => c.replace(/^(version:.*)$/m, "$1\nenvironment: prod"));
     assert.equal(parse(fs.readFileSync(path.join(root, "Demo prod", "demo-pipeline.yaml"), "utf-8")).environment, "prod");
   });
 
   test("a loose file is copied alone, into a bundle of its own, never its group", () => {
-    const id = ConfigController.getInstance().copyPipeline("Team/one.yaml", "Team", "One again", "admin");
+    const id = ConfigController.getInstance().copyPipeline("Team/one.yaml", "Team", "One again");
     const dir = path.join(root, "Team", "One again");
     const doc = parse(fs.readFileSync(path.join(dir, "pipeline.yaml"), "utf-8"));
     assert.equal(doc.id, id);
@@ -63,7 +63,7 @@ describe("copyPipeline", () => {
   });
 
   test("an existing name, or a path outside, is refused", () => {
-    assert.throws(() => ConfigController.getInstance().copyPipeline("Demo/demo-pipeline.yaml", "Copies", "Demo two", "admin"), /already exists/);
-    assert.throws(() => ConfigController.getInstance().copyPipeline("../outside.yaml", "", "X", "admin"), /not found/);
+    assert.throws(() => ConfigController.getInstance().copyPipeline("Demo/demo-pipeline.yaml", "Copies", "Demo two"), /already exists/);
+    assert.throws(() => ConfigController.getInstance().copyPipeline("../outside.yaml", "", "X"), /not found/);
   });
 });
