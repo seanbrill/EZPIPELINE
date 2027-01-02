@@ -13,8 +13,12 @@ export function toDate(at: string): Date {
   return new Date(/^\d{4}-\d\d-\d\d \d/.test(at) ? at.replace(' ', 'T') + 'Z' : at);
 }
 
+// Every empty cell in the client shows this one mark. It is a plain hyphen-minus because
+// the project rule "No em or en dashes" forbids U+2014 and U+2013 in code and text.
+export const EMPTY = '-';
+
 export function bytes(n: number | null | undefined): string {
-  if (n == null) return '—';
+  if (n == null) return EMPTY;
   const u = ['B', 'KB', 'MB', 'GB', 'TB'];
   let i = 0;
   let v = n;
