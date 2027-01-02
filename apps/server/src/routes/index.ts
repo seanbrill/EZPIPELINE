@@ -1447,7 +1447,12 @@ router.post("/config/content", authenticateToken, (req, res) => {
         res.json({ content });
     } catch (e: any) {
         Logger.getInstance().error(`Failed to read config file: ${reqPath}`, e);
-        res.status(404).json({ error: errorCode(404), message: e.message || "File not found" });
+        // Node's own text names the absolute path of the data folder, so the client gets a sentence instead.
+        if (e?.code === "ENOENT" || e?.code === "ENOTDIR") {
+            res.status(404).json({ error: errorCode(404), message: `The file ${reqPath} was not found.` });
+        } else {
+            res.status(500).json({ error: errorCode(500), message: "The pipeline file could not be read." });
+        }
     }
 });
 
