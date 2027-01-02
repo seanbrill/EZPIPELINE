@@ -148,8 +148,10 @@ export function NewPipelineModal({ open, onClose, groups, defaultGroup, onCreate
         : null;
   const canCreate = !!trimmed && !nameErr && !busy && (source.kind === 'template' ? !!template : !!copySrc);
 
-  // Which variables its steps read that nothing gives it yet.
-  const hint = useMemo(() => {
+  // Which variables its steps read that nothing gives it yet. A failed read is reported as such and
+  // no variable is called missing: without the group's layers every variable would look missing.
+  const hint = useMemo<{ text: string; warn: boolean } | null>(() => {
+    if (envErr) return { text: `Could not read the environment: ${envErr}`, warn: true };
     if (!file || !layers) return null;
     const have = new Set(layers.flatMap((l) => l.keys));
     const used = usedVars(file.split(/^steps:/m)[1] ?? file).filter((v) => !ALWAYS.has(v));
@@ -160,8 +162,9 @@ export function NewPipelineModal({ open, onClose, groups, defaultGroup, onCreate
     const parts: string[] = [];
     if (n > 0) parts.push(`It starts with ${n} variable${n === 1 ? '' : 's'} from ${list(from.map((l) => l.label))}${given.length ? `, ${list(given.slice(0, 2))} among them` : ''}.`);
     if (missing.length) parts.push(`Add ${list(missing)} on its Environment tab once it is made.`);
-    return parts.join(' ') || null;
-  }, [file, layers, source.kind]);
+    const text = parts.join(' ');
+    return text ? { text, warn: missing.length > 0 } : null;
+  }, [file, layers, source.kind, envErr]);
 
   const create = async () => {
     if (!canCreate) return;
@@ -266,8 +269,7 @@ export function NewPipelineModal({ open, onClose, groups, defaultGroup, onCreate
             {file == null
               ? <Skeleton className="h-[300px] w-full" rounded="rounded-box" />
               : <YamlView text={file} className="max-h-[380px] min-h-[220px] flex-1 rounded-box border border-line md:max-h-none md:min-h-[160px]" />}
-            {hint && <p className="flex items-start gap-1.5 text-[12.5px] leading-relaxed text-fg-3">{/Add /.test(hint) && <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-warn" />}{hint}</p>}
-            {envErr && <p role="alert" className="flex items-start gap-1.5 text-[12.5px] leading-relaxed text-warn"><TriangleAlert className="mt-0.5 size-3.5 shrink-0" />Could not read the variables this group gives: {envErr}</p>}
+            {hint && <p role={envErr ? 'alert' : undefined} className={`flex items-start gap-1.5 text-[12.5px] leading-relaxed ${envErr ? 'text-fail' : 'text-fg-3'}`}>{hint.warn && <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-warn" />}{hint.text}</p>}
           </div>
         </div>
       </div>
