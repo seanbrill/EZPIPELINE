@@ -164,6 +164,7 @@ export default function DevKit() {
             <Badge env>dev</Badge>
             <CommitChip sha="5ad62f7a1c" branch="main" />
             <CommitChip fallback="manual · main" />
+            <CommitChip />
           </div>
           <RunSegments states={['done', 'done', 'done', 'done', 'running', 'waiting', 'waiting', 'approval', 'waiting']} outline={[4, 4]} className="max-w-md" />
         </Section>
