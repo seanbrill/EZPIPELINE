@@ -80,7 +80,7 @@ export function CodeInput({ value, onChange, onComplete, disabled }: { value: st
     <div className="flex items-center gap-2" role="group" aria-label="6-digit code">
       {digits.map((d, i) => (
         <span key={i} className="contents">
-          {i === 3 && <span aria-hidden className="text-fg-3">–</span>}
+          {i === 3 && <span aria-hidden className="h-0.5 w-3 shrink-0 rounded-full bg-fg-3" />}
           <input
             ref={(el) => { refs.current[i] = el; }}
             inputMode="numeric" autoComplete={i === 0 ? 'one-time-code' : 'off'} maxLength={1} disabled={disabled}
