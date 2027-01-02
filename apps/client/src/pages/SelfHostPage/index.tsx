@@ -529,7 +529,7 @@ function Configure({ full, meta, save, onBack, onNext }: { full: Full; meta: Met
             <Segmented label="When it runs" value={c.hours.mode} onChange={(mode) => setHours(mode === 'weekdays' ? { mode, days: [1, 2, 3, 4, 5], from: 7, to: 19 } : { mode })}
               items={[
                 { id: 'always', label: 'Always on' },
-                { id: 'weekdays', label: <>Weekdays 7:00–19:00{hoursSaving && <span className="font-mono text-[11.5px] text-primary-hi">−{money(hoursSaving.saving)}</span>}</> },
+                { id: 'weekdays', label: <>Weekdays 7:00-19:00{hoursSaving && <span className="font-mono text-[11.5px] text-primary-hi">−{money(hoursSaving.saving)}</span>}</> },
                 { id: 'custom', label: 'Your hours…' },
               ]} />
             {custom && (
@@ -797,7 +797,7 @@ function ReviewStep({ id, onEdit, onBack, onDeployed }: { id: string; onEdit: (n
               <dt className="text-fg-3">Address</dt><dd className="truncate font-mono">{address}</dd><button type="button" className="text-[12px] text-fg-2 hover:text-fg" onClick={() => onEdit(3)}>Edit</button>
               <dt className="text-fg-3">Admin</dt><dd className="truncate">{d.config.adminEmail || d.by.username}</dd><button type="button" className="text-[12px] text-fg-2 hover:text-fg" onClick={() => onEdit(3)}>Edit</button>
               <dt className="text-fg-3">Size</dt><dd>{d.config.vcpu} vCPU · {d.config.memoryGb} GB · {d.config.arch === 'arm' ? 'Arm' : 'x86'}</dd><button type="button" className="text-[12px] text-fg-2 hover:text-fg" onClick={() => onEdit(3)}>Edit</button>
-              <dt className="text-fg-3">Runs</dt><dd>{d.config.hours.mode === 'always' ? 'Always on' : d.config.hours.mode === 'weekdays' ? `Weekdays 7:00–19:00 · ${d.config.hours.tz}` : `Your hours · ${d.config.hours.tz}`}</dd><button type="button" className="text-[12px] text-fg-2 hover:text-fg" onClick={() => onEdit(3)}>Edit</button>
+              <dt className="text-fg-3">Runs</dt><dd>{d.config.hours.mode === 'always' ? 'Always on' : d.config.hours.mode === 'weekdays' ? `Weekdays 7:00-19:00 · ${d.config.hours.tz}` : `Your hours · ${d.config.hours.tz}`}</dd><button type="button" className="text-[12px] text-fg-2 hover:text-fg" onClick={() => onEdit(3)}>Edit</button>
               <dt className="text-fg-3">Storage</dt><dd>{d.config.storageGb} GB · encrypted · logs {d.config.logDays} days</dd><button type="button" className="text-[12px] text-fg-2 hover:text-fg" onClick={() => onEdit(3)}>Edit</button>
               <dt className="text-fg-3">Budget</dt><dd>{d.config.budget.on ? `Alert past $${d.config.budget.usd ?? r.estimate.budgetSuggested} a month` : 'No alert'}</dd><button type="button" className="text-[12px] text-fg-2 hover:text-fg" onClick={() => onEdit(3)}>Edit</button>
               <dt className="text-fg-3">Data</dt><dd>{d.data.mode === 'move' ? 'Move this instance' : d.data.mode === 'bundle' ? d.data.bundleFile : 'Start fresh'}</dd><button type="button" className="text-[12px] text-fg-2 hover:text-fg" onClick={() => onEdit(4)}>Edit</button>

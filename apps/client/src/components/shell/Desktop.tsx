@@ -46,7 +46,7 @@ export function DesktopTitleBar() {
   if (!desktopMac) return null;
   return (
     <div className="fixed inset-x-0 top-0 z-[45] flex h-[38px] select-none items-center border-b border-line bg-bg-2 text-[12.5px] [-webkit-app-region:drag]">
-      <span className="pointer-events-none absolute inset-x-0 truncate px-40 text-center font-medium text-fg-2">EZPipeline{inst?.name && inst.name !== 'EZPipeline' ? ` — ${inst.name}` : ''}</span>
+      <span className="pointer-events-none absolute inset-x-0 truncate px-40 text-center font-medium text-fg-2">EZPipeline{inst?.name && inst.name !== 'EZPipeline' ? ` - ${inst.name}` : ''}</span>
       {hasConnections ? (
         <span className="relative ml-auto mr-3"><ConnectionsTag bar fallback={info?.where} /></span>
       ) : info?.where && (
