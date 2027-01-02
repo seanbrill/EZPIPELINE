@@ -26,6 +26,16 @@ type Load =
   | { state: 'failed'; message: string; retry: () => void };
 type Outcome = Exclude<Load, { state: 'loading' }>;
 
+/**
+ * The server says why the list is empty. "Not checked yet" and "no watch" are
+ * not the same as "nothing to ship", so each gets its own sentence.
+ */
+function noCommitText(reason: string | undefined): string {
+  if (reason === 'no-watch') return 'This pipeline has no git watch, so no commits are tracked. Approving runs the steps after this gate.';
+  if (reason === 'not-checked-yet') return 'The git watch has not checked the repository yet, so the commits that go out are not known. Approving runs the steps after this gate.';
+  return 'This run recorded no commit. Approving runs the steps after this gate.';
+}
+
 export function ApprovalModal({ run, open, onClose }: { run: BuildHistoryEntry; open: boolean; onClose: () => void }) {
   const { approve, reject } = useRunActions();
   const [busy, setBusy] = useState(false);
@@ -56,11 +66,16 @@ export function ApprovalModal({ run, open, onClose }: { run: BuildHistoryEntry; 
   const going = run.commits?.length ? run.commits : load.state === 'ready' ? load.pending.commits : [];
   // Approve waits until the commit list is known: the gate must not be released without seeing what it lets through.
   const known = run.commits?.length ? true : load.state === 'ready';
+  // A run that recorded its own commits does not need the server list, so a failed request only matters without them.
+  const needsLoad = !run.commits?.length;
+  const loading = needsLoad && load.state === 'loading';
+  const failed = needsLoad && load.state === 'failed' ? load : null;
   const go = async () => { if (!known) return; setBusy(true); if (await approve(run)) onClose(); setBusy(false); };
   return (
     <Modal open={open} onClose={onClose} size="md" icon={<ShieldCheck />} iconTone="warn" busy={busy}
       title={run.activeStep ?? 'Approval'}
       description={<>{run.pipelineName} #{run.buildNumber} stopped here and waits for someone to let it continue.</>}
+      error={failed ? `Could not load the commits this run lets through: ${failed.message}` : undefined}
       onSubmit={known ? () => void go() : undefined}
       footerStart={<Button variant="danger" icon={<X className="size-4" />} onClick={() => { onClose(); void reject(run); }}>Reject</Button>}
       footer={<>
@@ -80,7 +95,10 @@ export function ApprovalModal({ run, open, onClose }: { run: BuildHistoryEntry; 
           </ul>
         </div>
       )}
-      {going.length === 0 && !commit && <p className="text-[13.5px] text-fg-2">This run recorded no commit. Approving runs the steps after this gate.</p>}
+      {loading && <p className="text-[13.5px] text-fg-2">Loading the commits that go out with this run...</p>}
+      {failed && <div className="mt-4"><Button variant="secondary" onClick={failed.retry}>Try again</Button></div>}
+      {!known && <p className="mt-4 text-[13px] text-fg-3">Approve waits until the commits that go out with this run are known.</p>}
+      {load.state === 'ready' && going.length === 0 && !commit && <p className="text-[13.5px] text-fg-2">{noCommitText(load.pending.reason)}</p>}
     </Modal>
   );
 }
