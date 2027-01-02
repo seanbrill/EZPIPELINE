@@ -101,13 +101,16 @@ export function NewPipelineModal({ open, onClose, groups, defaultGroup, onCreate
   // What the chosen group already gives a pipeline: its variables and those above it.
   useEffect(() => {
     if (!open) return;
+    let live = true;
     setLayers(null);
     setEnvErr(null);
     const qs = group ? `group=${encodeURIComponent(group)}` : 'global=1';
     // A failed read leaves layers null: an empty list would make every variable the steps read look missing.
+    // A slower answer for a previously chosen group must not replace the current group's layers.
     api<{ layers: { label: string; vars: { key: string }[] }[] }>(`/env?${qs}`)
-      .then((r) => setLayers(r.layers.map((l) => ({ label: l.label, keys: l.vars.map((v) => v.key) }))))
-      .catch((e) => setEnvErr((e as Error).message));
+      .then((r) => live && setLayers(r.layers.map((l) => ({ label: l.label, keys: l.vars.map((v) => v.key) }))))
+      .catch((e) => live && setEnvErr((e as Error).message));
+    return () => { live = false; };
   }, [open, group]);
 
   const copyable = useMemo(() => [...pipelines].sort((a, b) => `${a.group ?? ''}/${a.appName}`.localeCompare(`${b.group ?? ''}/${b.appName}`)), [pipelines]);
