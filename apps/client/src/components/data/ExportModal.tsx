@@ -1,5 +1,5 @@
 /**
- * Export (design sheet f47, f51, f52, f55–f57, f79): scope, contents, review,
+ * Export (design sheet f47, f51, f52, f55-f57, f79): scope, contents, review,
  * then the bundle. Every door (Settings › Data, a group's menu, a pipeline's
  * menu, ⌘K) opens this with the scope already set.
  */
