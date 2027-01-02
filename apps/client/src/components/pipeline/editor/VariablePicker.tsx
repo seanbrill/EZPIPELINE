@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Lock, Search } from 'lucide-react';
 import { api } from '../../../lib/api';
 import { cx } from '../../ui/cx';
+import { Button } from '../../ui/Button';
 import { BUILT_INS } from '../EnvPanel';
 
 interface Var { key: string; secret: boolean; value: string | null; description?: string | null }
@@ -22,6 +23,7 @@ export function VariablePicker({ pipelineId, onPick, onClose, className }: { pip
   const [q, setQ] = useState('');
   const [at, setAt] = useState(0);
   const box = useRef<HTMLDivElement>(null);
+  const search = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   // Each read gets its own controller. An answer to a read that was superseded (the pipeline changed,
   // the picker closed, or Try again started a new read) must not overwrite the current state.
@@ -86,15 +88,18 @@ export function VariablePicker({ pipelineId, onPick, onClose, className }: { pip
       }}>
       <label className="flex items-center gap-2 border-b border-line px-3 py-2.5">
         <Search className="size-4 text-fg-3" />
-        <input autoFocus value={q} onChange={(e) => { setQ(e.target.value); setAt(0); }} placeholder="Find a variable"
+        <input ref={search} autoFocus value={q} onChange={(e) => { setQ(e.target.value); setAt(0); }} placeholder="Find a variable"
           className="min-w-0 flex-1 bg-transparent font-mono text-[13px] text-fg outline-none placeholder:font-sans placeholder:text-fg-3" />
       </label>
       <div ref={listRef} className="max-h-[300px] overflow-y-auto py-1">
         {!layers && !err && <p className="px-3 py-3 text-[12.5px] text-fg-3">Reading its variables…</p>}
         {!layers && err && (
-          <div role="alert" className="flex items-center gap-3 px-3 py-3 text-[12.5px] text-danger">
-            <span className="min-w-0 flex-1">Could not read its variables: {err}</span>
-            <button type="button" onClick={load} className="shrink-0 rounded-[6px] px-2 py-1 text-primary-hi hover:bg-surface-2">Try again</button>
+          <div role="alert" className="px-3 py-3">
+            <p className="text-[12.5px] text-fg">Could not read this pipeline's variables.</p>
+            <p className="mt-0.5 break-words text-[12px] text-fg-3">{err}</p>
+            {/* The button unmounts when the retry starts, so focus goes back to the search box
+                or Esc would reach no handler. */}
+            <Button size="sm" className="mt-2" onClick={() => { load(); search.current?.focus(); }}>Try again</Button>
           </div>
         )}
         {layers && flat.length === 0 && <p className="px-3 py-3 text-[12.5px] text-fg-3">No variable called that. Add it on the Environment tab.</p>}
