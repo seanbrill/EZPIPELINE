@@ -16,16 +16,37 @@ import { useRunActions } from './useRunActions';
 
 interface Pending { commits: Commit[]; branch: string | null; reason?: string }
 
+/**
+ * A failed load is not an empty list: the modal says so, and `retry` re-runs
+ * the fetch. Without the state, a refused request looked like "no commits".
+ */
+type Load =
+  | { state: 'loading' }
+  | { state: 'ready'; pending: Pending }
+  | { state: 'failed'; message: string; retry: () => void };
+
 export function ApprovalModal({ run, open, onClose }: { run: BuildHistoryEntry; open: boolean; onClose: () => void }) {
   const { approve, reject } = useRunActions();
   const [busy, setBusy] = useState(false);
-  const [pending, setPending] = useState<Pending | null>(null);
+  const [load, setLoad] = useState<Load>({ state: 'loading' });
+  const [attempt, setAttempt] = useState(0);
   const commit = useRunCommit(run);
   useEffect(() => {
     if (!open) return;
-    api<Pending>(`/pipelines/${encodeURIComponent(run.pipelineId)}/pending-commits`).then(setPending).catch(() => setPending(null));
-  }, [open, run.pipelineId]);
-  const going = run.commits?.length ? run.commits : pending?.commits ?? [];
+    // The abort stops an answer for an earlier pipeline or opening from
+    // landing after the current one has started.
+    const ctrl = new AbortController();
+    setLoad({ state: 'loading' });
+    const retry = () => setAttempt((n) => n + 1);
+    api<Pending>(`/pipelines/${encodeURIComponent(run.pipelineId)}/pending-commits`, { signal: ctrl.signal })
+      .then((pending) => { if (!ctrl.signal.aborted) setLoad({ state: 'ready', pending }); })
+      .catch((err: unknown) => {
+        if (ctrl.signal.aborted) return;
+        setLoad({ state: 'failed', message: err instanceof Error ? err.message : 'The commits could not be loaded.', retry });
+      });
+    return () => ctrl.abort();
+  }, [open, run.pipelineId, attempt]);
+  const going = run.commits?.length ? run.commits : load.state === 'ready' ? load.pending.commits : [];
   const go = async () => { setBusy(true); if (await approve(run)) onClose(); setBusy(false); };
   return (
     <Modal open={open} onClose={onClose} size="md" icon={<ShieldCheck />} iconTone="warn" busy={busy}
