@@ -25,8 +25,6 @@ export const CONTAINER_PORT = 5000;
 
 const hcl = (s: string) => JSON.stringify(s).replace(/\$\{/g, () => "$${").replace(/%\{/g, () => "%%{");
 
-// ── Permissions ───────────────────────────────────────────────────────────
-
 /**
  * What the deploy calls, grouped the way the Connect step shows it. A group is
  * allowed only when every action in it is: the Terraform needs them all.
@@ -86,8 +84,6 @@ export function policyStatement(denied: string[]) {
   return JSON.stringify({ Effect: "Allow", Action: [...new Set(denied)].sort(), Resource: "*" }, null, 2);
 }
 
-// ── What gets made ────────────────────────────────────────────────────────
-
 /** The budget the deploy sets: the amount chosen, or the one suggested from the estimate. */
 export const budgetUsd = (d: Draft) => d.config.budget.usd ?? awsEstimate(d.config).budgetSuggested;
 const fargateCpu = (vcpu: number) => FARGATE.find((f) => f.vcpu === vcpu)?.cpu ?? 1024;
@@ -113,8 +109,6 @@ export function resourceList(d: Draft) {
     { label: "Security groups", value: https ? "443 in only" : "80 in only" },
   ];
 }
-
-// ── Terraform ─────────────────────────────────────────────────────────────
 
 export interface TfInput { draft: Draft; account: string; version: string; statePath: string }
 
@@ -502,8 +496,6 @@ output "certificate_records" {
 }
 `;
 }
-
-// ── The pipelines ─────────────────────────────────────────────────────────
 
 /** Everything the steps read, set as the deploy pipeline's variables. Bare $NAME in the scripts, never braces. */
 export function pipelineVars(d: Draft, o: { dir: string; local: string; version: string; account: string }) {

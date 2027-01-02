@@ -55,8 +55,6 @@ export class ProvenanceService {
         return ProvenanceService.instance;
     }
 
-    // ── Commits ─────────────────────────────────────────────────────────────
-
     /**
      * The git repository this run worked in, if there is one.
      *
@@ -181,8 +179,6 @@ export class ProvenanceService {
             })
             .filter((c) => c.sha);
     }
-
-    // ── Artifacts ───────────────────────────────────────────────────────────
 
     /**
      * Image references a builder announced, recognised from its own output.
@@ -329,8 +325,6 @@ export class ProvenanceService {
         if (reference.includes("*")) return false;
         return /^[A-Za-z0-9][A-Za-z0-9._\-/:]*$/.test(reference);
     }
-
-    // ── Writing it down ─────────────────────────────────────────────────────
 
     public saveCommits(buildId: string, headSha: string | null, commits: CommitInfo[]): void {
         try {

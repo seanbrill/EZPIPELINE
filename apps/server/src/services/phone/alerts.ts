@@ -55,8 +55,6 @@ export async function sendAlert(phones: Array<Phone & { subscription: PushSubscr
   return reached;
 }
 
-/* ── Runs ───────────────────────────────────────────────────────────────── */
-
 interface BuildRow { id: string; target: string; status: string; build_number: number; triggered_by: string | null; step_timings: string | null; error: string | null }
 interface Deps {
   /** The pipeline's name and steps, by id. */
@@ -134,8 +132,6 @@ export function startRunAlerts(deps: Deps): () => void {
     void alertRun(e, deps).catch((err) => Logger.getInstance().warn(`Phone alerts for run ${e.id}: ${err instanceof Error ? err.message : String(err)}`));
   });
 }
-
-/* ── Updates ────────────────────────────────────────────────────────────── */
 
 /** EZPipeline has an update (the desktop app said so), or is back on a new one: admins' phones that asked. */
 export async function alertUpdate(what: { kind: "available"; version: string; current: string } | { kind: "updated"; version: string; from: string | null }, isAdmin: (userId: number) => boolean): Promise<number> {

@@ -106,10 +106,6 @@ export async function hostFacts(dataDir: string) {
   return { platform: `${os.platform()}/${os.arch()}`, docker: await dockerVersion(), dataDir };
 }
 
-/* ------------------------------------------------------------------ */
-/* Templates                                                           */
-/* ------------------------------------------------------------------ */
-
 export interface TemplateInput { id: string; name: string; environment?: string }
 export interface Template {
   id: string;
@@ -248,10 +244,6 @@ export function safeName(name: unknown, what = "name"): string {
   }
   return n;
 }
-
-/* ------------------------------------------------------------------ */
-/* Getting started                                                     */
-/* ------------------------------------------------------------------ */
 
 export interface ChecklistItem { id: string; done: boolean; detail?: string }
 

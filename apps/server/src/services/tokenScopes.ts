@@ -89,8 +89,7 @@ export function presetOf(g: Grant, admin: boolean): PresetId | null {
   return PRESETS.find((p) => same(p.grant))?.id ?? null;
 }
 
-/* ── The endpoints ──────────────────────────────────────────────────────────
- * `area` is the area an endpoint belongs to and `need` what it takes (1 see,
+/* `area` is the area an endpoint belongs to and `need` what it takes (1 see,
  * 2 change). Three special areas: "always" (any token: who am I, the MCP
  * endpoint), "never" (no token, whatever it is granted) and "open" (needs no
  * sign-in at all, so a token is not looked at). Paths are under /api; :x is

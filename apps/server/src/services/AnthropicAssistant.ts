@@ -67,8 +67,6 @@ import { PermissionsService, type PermissionType } from "./PermissionsService.js
 import { BuildService } from "./BuildService.js";
 import { needsPerson } from "./safety.js";
 
-// ── Configuration ───────────────────────────────────────────────────────────
-
 /**
  * Read lazily rather than at module load. config/index.js runs dotenv.config()
  * in its own module body, and while the import graph happens to order that
@@ -173,8 +171,6 @@ function fail(message: string): ToolOutcome {
     return { text: `Error: ${message}`, isError: true };
 }
 
-// ── Path containment ────────────────────────────────────────────────────────
-
 /**
  * Resolves a caller-supplied relative path inside a directory, or throws.
  *
@@ -186,8 +182,6 @@ function fail(message: string): ToolOutcome {
  * paths are refused outright rather than silently re-rooted, and ".." is
  * refused before resolution so the rejection message can say what was wrong.
  */
-
-// ── The tools ───────────────────────────────────────────────────────────────
 
 interface AssistantTool {
     definition: Anthropic.Tool;
@@ -665,8 +659,6 @@ function buildTools(): AssistantTool[] {
     ];
 }
 
-// ── System prompt ───────────────────────────────────────────────────────────
-
 /**
  * What used to be written to ai_sandbox/INSTRUCTIONS.md and then fetched by
  * telling the CLI "Read INSTRUCTIONS.md. Do not recite them." - a round trip
@@ -697,8 +689,6 @@ The chat renders Markdown. To send the person to a page, link to its path and it
 
 ## Working style
 Answer the question that was asked, briefly. This is a technical audience looking at a small chat panel: no preamble, no summary of what you are about to do, no offering three follow-up tasks nobody requested. When you change a file, say which file and what changed.`;
-
-// ── Streaming into a chat log ───────────────────────────────────────────────
 
 /**
  * Batches token deltas into bubble-sized chunks.
@@ -768,8 +758,6 @@ class OutputBatcher {
     }
 }
 
-// ── The service ─────────────────────────────────────────────────────────────
-
 export class AnthropicAssistant {
     private static singleton: AnthropicAssistant;
 
@@ -788,8 +776,6 @@ export class AnthropicAssistant {
         }
         return AnthropicAssistant.singleton;
     }
-
-    // ── Status ──────────────────────────────────────────────────────────────
 
     public isConfigured(): boolean {
         return apiKey() !== undefined;
@@ -815,8 +801,6 @@ export class AnthropicAssistant {
             message: configured ? null : this.missingKeyMessage(),
         };
     }
-
-    // ── Session lifecycle ───────────────────────────────────────────────────
 
     public hasSession(socketId: string): boolean {
         this.sweep();
@@ -949,8 +933,6 @@ export class AnthropicAssistant {
         if (typeof message.content === "string") return true;
         return !message.content.some((block) => block.type === "tool_result");
     }
-
-    // ── The turn ────────────────────────────────────────────────────────────
 
     /**
      * Runs one user message to completion, streaming as it goes.

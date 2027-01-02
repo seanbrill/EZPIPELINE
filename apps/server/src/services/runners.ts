@@ -67,8 +67,6 @@ const fail = (status: number, message: string) => Object.assign(new Error(messag
 const hash = (s: string) => crypto.createHash("sha256").update(s).digest("hex");
 const short = (v: unknown, n: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, n) : null);
 
-// ── The store ──────────────────────────────────────────────────────────────
-
 export function getRunner(id: string): RunnerRow | null {
   return (db().prepare("SELECT * FROM runners WHERE id = ?").get(id) as RunnerRow | undefined) ?? null;
 }
@@ -153,8 +151,6 @@ export function viewOf(r: RunnerRow): RunnerView {
     pipelines,
   };
 }
-
-// ── The hub: work handed out, output and answers coming back ───────────────
 
 export type OpType = "prepare" | "exec" | "abort" | "commits";
 export interface Op { id: string; type: OpType; [k: string]: unknown }
@@ -333,8 +329,6 @@ export function startRunners(): void {
 export function resetHub(): void {
   queues.clear(); waiting.clear(); pending.clear(); contact.clear(); seenWritten.clear(); envNames.clear();
 }
-
-// ── For the engine ─────────────────────────────────────────────────────────
 
 /** "12 s", "4 min". */
 export const formatWait = (ms: number) => (ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000)} min`);

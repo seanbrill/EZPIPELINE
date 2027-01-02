@@ -13,8 +13,6 @@
  */
 import crypto from "crypto";
 
-// ── CBOR (RFC 8949), the part WebAuthn uses ─────────────────────────────────
-
 export type Cbor = number | bigint | string | boolean | null | undefined | Buffer | Cbor[] | Map<Cbor, Cbor>;
 
 /** Decode one CBOR item from the start of buf; `end` is where it stopped. */
@@ -58,8 +56,6 @@ export function decodeCbor(buf: Buffer, start = 0): { value: Cbor; end: number }
   return { value, end: at };
 }
 
-// ── COSE keys (RFC 9053) → JWK ───────────────────────────────────────────────
-
 export type Alg = -7 | -8 | -257;
 export const ALGS: Alg[] = [-7, -8, -257];
 
@@ -71,8 +67,6 @@ export function coseToJwk(cose: Map<Cbor, Cbor>): { jwk: crypto.JsonWebKey; alg:
   if (kty === 3 && alg === -257) return { jwk: { kty: "RSA", n: b(-1), e: b(-2) }, alg: -257 };
   throw new Error("This passkey uses a kind of key this server does not check (ES256, EdDSA and RS256 are).");
 }
-
-// ── Authenticator data ───────────────────────────────────────────────────────
 
 export interface AuthData {
   rpIdHash: Buffer;
@@ -104,8 +98,6 @@ export function parseAuthData(d: Buffer): AuthData {
   }
   return out;
 }
-
-// ── Checks ───────────────────────────────────────────────────────────────────
 
 export class WebAuthnError extends Error {}
 

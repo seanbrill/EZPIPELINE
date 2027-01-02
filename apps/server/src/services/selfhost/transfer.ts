@@ -48,8 +48,6 @@ export function open(token: string, env: Buffer): Buffer | null {
   }
 }
 
-// ── What goes across ──────────────────────────────────────────────────────
-
 const USER_COLS = ["username", "password", "email", "mfa_enabled", "is_admin", "is_primary_admin", "display_name", "can_manage_users"] as const;
 type UserRow = Record<(typeof USER_COLS)[number], unknown>;
 interface Payload {
@@ -130,8 +128,6 @@ export function resumeHere(p: { schedules: number[]; watches: number[] }) {
   for (const id of p.schedules) { try { SchedulerService.getInstance().toggleSchedule(id, true); } catch { /* removed since */ } }
   if (p.watches.length) db().prepare(`UPDATE git_watches SET enabled = 1 WHERE id IN (${p.watches.map(() => "?").join(",")})`).run(...p.watches);
 }
-
-// ── The receiving end ─────────────────────────────────────────────────────
 
 export class ReceiveError extends Error {
   constructor(public status: number, public code: string, message: string) { super(message); }

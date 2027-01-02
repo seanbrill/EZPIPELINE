@@ -65,8 +65,6 @@ export function vapidKeys(): VapidKeys {
   return k;
 }
 
-/* ── Phones ─────────────────────────────────────────────────────────────── */
-
 export interface Alerts { waiting: boolean; failed: boolean; started: boolean; succeeded: boolean; update: boolean }
 export const DEFAULT_ALERTS: Alerts = { waiting: true, failed: true, started: false, succeeded: false, update: true };
 export type Platform = "ios" | "android" | "other";
@@ -165,8 +163,6 @@ export function phonePaired(id: string, userId: number): boolean {
   return ok;
 }
 export const forgetPhoneCache = (id: string) => { alive.delete(id); };
-
-/* ── Codes ──────────────────────────────────────────────────────────────── */
 
 /** A QR's code: random, once, for 10 minutes. Kept in memory: a restart only means scanning again. */
 const codes = new Map<string, { userId: number; expires: number }>();

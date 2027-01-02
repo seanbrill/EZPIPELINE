@@ -17,9 +17,8 @@ import { v4 as uuidv4 } from 'uuid';
  * else defers to what the caller actually said, and only then falls back to
  * inferring success from a completed percentage.
  *
- * ── WHY isAborted IS CHECKED BEFORE error ────────────────────────────────
- *
- * Because an aborted build ALWAYS carries an error too. Abort kills the step's
+ * It is checked first because an aborted build ALWAYS carries an error too.
+ * Abort kills the step's
  * process group, the step rejects with "Command was stopped (SIGTERM)", and
  * build_error reports it. So the two outcomes are not alternatives to choose
  * between - on every real abort BOTH are set, and the error is a consequence
@@ -202,8 +201,6 @@ export class BuildService {
     /**
      * Append a line to a build's log. NEVER THROWS.
      *
-     * ── THE CRASH THIS EXISTS FOR ──────────────────────────────────────────
-     *
      * Sean cleared the build history for a group while a deploy was still
      * running. The DELETE removed the `builds` row; the runner carried on and
      * called this a moment later; `build_logs.build_id` is a foreign key to a
@@ -212,8 +209,6 @@ export class BuildService {
      * catching it. An unhandled throw on that path takes the whole process
      * down, and it did: the container stayed up because the server runs under
      * a watcher, so it looked alive while answering nothing.
-     *
-     * ── WHY SWALLOWING IS RIGHT HERE, SPECIFICALLY ────────────────────────
      *
      * A log line is the one thing in this service that must never be more
      * important than the thing it is describing. Every other method writes
@@ -244,8 +239,6 @@ export class BuildService {
     /**
      * The newest builds PER PIPELINE, rather than the newest builds overall.
      *
-     * ── WHY THIS EXISTS ────────────────────────────────────────────────────
-     *
      * getRecentBuilds takes the newest N across the whole table, and the
      * dashboard then filters that down to the pipeline you are looking at. So
      * pipelines COMPETE for the same N slots: with the limit at 100, a project
@@ -256,8 +249,6 @@ export class BuildService {
      * Partitioning by target fixes the competition. Each pipeline gets its own
      * window, so adding a new pipeline can never shorten an existing one's
      * history.
-     *
-     * ── WHY IT IS STILL BOUNDED ────────────────────────────────────────────
      *
      * The cap is per pipeline and high enough to be invisible in practice -
      * the busiest pipeline here reached 200 builds over several months. It is
@@ -444,8 +435,6 @@ export class BuildService {
 
     /**
      * Clear a group's HISTORY, which does not include what is still happening.
-     *
-     * ── THE CRASH THIS EXISTS FOR ──────────────────────────────────────────
      *
      * This deleted every build for the group, running ones included. Sean
      * cleared the Notch.fm history while a deploy-prod was mid-run: the row

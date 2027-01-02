@@ -23,8 +23,6 @@ import type { Alg } from "./webauthn.js";
 
 const db = () => DatabaseService.getInstance().getDb();
 
-// ── Secrets at rest ──────────────────────────────────────────────────────────
-
 const key = () => Buffer.from(hkdfSync("sha256", JWT_SECRET, "ezpipeline-sign-in", "totp-v1", 32));
 
 function seal(plain: string): string {
@@ -46,8 +44,6 @@ function open(stored: string): string | null {
 
 const hash = (s: string) => crypto.createHash("sha256").update(s).digest("hex");
 
-// ── Tries: a few wrong codes, then a wait ────────────────────────────────────
-
 const tries = new Map<string, { n: number; until: number }>();
 /** Seconds to wait before another try, or 0. */
 export function waitFor(who: string): number {
@@ -61,8 +57,6 @@ function missed(who: string) {
   tries.set(who, { n: fresh ? 1 : t!.n + 1, until: Date.now() + 5 * 60_000 });
 }
 const hit = (who: string) => tries.delete(who);
-
-// ── Authenticator app ────────────────────────────────────────────────────────
 
 const pending = new Map<number, { secret: string; until: number }>();
 
@@ -143,8 +137,6 @@ export function checkTotp(userId: number, code: unknown): "totp" | "recovery" | 
   return "totp";
 }
 
-// ── Emailed codes, for a gate or a run ───────────────────────────────────────
-
 const mailed = new Map<number, { h: string; until: number; n: number }>();
 
 export function newMailedCode(userId: number): string {
@@ -161,8 +153,6 @@ export function checkMailedCode(userId: number, code: unknown): boolean {
   if (ok) mailed.delete(userId);
   return ok;
 }
-
-// ── Passkeys ─────────────────────────────────────────────────────────────────
 
 export interface PasskeyRow { id: string; user_id: number; name: string; rp_id: string; public_key: string; alg: number; sign_count: number; backed_up: number; created_at: string; last_used_at: string | null }
 
@@ -191,8 +181,6 @@ export function renamePasskey(userId: number, id: string, name: string): boolean
 /** A person's WebAuthn user handle: the same for all their passkeys, and saying nothing about them. */
 export const userHandle = (userId: number) => crypto.createHmac("sha256", JWT_SECRET).update(`webauthn-user:${userId}`).digest().subarray(0, 16).toString("base64url");
 
-// ── Touch ID in the desktop app ──────────────────────────────────────────────
-
 const touchKey = (userId: number) => `touchid.${userId}`;
 export const touchIdOn = (userId: number) => SettingsService.getInstance().get(touchKey(userId)) === "1";
 export const setTouchId = (userId: number, on: boolean) => SettingsService.getInstance().set(touchKey(userId), on ? "1" : "0");
@@ -201,8 +189,6 @@ export function touchIdPeople(): { id: number; username: string; displayName: st
   const rows = db().prepare("SELECT id, username, display_name FROM users ORDER BY id").all() as { id: number; username: string; display_name: string | null }[];
   return rows.filter((r) => touchIdOn(r.id)).map((r) => ({ id: r.id, username: r.username, displayName: r.display_name }));
 }
-
-// ── Challenges ───────────────────────────────────────────────────────────────
 
 export type Purpose = "register" | "sign-in" | "verify";
 interface Challenge { challenge: string; purpose: Purpose; userId: number | null; origin: string | null; rpId: string | null; until: number; vouched: boolean }
@@ -241,8 +227,6 @@ export function vouch(id: unknown): boolean {
   c.vouched = true;
   return true;
 }
-
-// ── Proofs: a check, carried to the request it is for ────────────────────────
 
 export type Method = "mfa" | "passkey" | "phrase";
 const usedProofs = new Map<string, number>();

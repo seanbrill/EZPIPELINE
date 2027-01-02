@@ -14,8 +14,6 @@
 import crypto from "crypto";
 import net from "net";
 
-/* ── DER ────────────────────────────────────────────────────────────────── */
-
 function len(n: number): Buffer {
   if (n < 0x80) return Buffer.from([n]);
   if (n < 0x100) return Buffer.from([0x81, n]);
@@ -58,8 +56,6 @@ function time(d: Date): Buffer {
   const y = d.getUTCFullYear();
   return y < 2050 ? tlv(0x17, Buffer.from(p(y % 100) + rest)) : tlv(0x18, Buffer.from(p(y, 4) + rest));
 }
-
-/* ── X.509 ──────────────────────────────────────────────────────────────── */
 
 const ECDSA_SHA256 = seq(oid("1.2.840.10045.4.3.2"));
 const name = (cn: string, org = "EZPipeline") => seq(set(seq(oid("2.5.4.10"), utf8(org))), set(seq(oid("2.5.4.3"), utf8(cn))));

@@ -40,8 +40,6 @@ export const IMPORTS_DIR = () => path.join(DATA_DIR, "imports");
 const KEEP_MS = 7 * 864e5;
 const err = (status: number, message: string) => Object.assign(new Error(message), { status });
 
-// ── Sealing ───────────────────────────────────────────────────────────────
-
 interface Seal { kdf: "scrypt"; salt: string; N: number; r: number; p: number; check: string }
 const CHECK = "ezp/1 sealed";
 
@@ -72,8 +70,6 @@ export function openSeal(s: Seal, pass: string): Buffer | null {
   const key = keyFrom(pass, s);
   try { return unseal(key, s.check) === CHECK ? key : null; } catch { return null; }
 }
-
-// ── What is in scope ──────────────────────────────────────────────────────
 
 export type Scope = { type: "instance" } | { type: "group"; path: string } | { type: "pipeline"; id: string };
 interface Target { id: string; appName?: string; group?: string; filePath?: string; environment?: string }
@@ -151,8 +147,6 @@ export function preview(scope: Scope) {
   }
   return { label: s.label, root: s.root, counts: { pipelines: s.pipelines.length, groups: s.groups.length, variables, resources, resourceBytes, credentials, schedules, watches, runs } };
 }
-
-// ── Export ────────────────────────────────────────────────────────────────
 
 export interface ExportRecord { file: string; scope: string; scopeType: Scope["type"]; bytes: number; sealed: boolean; by: string; at: string; sha256: string; files: number }
 
@@ -273,8 +267,6 @@ export function buildExport(scope: Scope, opts: { include?: Partial<Include>; pa
   return rec;
 }
 
-// ── Import: read and check ────────────────────────────────────────────────
-
 interface Manifest {
   format: string; app: string; createdAt: string; from: { instance: string; by: string };
   scope: { type: Scope["type"]; root: string; label: string };
@@ -394,8 +386,6 @@ function summary(meta: Pending, p: Parsed) {
   };
 }
 
-// ── Import: where it goes, and what meets what ────────────────────────────
-
 export type Dest = { mode: "new"; name: string } | { mode: "merge"; group: string };
 export type Decision = "skip" | "replace" | "both";
 export interface Item { key: string; kind: "pipeline" | "variables" | "resource" | "credential"; label: string; detail?: string; bundle?: string; here?: string; identical?: boolean; choices: Decision[] }
@@ -485,8 +475,6 @@ export function unlock(id: string, passphrase: string): boolean {
   if (!s.sealed) return true;
   return !!openSeal(s as Seal, passphrase);
 }
-
-// ── Import: write it ──────────────────────────────────────────────────────
 
 export interface Report { added: number; replaced: number; both: number; skipped: number; secrets: "unlocked" | "none" | "left-sealed"; sealedSkipped: number; pausedSchedules: number; pausedWatches: number; runs: number; credentialsWithoutKey: string[]; renamed: { from: string; to: string }[]; group: string; pipelines: { id: string; appName: string }[] }
 

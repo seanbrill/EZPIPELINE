@@ -42,7 +42,6 @@ const run = promisify(execFile);
 /** Long enough for a slow forge, short enough that a hung one is not forever. */
 const GIT_TIMEOUT_MS = 20_000;
 
-// ── At rest ─────────────────────────────────────────────────────────────────
 //
 // The same shape as services/mail/secrets.ts, and deliberately NOT the same
 // key: the `info` string is what keeps two derived keys from colliding, and a
@@ -94,8 +93,6 @@ export function decryptCredential(stored: string): string | null {
     return null;
   }
 }
-
-// ── Rows ────────────────────────────────────────────────────────────────────
 
 export type CredentialKind = "ssh_key" | "token";
 
@@ -253,7 +250,6 @@ export function deleteCredential(id: number): boolean {
   return gone;
 }
 
-// ── Making one ──────────────────────────────────────────────────────────────
 //
 // THE REQUEST THIS ANSWERS. Giving EZPIPELINE a second repository to deploy
 // meant `docker exec ... ssh-keygen` into the data volume, a second command to
@@ -318,7 +314,6 @@ export async function generateSshCredential(input: {
   });
 }
 
-// ── Reading with one ────────────────────────────────────────────────────────
 //
 // Until this section existed, a stored credential was used by exactly one
 // thing: the merge action. The two things that READ a repository on every
@@ -512,8 +507,6 @@ export function setUseForReads(id: number, on: boolean): GitCredentialView | nul
   return toView(getCredential(id)!);
 }
 
-// ── Using one ───────────────────────────────────────────────────────────────
-
 /**
  * Run a git command as this credential.
  *
@@ -605,8 +598,6 @@ export async function gitWith(
 function keyBytes(secret: string): string {
   return secret.endsWith("\n") ? secret : `${secret}\n`;
 }
-
-// ── Testing one ─────────────────────────────────────────────────────────────
 
 export interface CredentialTest {
   identity: string | null;

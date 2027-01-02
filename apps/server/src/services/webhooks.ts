@@ -74,8 +74,6 @@ export const GIVE_UP_MS = 3_600_000;
 const db = () => DatabaseService.getInstance().getDb();
 const bad = (m: string) => Object.assign(new Error(m), { status: 400 });
 
-/* ── The secret ──────────────────────────────────────────────────────────── */
-
 export const SECRET_PREFIX = "whsec_";
 export const newSecret = () => SECRET_PREFIX + crypto.randomBytes(32).toString("base64url");
 
@@ -113,8 +111,6 @@ export function verify(body: string, secret: string, header: string | null | und
   const got = Buffer.from(String(header ?? ""));
   return got.length === want.length && crypto.timingSafeEqual(got, want);
 }
-
-/* ── Where it may point ─────────────────────────────────────────────────── */
 
 /** Why an IP address is refused, or null. Link-local is where clouds keep their metadata service. */
 export function refusedAddress(ip: string): string | null {
@@ -159,15 +155,11 @@ function guardedLookup(hostname: string, options: dns.LookupOptions, cb: (...a: 
   });
 }
 
-/* ── Retries ────────────────────────────────────────────────────────────── */
-
 /** When to try again after `tries` tries, or null once the hour is up. Times in ms. */
 export function nextTry(createdAt: number, tries: number, now: number): number | null {
   const at = now + (RETRY_S[tries - 1] ?? 900) * 1000;
   return at - createdAt > GIVE_UP_MS ? null : at;
 }
-
-/* ── What is sent ───────────────────────────────────────────────────────── */
 
 /** The event a run's status change is, if any. A run going on after its gate is not "started". */
 export function eventOf(e: RunEvent): WebhookEvent | null {
@@ -213,8 +205,6 @@ export function runPayload(event: WebhookEvent, b: BuildRow, p: PipelineInfo, ba
 function baseUrl(): string | null {
   try { return readSetup().instance.url || null; } catch { return null; }
 }
-
-/* ── The webhooks ───────────────────────────────────────────────────────── */
 
 interface HookRow { id: number; user_id: number; token_id: number | null; url: string; events: string; pipelines: string | null; secret: string; enabled: number; created_at: string }
 interface DeliveryRow { id: string; webhook_id: number; event: string; run_id: string | null; body: string; created_at: string; state: "pending" | "delivered" | "failed"; attempts: number; next_at: string | null; last_at: string | null; last_status: number | null; last_error: string | null; last_ms: number | null }
@@ -314,8 +304,6 @@ export function listDeliveries(w: Who, id: number): DeliveryView[] | null {
   if (!own(w, id)) return null;
   return (db().prepare("SELECT * FROM webhook_deliveries WHERE webhook_id = ? ORDER BY created_at DESC LIMIT ?").all(id, KEEP) as DeliveryRow[]).map(deliveryView);
 }
-
-/* ── Delivering ─────────────────────────────────────────────────────────── */
 
 export interface Deps {
   pipeline: (id: string) => PipelineInfo | null;

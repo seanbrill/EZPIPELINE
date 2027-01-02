@@ -82,8 +82,6 @@ export interface StorageReport {
 const BUSY = "('running','paused','pending','queued')";
 const BACKUP_RE = /^(app\.db\.(before|bak|backup)[\w.-]*|config-backup-[\w.-]+|[\w.-]+\.bak)$/;
 
-/* ── Measuring ─────────────────────────────────────────────────────────── */
-
 async function walk(dir: string, budget = { files: 2_000_000 }): Promise<number> {
   let total = 0;
   let entries: fs.Dirent[];
@@ -287,8 +285,6 @@ function orphanRunDirs(ctx: StorageContext, dirs = pipelineDirs(ctx)): string[] 
   }
   return out;
 }
-
-/* ── Freeing space ─────────────────────────────────────────────────────── */
 
 export interface CleanResult { freed: number; removed: number; skipped: string[]; note?: string }
 
