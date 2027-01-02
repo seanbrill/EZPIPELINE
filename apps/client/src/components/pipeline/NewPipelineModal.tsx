@@ -80,6 +80,7 @@ export function NewPipelineModal({ open, onClose, groups, defaultGroup, onCreate
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [layers, setLayers] = useState<{ label: string; keys: string[] }[] | null>(null);
+  const [envErr, setEnvErr] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
   // Opened again: start over, in the group it was opened from.
@@ -101,10 +102,12 @@ export function NewPipelineModal({ open, onClose, groups, defaultGroup, onCreate
   useEffect(() => {
     if (!open) return;
     setLayers(null);
+    setEnvErr(null);
     const qs = group ? `group=${encodeURIComponent(group)}` : 'global=1';
+    // A failed read leaves layers null: an empty list would make every variable the steps read look missing.
     api<{ layers: { label: string; vars: { key: string }[] }[] }>(`/env?${qs}`)
       .then((r) => setLayers(r.layers.map((l) => ({ label: l.label, keys: l.vars.map((v) => v.key) }))))
-      .catch(() => setLayers([]));
+      .catch((e) => setEnvErr((e as Error).message));
   }, [open, group]);
 
   const copyable = useMemo(() => [...pipelines].sort((a, b) => `${a.group ?? ''}/${a.appName}`.localeCompare(`${b.group ?? ''}/${b.appName}`)), [pipelines]);
@@ -261,6 +264,7 @@ export function NewPipelineModal({ open, onClose, groups, defaultGroup, onCreate
               ? <Skeleton className="h-[300px] w-full" rounded="rounded-box" />
               : <YamlView text={file} className="max-h-[380px] min-h-[220px] flex-1 rounded-box border border-line md:max-h-none md:min-h-[160px]" />}
             {hint && <p className="flex items-start gap-1.5 text-[12.5px] leading-relaxed text-fg-3">{/Add /.test(hint) && <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-warn" />}{hint}</p>}
+            {envErr && <p role="alert" className="flex items-start gap-1.5 text-[12.5px] leading-relaxed text-warn"><TriangleAlert className="mt-0.5 size-3.5 shrink-0" />Could not read the variables this group gives: {envErr}</p>}
           </div>
         </div>
       </div>
