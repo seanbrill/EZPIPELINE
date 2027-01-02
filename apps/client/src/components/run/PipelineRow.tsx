@@ -51,44 +51,54 @@ export function PipelineRow({ pipeline: p, run: r, className }: { pipeline: Pipe
     ...(menu.items.length ? [{ separator: true } as const, ...menu.items] : []),
   ];
 
+  // Below sm (640px) a row keeps its name, environment, last-run state icon and buttons: the
+  // state text, step progress, number and time would push the name and buttons off a phone.
+  // The waiting row takes two lines there, so its Approve and Reject get a full-width line.
+  const twoLine = line.state === 'approval';
   return (
     <div className={cx('group/row relative flex min-h-[46px] items-center gap-3 rounded-box border bg-surface py-1.5 pl-2.5 pr-2 transition-colors',
-      line.state === 'approval' ? 'border-warn-line shadow-[inset_3px_0_0_var(--warn)]' : 'border-line hover:border-line-2 hover:bg-surface-2', className)}>
+      twoLine ? 'border-warn-line shadow-[inset_3px_0_0_var(--warn)] max-sm:flex-wrap max-sm:gap-y-2' : 'border-line hover:border-line-2 hover:bg-surface-2', className)}>
       <Link to={href} aria-label={`Open ${p.appName}`} className="absolute inset-0 rounded-[inherit] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" />
-      <span className="grid size-7 shrink-0 place-items-center rounded-[7px] border border-line-2 bg-bg-2 text-fg-3"><Workflow className="size-3.5" /></span>
-      <span className="flex min-w-0 flex-1 items-center gap-2">
+      <span className="grid size-7 shrink-0 place-items-center rounded-[7px] border border-line-2 bg-bg-2 text-fg-3 max-sm:hidden"><Workflow className="size-3.5" /></span>
+      <span className={cx('flex min-w-0 flex-1 items-center gap-2', twoLine && 'max-sm:order-2')}>
         <span className="min-w-0 truncate text-[14px] font-semibold">{p.appName}</span>
         {isStar && <Star className="size-3 shrink-0 text-warn" fill="currentColor" aria-label="Starred" />}
         {p.environment && <EnvTag env={p.environment} group={p.group} />}
-        <PlaceTag runner={p.runsOn} compact />
+        <PlaceTag className="max-sm:hidden" runner={p.runsOn} compact />
         {p.requireConfirmation && (
           <span className="inline-flex shrink-0 items-center gap-1 text-[12px] text-fg-3 max-md:hidden" title="Asks to be confirmed before it runs">
             <ShieldCheck className="size-3.5" aria-hidden="true" />asks first
           </span>
         )}
       </span>
-      {/* The last run: state, where, number, when. */}
-      <span className="flex min-w-0 shrink items-center gap-2 whitespace-nowrap text-[12.5px] max-sm:hidden" title={line.title ?? line.text}>
+      <span className={cx('flex min-w-0 shrink items-center gap-2 whitespace-nowrap text-[12.5px]', twoLine && 'max-sm:order-1')} title={line.title ?? line.text}>
         <StepIcon state={stateIcon(line.state)} size={16} />
-        <span className={cx('min-w-0 max-w-[16rem] truncate', line.tone)}>{line.text}</span>
-        {line.progress && <span className="font-mono text-[11.5px] text-fg-3">{line.progress}</span>}
-        {r && <span className="font-mono text-[12px] text-fg-3">#{r.buildNumber}</span>}
-        {r && <span className="w-[62px] text-[12px] text-fg-3">{short(r.startTime)}</span>}
+        <span className={cx('min-w-0 max-w-[16rem] truncate max-sm:hidden', line.tone)}>{line.text}</span>
+        {line.progress && <span className="font-mono text-[11.5px] text-fg-3 max-sm:hidden">{line.progress}</span>}
+        {r && <span className="font-mono text-[12px] text-fg-3 max-sm:hidden">#{r.buildNumber}</span>}
+        {r && <span className="w-[62px] text-[12px] text-fg-3 max-sm:hidden">{short(r.startTime)}</span>}
       </span>
-      <span className="relative z-[1] flex shrink-0 items-center gap-1" onClick={stop}>
-        {canRun && r && asks && (
-          <Button size="sm" variant="primary" icon={<ArrowRight className="size-3.5" />} onClick={() => nav(`/runs/${r.id}`)}>Answer</Button>
-        )}
-        {canRun && r && line.state === 'approval' && !asks && (
-          <>
-            <Button size="sm" variant="primary" icon={<Check className="size-3.5" />} onClick={() => setApproving(true)}>Approve</Button>
-            <IconButton size="sm" label="Reject" className="text-fail" onClick={() => void actions.reject(r)}><X className="size-4" /></IconButton>
-          </>
-        )}
-        {canRun && line.state !== 'approval' && (
-          <Button size="sm" icon={<Play className="size-3.5 text-primary" />} onClick={() => void actions.run(p, { open: true })}>Run</Button>
-        )}
-        <Menu title={p.appName} items={items} trigger={<IconButton size="sm" label={`More for ${p.appName}`}><MoreHorizontal className="size-4" /></IconButton>} />
+      {/* Below sm this wrapper is dropped, so its two parts sit in the row directly and can be ordered. */}
+      <span className="relative z-[1] flex shrink-0 items-center gap-1 max-sm:contents" onClick={stop}>
+        <span className={cx('relative z-[1] flex shrink-0 items-center gap-1', twoLine && 'max-sm:order-4 max-sm:w-full')}>
+          {canRun && r && asks && (
+            <Button size="sm" variant="primary" icon={<ArrowRight className="size-3.5" />} onClick={() => nav(`/runs/${r.id}`)}>Answer</Button>
+          )}
+          {canRun && r && line.state === 'approval' && !asks && (
+            <>
+              <Button size="sm" variant="primary" icon={<Check className="size-3.5" />} className="max-sm:h-11 max-sm:flex-1" onClick={() => setApproving(true)}>Approve</Button>
+              <IconButton size="sm" label="Reject" className="text-fail max-sm:size-11" onClick={() => void actions.reject(r)}><X className="size-4" /></IconButton>
+            </>
+          )}
+          {canRun && line.state !== 'approval' && (
+            <Button size="sm" icon={<Play className="size-3.5 text-primary" />} className="max-sm:h-9 max-sm:w-9 max-sm:!px-0" onClick={() => void actions.run(p, { open: true })}>
+              <span className="max-sm:sr-only">Run</span>
+            </Button>
+          )}
+        </span>
+        <span className={cx('relative z-[1] flex shrink-0 items-center', twoLine && 'max-sm:order-3')}>
+          <Menu title={p.appName} items={items} trigger={<IconButton size="sm" label={`More for ${p.appName}`}><MoreHorizontal className="size-4" /></IconButton>} />
+        </span>
       </span>
       {r && approving && <ApprovalModal run={r} open onClose={() => setApproving(false)} />}
       {menu.dialogs}
