@@ -18,7 +18,7 @@ interface CommitChipProps {
 export function CommitChip({ sha, branch, fallback, copyable = true, className }: CommitChipProps) {
   const [copied, setCopied] = useState(false);
   const short = sha ? sha.slice(0, 7) : null;
-  const text = short ? (branch ? `${branch}@${short}` : short) : fallback ?? (branch ? branch : '—');
+  const text = short ? (branch ? `${branch}@${short}` : short) : fallback ?? (branch ? branch : '-');
   const base = cx(
     'inline-flex h-[22px] shrink-0 items-center gap-1.5 rounded-[5px] border border-line-2 bg-bg-2 px-1.5',
     'font-mono text-[11.5px] text-fg-2 whitespace-nowrap',
