@@ -1,3 +1,5 @@
+import { EMPTY } from '../lib/format';
+
 /**
  * How long something took, written the way a person would say it.
  *
@@ -56,9 +58,11 @@ export function formatDuration(ms: number | null | undefined): string {
  * Same rule as the long form, largest unit first and smaller ones only while
  * they carry information, with the words cut to single letters and the spaces
  * removed: "1m51s / ~4m" is eleven characters and fits.
+ *
+ * An unknown duration is shown as EMPTY, so it matches every other empty cell.
  */
 export function formatDurationCompact(ms: number | null | undefined): string {
-    if (ms === null || ms === undefined || !Number.isFinite(ms) || ms < 0) return "--";
+    if (ms === null || ms === undefined || !Number.isFinite(ms) || ms < 0) return EMPTY;
 
     const totalSeconds = ms / 1000;
     if (totalSeconds < 10) {

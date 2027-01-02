@@ -47,7 +47,7 @@ describe("the compact form", () => {
 
     test("refuses nonsense the same way the long form does", () => {
         for (const bad of [null, undefined, NaN, -5]) {
-            assert.equal(formatDurationCompact(bad as number), "--");
+            assert.equal(formatDurationCompact(bad as number), "-");
         }
     });
 
