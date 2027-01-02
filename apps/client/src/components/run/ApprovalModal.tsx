@@ -47,16 +47,18 @@ export function ApprovalModal({ run, open, onClose }: { run: BuildHistoryEntry; 
     return () => ctrl.abort();
   }, [open, run.pipelineId, attempt]);
   const going = run.commits?.length ? run.commits : load.state === 'ready' ? load.pending.commits : [];
-  const go = async () => { setBusy(true); if (await approve(run)) onClose(); setBusy(false); };
+  // Approve waits until the commit list is known: the gate must not be released without seeing what it lets through.
+  const known = run.commits?.length ? true : load.state === 'ready';
+  const go = async () => { if (!known) return; setBusy(true); if (await approve(run)) onClose(); setBusy(false); };
   return (
     <Modal open={open} onClose={onClose} size="md" icon={<ShieldCheck />} iconTone="warn" busy={busy}
       title={run.activeStep ?? 'Approval'}
       description={<>{run.pipelineName} #{run.buildNumber} stopped here and waits for someone to let it continue.</>}
-      onSubmit={() => void go()}
+      onSubmit={known ? () => void go() : undefined}
       footerStart={<Button variant="danger" icon={<X className="size-4" />} onClick={() => { onClose(); void reject(run); }}>Reject</Button>}
       footer={<>
         <Button variant="ghost" onClick={onClose}>Not yet</Button>
-        <Button variant="primary" icon={<Check className="size-4" />} loading={busy} loadingText="Approving…" onClick={() => void go()}>Approve and continue</Button>
+        <Button variant="primary" icon={<Check className="size-4" />} loading={busy} loadingText="Approving…" disabled={!known} onClick={() => void go()}>Approve and continue</Button>
       </>}>
       {commit && <CommitCard compact commit={{ ...commit, branch: branchOf(run.triggeredBy) }} />}
       {going.length > 1 && (
