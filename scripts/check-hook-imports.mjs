@@ -1,6 +1,6 @@
 // Every React hook a file calls must be imported in that file.
 //
-// ── WHY THIS IS NOT ALREADY COVERED ────────────────────────────────────────
+// This is not already covered, and here is why.
 //
 // It looks like something the toolchain must already catch, and nothing does:
 //

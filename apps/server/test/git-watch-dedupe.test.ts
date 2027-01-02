@@ -1,6 +1,6 @@
 // A promote should produce ONE deploy, not two.
 //
-// ── THE BUG THIS EXISTS FOR ────────────────────────────────────────────────
+// This is the bug this test exists for.
 //
 // The promote action does two things in order: merge develop into main, then
 // run the production pipeline. The merge moves the branch the git watch is
@@ -13,7 +13,7 @@
 // full deployment of an identical sha, and it looked deliberate enough that it
 // took somebody asking "what is build 27?" to notice.
 //
-// ── WHY THE OMISSIONS ARE THE INTERESTING PART ─────────────────────────────
+// The omissions are the interesting part, and here is why.
 //
 // It would be easy to write this rule as "has a build of this sha" and be
 // wrong in the direction that is hardest to notice: a watch that will never

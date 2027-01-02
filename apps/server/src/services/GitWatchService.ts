@@ -244,7 +244,7 @@ export class GitWatchService {
             );
         }
 
-        // ── THIS COMMIT MAY ALREADY HAVE BEEN DEPLOYED ON PURPOSE ────────
+        // This commit may already have been deployed on purpose.
         //
         // The promote action does two things in order: merge develop into main,
         // then run the production pipeline. The merge MOVES THE BRANCH THIS
