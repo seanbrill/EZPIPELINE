@@ -41,9 +41,9 @@ import { usePipelineMenu } from '../pipeline/PipelineMenu';
 import { ApprovalModal } from './ApprovalModal';
 import { useRunCommit } from './RunRow';
 import { StepZoom } from './StepZoom';
-import { StepIcon, STEP_FILL, runState, stepState, triggerOf } from './status';
+import { StateMark, StepIcon, STEP_FILL, runState, stepState, triggerOf } from './status';
 import { waitingAt, waitingText } from './gates';
-import type { RunState, StepState } from './status';
+import type { RunState } from './status';
 import { aboutTime, branchOf, declaredTiles, runElapsed, runEstimate, stepElapsed, stepStates, tilesFor, useNow, useStepTree } from './model';
 import { useRunActions } from './useRunActions';
 import { onDemand } from '../../helpers/anytime';
@@ -85,13 +85,6 @@ function statusLine(r: BuildHistoryEntry | undefined, state: RunState | null, pl
       return { text: took.length === 1 ? `Succeeded · took ${took[0]}` : 'Succeeded', tone: 'text-fg-3' };
     }
   }
-}
-
-/** The round state mark beside the name. */
-function StateMark({ state }: { state: RunState | null }) {
-  const s: StepState = !state ? 'waiting' : state === 'success' ? 'done' : state === 'warning' ? 'done' : state === 'failed' ? 'failed'
-    : state === 'approval' ? 'approval' : state === 'aborted' ? 'aborted' : state === 'queued' ? 'waiting' : 'running';
-  return <StepIcon state={s} size={18} className={cx('md:mt-0.5 md:self-start', state === 'warning' && '!bg-warn')} />;
 }
 
 function ago(iso: string | undefined, live: boolean) {

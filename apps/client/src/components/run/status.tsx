@@ -109,7 +109,8 @@ export const STEP_FILL: Record<StepState, string> = {
 };
 
 /** The 16–18px round icon at the top of a step tile (f66). */
-export function StepIcon({ state, size = 18, className }: { state: StepState; size?: number; className?: string }) {
+/** `label` replaces the screen-reader text, for a mark whose state has a better name than the default. */
+export function StepIcon({ state, size = 18, className, label }: { state: StepState; size?: number; className?: string; label?: string }) {
   const box = { width: size, height: size };
   const glyph = Math.round(size * 0.62);
   switch (state) {
@@ -117,27 +118,27 @@ export function StepIcon({ state, size = 18, className }: { state: StepState; si
       return (
         <span style={box} className={cx('grid shrink-0 place-items-center rounded-full bg-primary text-primary-ink', className)}>
           <Check strokeWidth={3.2} style={{ width: glyph, height: glyph }} />
-          <span className="sr-only">Done</span>
+          <span className="sr-only">{label ?? 'Done'}</span>
         </span>
       );
     case 'failed':
       return (
         <span style={box} className={cx('grid shrink-0 place-items-center rounded-full bg-fail text-[#2a0a10]', className)}>
           <X strokeWidth={3.2} style={{ width: glyph, height: glyph }} />
-          <span className="sr-only">Failed</span>
+          <span className="sr-only">{label ?? 'Failed'}</span>
         </span>
       );
     case 'running':
       return (
         <span style={box} className={cx('shrink-0 rounded-full border-2 border-run-line border-t-run border-r-run motion-safe:animate-spin', className)}>
-          <span className="sr-only">Running</span>
+          <span className="sr-only">{label ?? 'Running'}</span>
         </span>
       );
     case 'approval':
       return (
         <span style={box} className={cx('grid shrink-0 place-items-center text-warn', className)}>
           <ShieldAlert style={{ width: size, height: size }} />
-          <span className="sr-only">Waiting for approval</span>
+          <span className="sr-only">{label ?? 'Waiting for approval'}</span>
         </span>
       );
     case 'aborted':
@@ -145,16 +146,23 @@ export function StepIcon({ state, size = 18, className }: { state: StepState; si
       return (
         <span style={box} className={cx('grid shrink-0 place-items-center rounded-full bg-line-2 text-fg-3', className)}>
           <Minus strokeWidth={3} style={{ width: glyph, height: glyph }} />
-          <span className="sr-only">{state === 'aborted' ? 'Cancelled' : 'Skipped'}</span>
+          <span className="sr-only">{label ?? (state === 'aborted' ? 'Cancelled' : 'Skipped')}</span>
         </span>
       );
     default:
       return (
         <span style={box} className={cx('shrink-0 rounded-full border-[1.5px] border-line-3', className)}>
-          <span className="sr-only">Waiting</span>
+          <span className="sr-only">{label ?? 'Waiting'}</span>
         </span>
       );
   }
+}
+
+/** The round state mark beside the name. */
+export function StateMark({ state }: { state: RunState | null }) {
+  const s: StepState = !state ? 'waiting' : state === 'success' ? 'done' : state === 'warning' ? 'done' : state === 'failed' ? 'failed'
+    : state === 'approval' ? 'approval' : state === 'aborted' ? 'aborted' : state === 'queued' ? 'waiting' : 'running';
+  return <StepIcon state={s} size={18} label={state ? undefined : 'Never run'} className={cx('md:mt-0.5 md:self-start', state === 'warning' && '!bg-warn')} />;
 }
 
 export type TriggerKind = 'auto' | 'schedule' | 'person' | 'assistant' | 'api' | 'mcp';
