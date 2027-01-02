@@ -72,6 +72,7 @@ export function NewPipelineModal({ open, onClose, groups, defaultGroup, onCreate
   const [source, setSource] = useState<Source>({ kind: 'template', id: 'blank' });
   const [copyId, setCopyId] = useState('');
   const [copyText, setCopyText] = useState<string | null>(null);
+  const [copyErr, setCopyErr] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [group, setGroup] = useState(defaultGroup ?? '');
   const [groupTouched, setGroupTouched] = useState(false);
@@ -87,7 +88,7 @@ export function NewPipelineModal({ open, onClose, groups, defaultGroup, onCreate
   useEffect(() => {
     if (!open) return;
     setName(''); setGroup(defaultGroup ?? ''); setGroupTouched(false); setEnvironment(''); setEnvTouched(false);
-    setError(null); setBusy(false); setCopyId(''); setCopyText(null);
+    setError(null); setBusy(false); setCopyId(''); setCopyText(null); setCopyErr(null);
     if (!templates) {
       api<{ templates: Template[] }>('/templates').then((r) => {
         setTemplates(r.templates);
@@ -116,13 +117,15 @@ export function NewPipelineModal({ open, onClose, groups, defaultGroup, onCreate
   const copyable = useMemo(() => [...pipelines].sort((a, b) => `${a.group ?? ''}/${a.appName}`.localeCompare(`${b.group ?? ''}/${b.appName}`)), [pipelines]);
   const copySrc = copyable.find((p) => p.id === copyId);
 
-  // The copy's file, read once per source.
+  // The copy's file, read once per source. A failed read keeps copyText null: an empty file would
+  // look like a real one, and the hint would then call every variable missing.
   useEffect(() => {
-    if (source.kind !== 'copy' || !copySrc?.filePath) { setCopyText(null); return; }
+    if (source.kind !== 'copy' || !copySrc?.filePath) { setCopyText(null); setCopyErr(null); return; }
     let live = true;
     setCopyText(null);
+    setCopyErr(null);
     api<{ content: string }>('/config/content', { body: { type: 'yaml', path: copySrc.filePath } })
-      .then((r) => live && setCopyText(r.content)).catch(() => live && setCopyText(''));
+      .then((r) => live && setCopyText(r.content)).catch((e) => live && setCopyErr((e as Error).message));
     return () => { live = false; };
   }, [source.kind, copySrc?.filePath]);
 
@@ -267,7 +270,9 @@ export function NewPipelineModal({ open, onClose, groups, defaultGroup, onCreate
               <span className="min-w-0 truncate font-mono text-[11.5px] text-fg-3" title={path}>{path}</span>
             </div>
             {file == null
-              ? <Skeleton className="h-[300px] w-full" rounded="rounded-box" />
+              ? source.kind === 'copy' && copyErr
+                ? <p className="text-[13px] text-fail">Could not read {copySrc?.appName}&apos;s pipeline file: {copyErr}</p>
+                : <Skeleton className="h-[300px] w-full" rounded="rounded-box" />
               : <YamlView text={file} className="max-h-[380px] min-h-[220px] flex-1 rounded-box border border-line md:max-h-none md:min-h-[160px]" />}
             {hint && <p role={envErr ? 'alert' : undefined} className={`flex items-start gap-1.5 text-[12.5px] leading-relaxed ${envErr ? 'text-fail' : 'text-fg-3'}`}>{hint.warn && <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-warn" />}{hint.text}</p>}
           </div>
