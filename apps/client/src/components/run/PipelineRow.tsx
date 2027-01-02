@@ -63,7 +63,13 @@ export function PipelineRow({ pipeline: p, run: r, className }: { pipeline: Pipe
       <span className={cx('flex min-w-0 flex-1 items-center gap-2', twoLine && 'max-sm:order-2')}>
         <span className="min-w-0 truncate text-[14px] font-semibold">{p.appName}</span>
         {isStar && <Star className="size-3 shrink-0 text-warn" fill="currentColor" aria-label="Starred" />}
-        {p.environment && <EnvTag env={p.environment} group={p.group} />}
+        {/* EnvTag is shrink-0 and up to 14rem wide, so below sm it is capped at half the name's span
+            and clipped there; otherwise a long environment takes the whole name and spills onto the state icon. */}
+        {p.environment && (
+          <span className="flex max-sm:max-w-[50%] max-sm:overflow-hidden">
+            <EnvTag env={p.environment} group={p.group} />
+          </span>
+        )}
         <PlaceTag className="max-sm:hidden" runner={p.runsOn} compact />
         {p.requireConfirmation && (
           <span className="inline-flex shrink-0 items-center gap-1 text-[12px] text-fg-3 max-md:hidden" title="Asks to be confirmed before it runs">
